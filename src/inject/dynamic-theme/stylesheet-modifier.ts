@@ -63,8 +63,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         return key;
     }
 
-    function getStyleRuleKey(rule: CSSStyleRule) {
-        let key = getCSSTextKey(rule.cssText);
+    function getStyleRuleKey(rule: CSSStyleRule, declarationsText: string) {
+        let key = getCSSTextKey(`${rule.selectorText} { ${declarationsText} }`);
         if (isMediaRule(rule.parentRule)) {
             key = `${getCSSTextKey(rule.parentRule.media.mediaText)}{${key}}`;
         }
@@ -103,7 +103,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
         const modRules: ModifiableCSSRule[] = [];
         iterateCSSRules(rules, (rule) => {
-            const key = getStyleRuleKey(rule);
+            const declarationsText = rule.style.cssText;
+            const key = getStyleRuleKey(rule, declarationsText);
             let textDiffersFromPrev = false;
 
             notFoundCacheKeys.delete(key);
@@ -132,7 +133,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 if (mod) {
                     modDecs.push(mod);
                 }
-            });
+            }, declarationsText);
 
             let modRule: ModifiableCSSRule | null = null;
             if (modDecs.length > 0) {
