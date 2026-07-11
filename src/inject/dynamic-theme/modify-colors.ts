@@ -25,8 +25,36 @@ function getFgPole(theme: Theme) {
 
 const colorModificationCache = new Map<HSLModifyFunction, Map<string, string>>();
 
+let filterMatrix: ReturnType<typeof createFilterMatrix> | null = null;
+let filterMatrixBrightness: number | null = null;
+let filterMatrixContrast: number | null = null;
+let filterMatrixGrayscale: number | null = null;
+let filterMatrixSepia: number | null = null;
+
+function getFilterMatrix(theme: Theme): ReturnType<typeof createFilterMatrix> {
+    if (
+        filterMatrix == null ||
+        filterMatrixBrightness !== theme.brightness ||
+        filterMatrixContrast !== theme.contrast ||
+        filterMatrixGrayscale !== theme.grayscale ||
+        filterMatrixSepia !== theme.sepia
+    ) {
+        filterMatrix = createFilterMatrix({...theme, mode: 0});
+        filterMatrixBrightness = theme.brightness;
+        filterMatrixContrast = theme.contrast;
+        filterMatrixGrayscale = theme.grayscale;
+        filterMatrixSepia = theme.sepia;
+    }
+    return filterMatrix;
+}
+
 export function clearColorModificationCache(): void {
     colorModificationCache.clear();
+    filterMatrix = null;
+    filterMatrixBrightness = null;
+    filterMatrixContrast = null;
+    filterMatrixGrayscale = null;
+    filterMatrixSepia = null;
 }
 
 const rgbCacheKeys: Array<keyof RGBA> = ['r', 'g', 'b', 'a'];
@@ -74,7 +102,7 @@ function modifyColorWithCache(rgb: RGBA, theme: Theme, modifyHSL: HSLModifyFunct
     const anotherPole = anotherPoleColor == null ? null : parseToHSLWithCache(anotherPoleColor);
     const modified = modifyHSL(hsl, pole!, anotherPole!);
     const {r, g, b, a} = hslToRGB(modified);
-    const matrix = createFilterMatrix({...theme, mode: 0});
+    const matrix = getFilterMatrix(theme);
     const [rf, gf, bf] = applyColorMatrix([r, g, b], matrix);
 
     const color = (a === 1 ?
