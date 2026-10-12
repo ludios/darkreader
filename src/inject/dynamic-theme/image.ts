@@ -79,15 +79,25 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
                 image = await tryCreateImageBitmap(blob) ?? await loadImage(dataURL);
             }
             imageManager.addTask(() => {
-                const analysis = analyzeImage(image);
-                resolve({
-                    src: url,
-                    dataURL: analysis.isLarge ? '' : dataURL,
-                    width: image.width,
-                    height: image.height,
-                    useViewBox,
-                    ...analysis,
-                });
+                const width = image.width;
+                const height = image.height;
+                try {
+                    const analysis = analyzeImage(image);
+                    resolve({
+                        src: url,
+                        dataURL: analysis.isLarge ? '' : dataURL,
+                        width,
+                        height,
+                        useViewBox,
+                        ...analysis,
+                    });
+                } catch (error) {
+                    reject(error);
+                } finally {
+                    if (!(image instanceof HTMLImageElement)) {
+                        image.close();
+                    }
+                }
             });
         } catch (error) {
             reject(error);
@@ -133,12 +143,16 @@ const MAX_ANALYSIS_PIXELS_COUNT = 32 * 32;
 let canvas: HTMLCanvasElement | OffscreenCanvas | null;
 let context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
 
-function createCanvas() {
-    const maxWidth = MAX_ANALYSIS_PIXELS_COUNT;
-    const maxHeight = MAX_ANALYSIS_PIXELS_COUNT;
-    canvas = document.createElement('canvas');
-    canvas.width = maxWidth;
-    canvas.height = maxHeight;
+// The canvas is sized exactly to the current sample: growing it to the largest
+// width and height seen so far could combine a wide and a tall image into a huge canvas
+function prepareCanvas(width: number, height: number) {
+    if (!canvas) {
+        canvas = document.createElement('canvas');
+    } else if (canvas.width === width && canvas.height === height) {
+        return;
+    }
+    canvas.width = width;
+    canvas.height = height;
     context = canvas.getContext('2d', {willReadFrequently: true})!;
     context.imageSmoothingEnabled = false;
 }
@@ -151,10 +165,6 @@ function removeCanvas() {
 const LARGE_IMAGE_PIXELS_COUNT = 512 * 512;
 
 function analyzeImage(image: ImageBitmap | HTMLImageElement) {
-    if (!canvas) {
-        createCanvas();
-    }
-
     let sw: number;
     let sh: number;
     if (image instanceof HTMLImageElement) {
@@ -182,6 +192,7 @@ function analyzeImage(image: ImageBitmap | HTMLImageElement) {
     const k = Math.min(1, Math.sqrt(MAX_ANALYSIS_PIXELS_COUNT / sourcePixelsCount));
     const width = Math.ceil(sw * k);
     const height = Math.ceil(sh * k);
+    prepareCanvas(width, height);
     context!.clearRect(0, 0, width, height);
 
     context!.drawImage(image, 0, 0, sw, sh, 0, 0, width, height);
