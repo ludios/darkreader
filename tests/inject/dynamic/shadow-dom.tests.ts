@@ -232,6 +232,21 @@ describe('SHADOW DOM', () => {
         });
     });
 
+    it('should react to reordered rules of adopted sheet', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink } p { color: red }');
+        container.append(createHostsWithAdoptedSheet(sheet, 2));
+        const root = container.firstElementChild!.firstElementChild!.shadowRoot!;
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 26, 26)');
+
+        sheet.replaceSync('p { color: red } p { color: pink }');
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should update adopted sheet overrides on theme change', async () => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('p { color: pink }');

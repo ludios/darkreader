@@ -233,6 +233,42 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(document.querySelector('h1 strong')!).color).toBe('rgb(255, 174, 26)');
     });
 
+    it('should react to a deleted rule', async () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '    h1 { color: pink; }',
+            '    h1 strong { color: red; }',
+            '</style>',
+            '<h1>Deleted <strong>rule</strong></h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const style = document.querySelector<HTMLStyleElement>('.testcase-style')!;
+        const syncStyle = style.nextSibling as HTMLStyleElement;
+        expect(syncStyle.sheet!.cssRules.length).toBe(2);
+        expect(getComputedStyle(document.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
+
+        style.sheet!.deleteRule(1);
+        await timeout(0);
+        expect(syncStyle.sheet!.cssRules.length).toBe(1);
+        expect(getComputedStyle(document.querySelector('h1 strong')!).color).toBe('rgb(255, 198, 208)');
+    });
+
+    it('should react to reordered rules', async () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '    h1 { color: pink; }',
+            '    h1 { color: red; }',
+            '</style>',
+            '<h1>Reordered rules</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
+
+        document.querySelector('.testcase-style')!.textContent = 'h1 { color: red; } h1 { color: pink; }';
+        await timeout(0);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should restore override after container move', async () => {
         container.innerHTML = multiline(
             '<div class="style-container">',

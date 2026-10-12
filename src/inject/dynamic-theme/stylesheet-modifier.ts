@@ -19,6 +19,10 @@ function getThemeKey(theme: Theme) {
 
 const asyncQueue = createAsyncTasksQueue();
 
+function areArraysEqual(a: string[], b: string[]) {
+    return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
 interface ModifySheetOptions {
     sourceCSSRules: CSSRuleList | CSSRule[];
     theme: Theme;
@@ -91,6 +95,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
     const rulesTextCache = new Set<string>();
     const rulesModCache = new Map<string, ModifiableCSSRule>();
+    let prevRuleKeys: string[] = [];
     const renderCleaners = new Set<() => void>();
     let prevFilterKey: string | null = null;
     let hasNonLoadedLink = false;
@@ -113,10 +118,12 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         }
 
         const modRules: ModifiableCSSRule[] = [];
+        const ruleKeys: string[] = [];
         cssTextLookupsCount = 0;
         iterateCSSRules(rules, (rule) => {
             const declarationsText = getRuleCSSText(rule);
             const key = getStyleRuleKey(rule, declarationsText);
+            ruleKeys.push(key);
             let textDiffersFromPrev = false;
 
             notFoundCacheKeys.delete(key);
@@ -162,6 +169,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             rulesTextCache.delete(key);
             rulesModCache.delete(key);
         });
+        // Deleted, moved or repeated rules change the cascade too
+        if (!areArraysEqual(ruleKeys, prevRuleKeys)) {
+            rulesChanged = true;
+        }
+        prevRuleKeys = ruleKeys;
         prevCSSTextIds = null;
         if (cssTextIds.size > 2 * cssTextLookupsCount + 64) {
             prevCSSTextIds = cssTextIds;
