@@ -45,7 +45,14 @@ export function createAsyncTasksQueue(): AsyncTaskQueue {
     function runTasks() {
         let task: Task | undefined;
         while ((task = tasks.shift())) {
-            task();
+            try {
+                task();
+            } catch (err) {
+                // Report the error without stopping the other tasks
+                setTimeout(() => {
+                    throw err;
+                });
+            }
         }
         frameId = null;
         if (__TEST__) {
