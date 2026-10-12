@@ -323,12 +323,37 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         oldDecs.push(readyDec);
                     }
                 });
+                if (oldDecs.length === 0) {
+                    // Only async values: keep the position for the declarations of a later type change
+                    const placeholderDec = {property, value: null, important, sourceValue, varKey};
+                    readyDeclarations.push(placeholderDec);
+                    oldDecs = [placeholderDec];
+                }
+                // E.g. a background image, when the variable also gets another type later
+                function handleTypeChangeAsyncValue(readyDec: ReadyDeclaration, modified: Promise<string | null>) {
+                    const isCurrent = () => !isAsyncCancelled() && currentRenderId === renderId && oldDecs.includes(readyDec);
+                    renderCleaners.add(() => cancelAsyncModification(modified));
+                    modified.then((asyncValue) => {
+                        if (!asyncValue || !isCurrent()) {
+                            return;
+                        }
+                        readyDec.value = asyncValue;
+                        asyncQueue.add(() => isCurrent() && rebuildVarRule(varKey));
+                    });
+                }
+
                 onTypeChange.addListener((newDecs) => {
                     if (isAsyncCancelled() || currentRenderId !== renderId) {
                         return;
                     }
                     const readyVarDecs = newDecs.map((mod) => {
-                        return {property: mod.property, value: mod.value as string, important, sourceValue, varKey};
+                        const readyDec: ReadyDeclaration = {property: mod.property, value: null, important, sourceValue, varKey};
+                        if (mod.value instanceof Promise) {
+                            handleTypeChangeAsyncValue(readyDec, mod.value);
+                        } else {
+                            readyDec.value = mod.value;
+                        }
+                        return readyDec;
                     });
                     // TODO: Don't search for index, store some way or use Linked List.
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);

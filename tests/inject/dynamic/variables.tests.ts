@@ -921,6 +921,35 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('.icon3')!).backgroundImage).toMatch(/^url\("blob:.*"\), url\("blob:.*"\)$/);
     });
 
+    it('should keep background image variables when their type changes', async () => {
+        const darkIcon = multiline(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
+            '    <circle fill="black" cx="4" cy="4" r="3" />',
+            '</svg>',
+        );
+        container.innerHTML = multiline(
+            '<style>',
+            '    .icon {',
+            `        --icon: url("data:image/svg+xml;base64,${btoa(darkIcon)}");`,
+            '        background-image: var(--icon);',
+            '        display: inline-block;',
+            '        height: 1rem;',
+            '        width: 1rem;',
+            '    }',
+            '</style>',
+            '<h1><i class="icon"></i>Icon</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        expect(getComputedStyle(container.querySelector('.icon')!).backgroundImage).toMatch(/^url\("blob:.*"\)$/);
+
+        const style = document.createElement('style');
+        style.textContent = '.other { background-color: var(--icon); }';
+        container.append(style);
+        await timeout(500);
+        expect(getComputedStyle(container.querySelector('.icon')!).backgroundImage).toMatch(/^url\("blob:.*"\)$/);
+    });
+
     it('should handle variables with gradients and images', async () => {
         const darkIcon = multiline(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
