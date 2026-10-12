@@ -28,7 +28,7 @@ interface ModifySheetOptions {
     isAsyncCancelled: () => boolean;
 }
 
-interface StyleSheetModifier {
+export interface StyleSheetModifier {
     modifySheet: (options: ModifySheetOptions) => void;
     shouldRebuildStyle: () => boolean;
     destroy: () => void;

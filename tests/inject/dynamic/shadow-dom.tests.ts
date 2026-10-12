@@ -1,5 +1,6 @@
 import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
+import type {DynamicThemeFix} from '../../../src/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {isFirefox, isSafari} from '../../../src/utils/platform';
 import {multiline, timeout} from '../support/test-utils';
@@ -196,5 +197,69 @@ describe('SHADOW DOM', () => {
             expect(shadowRoot.adoptedStyleSheets.length).toBe(2);
         }
         expect(getComputedStyle(darkendH1).color).toBe('rgb(255, 26, 26)');
+    });
+
+    function createHostsWithAdoptedSheet(sheet: CSSStyleSheet, count: number) {
+        const wrapper = document.createElement('div');
+        for (let i = 0; i < count; i++) {
+            const host = document.createElement('div');
+            const root = host.attachShadow({mode: 'open'});
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<p>Text</p><span>Text</span>';
+            wrapper.append(host);
+        }
+        return wrapper;
+    }
+
+    it('should update adopted sheet shared by multiple shadow roots', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        container.append(createHostsWithAdoptedSheet(sheet, 3));
+        const roots = Array.from(container.firstElementChild!.children).map((host) => host.shadowRoot!);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        roots.forEach((root) => {
+            expect(root.adoptedStyleSheets.length).toBe(2);
+            expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+        });
+
+        sheet.insertRule('span { color: pink }', 1);
+        await timeout(0);
+        roots.forEach((root) => {
+            expect(root.adoptedStyleSheets.length).toBe(2);
+            expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+        });
+    });
+
+    it('should update adopted sheet overrides on theme change', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        container.append(createHostsWithAdoptedSheet(sheet, 1));
+        const root = container.firstElementChild!.firstElementChild!.shadowRoot!;
+        const fixes: DynamicThemeFix[] = [{
+            url: ['*'],
+            invert: [],
+            css: '',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: [],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        }];
+
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme({...theme, mode: 0}, fixes, false);
+        await timeout(0);
+        expect(root.adoptedStyleSheets.length).toBe(2);
+        expect(getComputedStyle(root.querySelector('p')!).color).not.toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        await timeout(0);
+        expect(root.adoptedStyleSheets.length).toBe(2);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
     });
 });

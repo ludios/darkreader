@@ -2,16 +2,41 @@ import type {Theme} from '../../definitions';
 import {forEach, find, filter} from '../../utils/array';
 import {isFirefox} from '../../utils/platform';
 
-import {iterateCSSRules} from './css-rules';
-import {defineSheetScope} from './style-scope';
 import {createStyleSheetModifier} from './stylesheet-modifier';
+import type {StyleSheetModifier} from './stylesheet-modifier';
 
 let canUseSheetProxy = false;
 document.addEventListener('__darkreader__inlineScriptsAllowed', () => canUseSheetProxy = true, {once: true});
 
+// The same constructed sheet is often adopted by many shadow roots
+// (e.g. by every instance of a web component), so its override is shared
+// and rendered only once after a change, not once per shadow root.
+// It is destroyed when none of the shadow roots use the sheet anymore.
+interface SourceOverride {
+    override: CSSStyleSheet;
+    modifier: StyleSheetModifier;
+    owners: Set<Document | ShadowRoot>;
+    isDestroyed: boolean;
+}
+
 const overrides = new WeakSet<CSSStyleSheet>();
-const overridesBySource = new WeakMap<CSSStyleSheet, CSSStyleSheet>();
+const overridesBySource = new WeakMap<CSSStyleSheet, SourceOverride>();
 const drSheetCheckResults = new WeakMap<CSSStyleSheet, boolean>();
+let renderedSources = new WeakMap<CSSStyleSheet, Theme>();
+
+function releaseSourceOverride(sheet: CSSStyleSheet, owner: Document | ShadowRoot) {
+    const sourceOverride = overridesBySource.get(sheet);
+    if (!sourceOverride) {
+        return;
+    }
+    sourceOverride.owners.delete(owner);
+    if (sourceOverride.owners.size === 0) {
+        sourceOverride.isDestroyed = true;
+        sourceOverride.modifier.destroy();
+        overridesBySource.delete(sheet);
+        renderedSources.delete(sheet);
+    }
+}
 
 export interface AdoptedStyleSheetManager {
     render(theme: Theme, ignoreImageAnalysis: string[]): void;
@@ -48,15 +73,25 @@ function isDarkReaderSheet(sheet: CSSStyleSheet): boolean {
     return result;
 }
 
+function getSourceOverride(sheet: CSSStyleSheet): SourceOverride {
+    let sourceOverride = overridesBySource.get(sheet);
+    if (!sourceOverride) {
+        sourceOverride = {override: createOverrideSheet(), modifier: createStyleSheetModifier(), owners: new Set(), isDestroyed: false};
+        overridesBySource.set(sheet, sourceOverride);
+        overrides.add(sourceOverride.override);
+    }
+    return sourceOverride;
+}
+
 export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): AdoptedStyleSheetManager {
-    let cancelAsyncOperations = false;
+    let ownedSources = new Set<CSSStyleSheet>();
+    let isDestroyed = false;
 
     function iterateSourceSheets(iterator: (sheet: CSSStyleSheet) => void) {
         forEach(getAdoptedSheets(node), (sheet) => {
             if (!overrides.has(sheet) && !isDarkReaderSheet(sheet)) {
                 iterator(sheet);
             }
-            defineSheetScope(sheet, node);
         });
     }
 
@@ -84,17 +119,17 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         if (!isFirefox && node.adoptedStyleSheets.length !== newSheets.length) {
             node.adoptedStyleSheets = newSheets;
         }
-        sourceSheets = new WeakSet();
-        sourceDeclarations = new WeakSet();
     }
 
     const cleaners: Array<() => void> = [];
 
     function destroy() {
+        isDestroyed = true;
         cleaners.forEach((c) => c());
         cleaners.splice(0);
-        cancelAsyncOperations = true;
         clear();
+        ownedSources.forEach((sheet) => releaseSourceOverride(sheet, node));
+        ownedSources.clear();
         if (frameId) {
             cancelAnimationFrame(frameId);
             frameId = null;
@@ -118,67 +153,76 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         return count;
     }
 
-    let sourceSheets = new WeakSet<CSSStyleSheet>();
-    let sourceDeclarations = new WeakSet<CSSStyleDeclaration>();
-
     function render(theme: Theme, ignoreImageAnalysis: string[]) {
         clear();
 
         const sheets = getAdoptedSheets(node);
+        const prevOwnedSources = ownedSources;
+        ownedSources = new Set(filter(sheets, (sheet) => !overrides.has(sheet) && !isDarkReaderSheet(sheet)));
+        ownedSources.forEach((sheet) => getSourceOverride(sheet).owners.add(node));
+        prevOwnedSources.forEach((sheet) => !ownedSources.has(sheet) && releaseSourceOverride(sheet, node));
+
         for (let i = sheets.length - 1; i >= 0; i--) {
             const sheet = sheets[i];
-            if (overrides.has(sheet) || isDarkReaderSheet(sheet)) {
+            if (!ownedSources.has(sheet)) {
                 continue;
             }
 
-            sourceSheets.add(sheet);
-            const readyOverride = overridesBySource.get(sheet);
-            if (readyOverride) {
-                rulesChangeKey = getRulesChangeKey();
-                injectSheet(sheet, readyOverride);
-                continue;
+            const sourceOverride = getSourceOverride(sheet);
+            const {override, modifier} = sourceOverride;
+            if (renderedSources.get(sheet) !== theme) {
+                const prepareSheet = () => {
+                    for (let i = override.cssRules.length - 1; i >= 0; i--) {
+                        override.deleteRule(i);
+                    }
+                    override.insertRule('#__darkreader__adoptedOverride {}');
+                    return override;
+                };
+
+                // The modifier only rebuilds the override when rules or theme have changed
+                modifier.modifySheet({
+                    prepareSheet,
+                    sourceCSSRules: sheet.cssRules,
+                    theme,
+                    ignoreImageAnalysis,
+                    force: false,
+                    isAsyncCancelled: () => sourceOverride.isDestroyed,
+                });
+                renderedSources.set(sheet, theme);
             }
-
-            const rules = sheet.cssRules;
-            const override = createOverrideSheet();
-            overridesBySource.set(sheet, override);
-            iterateCSSRules(rules, (rule) => sourceDeclarations.add(rule.style));
-
-            const prepareSheet = () => {
-                for (let i = override.cssRules.length - 1; i >= 0; i--) {
-                    override.deleteRule(i);
-                }
-                override.insertRule('#__darkreader__adoptedOverride {}');
-                injectSheet(sheet, override);
-                overrides.add(override);
-                return override;
-            };
-
-            const sheetModifier = createStyleSheetModifier();
-            sheetModifier.modifySheet({
-                prepareSheet,
-                sourceCSSRules: rules,
-                theme,
-                ignoreImageAnalysis,
-                force: false,
-                isAsyncCancelled: () => cancelAsyncOperations,
-            });
+            injectSheet(sheet, override);
         }
 
         rulesChangeKey = getRulesChangeKey();
     }
 
     let callbackRequested = false;
+    let isArrayChangeRequested = false;
 
-    function handleArrayChange(callback: (sheets: CSSStyleSheet[]) => void) {
+    function handleArrayChange(callback: (sheets: CSSStyleSheet[]) => void, isArrayChange: boolean) {
+        // Any sheet could have been changed
+        renderedSources = new WeakMap();
+        if (isArrayChange) {
+            isArrayChangeRequested = true;
+        }
         if (callbackRequested) {
             return;
         }
         callbackRequested = true;
         queueMicrotask(() => {
+            const isArrayChanged = isArrayChangeRequested;
             callbackRequested = false;
-            const sheets = filter(getAdoptedSheets(node), (s) => !overrides.has(s) && !isDarkReaderSheet(s));
-            sheets.forEach((sheet) => overridesBySource.delete(sheet));
+            isArrayChangeRequested = false;
+            if (isDestroyed) {
+                return;
+            }
+            // Skip sheets that were already re-rendered for another shadow root.
+            // Their overrides are updated in place, so if the array of sheets is the same,
+            // there is nothing left to do.
+            const sheets = filter(getAdoptedSheets(node), (s) => !overrides.has(s) && !isDarkReaderSheet(s) && !renderedSources.has(s));
+            if (sheets.length === 0 && !isArrayChanged) {
+                return;
+            }
             callback(sheets);
         });
     }
@@ -195,7 +239,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
                 return;
             }
             if (checkForUpdates()) {
-                handleArrayChange(callback);
+                handleArrayChange(callback, true);
             }
             watchUsingRAF(callback);
         });
@@ -209,11 +253,15 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
     function watch(callback: (sheets: CSSStyleSheet[]) => void) {
         const onAdoptedSheetsChange = () => {
             canUseSheetProxy = true;
-            handleArrayChange(callback);
+            handleArrayChange(callback, true);
+        };
+        const onAdoptedSheetChange = () => {
+            canUseSheetProxy = true;
+            handleArrayChange(callback, false);
         };
         addSheetChangeEventListener('__darkreader__adoptedStyleSheetsChange', onAdoptedSheetsChange);
-        addSheetChangeEventListener('__darkreader__adoptedStyleSheetChange', onAdoptedSheetsChange);
-        addSheetChangeEventListener('__darkreader__adoptedStyleDeclarationChange', onAdoptedSheetsChange);
+        addSheetChangeEventListener('__darkreader__adoptedStyleSheetChange', onAdoptedSheetChange);
+        addSheetChangeEventListener('__darkreader__adoptedStyleDeclarationChange', onAdoptedSheetChange);
 
         if (canUseSheetProxy) {
             return;
