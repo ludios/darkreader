@@ -152,7 +152,8 @@ const scheduleInversionStyleUpdate = throttle(() => {
         return;
     }
 
-    const invertStyle = document.head?.querySelector<HTMLStyleElement>('.darkreader--invert');
+    // Not in the head in the "away" injection mode
+    const invertStyle = document.querySelector<HTMLStyleElement>('.darkreader--invert');
     if (invertStyle) {
         invertStyle.textContent = cssText;
     }
