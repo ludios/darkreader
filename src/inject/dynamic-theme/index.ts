@@ -39,7 +39,7 @@ declare const __CHROMIUM_MV3__: boolean;
 declare const __PLUS__: boolean;
 const INSTANCE_ID = generateUID();
 const styleManagers = new Map<StyleElement, StyleManager>();
-const adoptedStyleManagers: AdoptedStyleSheetManager[] = [];
+const adoptedStyleManagers = new Map<Document | ShadowRoot, AdoptedStyleSheetManager>();
 let theme: Theme | null = null;
 let fixes: Partial<DynamicThemeFix> | null = null;
 let isIFrame: boolean | null = null;
@@ -550,8 +550,14 @@ function handleAdoptedStyleSheets(node: ShadowRoot | Document) {
         forEach(isFirefox ? unwrap(node.adoptedStyleSheets) : node.adoptedStyleSheets, (s) => {
             variablesStore.addRulesForMatching(s.cssRules);
         });
+        // Theme updates discover the same nodes again
+        const existingManager = adoptedStyleManagers.get(node);
+        if (existingManager) {
+            existingManager.render(theme!, ignoredImageAnalysisSelectors);
+            return;
+        }
         const newManger = createAdoptedStyleSheetOverride(node);
-        adoptedStyleManagers.push(newManger);
+        adoptedStyleManagers.set(node, newManger);
         newManger.render(theme!, ignoredImageAnalysisSelectors);
         newManger.watch((sheets) => {
             cacheRulesCSSTextDuring(() => {
@@ -1045,7 +1051,7 @@ export function removeDynamicTheme(): void {
     removeStyleContainer();
 
     adoptedStyleManagers.forEach((manager) => manager.destroy());
-    adoptedStyleManagers.splice(0);
+    adoptedStyleManagers.clear();
 
     metaObserver && metaObserver.disconnect();
     scheduleInversionStyleUpdate.cancel();
