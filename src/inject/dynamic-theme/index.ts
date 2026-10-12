@@ -146,20 +146,20 @@ function createStaticStyleInjector() {
 let staticStyleInjector: StaticStyleInjector | null;
 
 const scheduleInversionStyleUpdate = throttle(() => {
+    const cssText = getInversionStyleValue();
     if (__PLUS__) {
-        const cssText = getInversionStyleValue();
         updateExtendedStaticStyle('invert', cssText);
         return;
     }
 
     const invertStyle = document.head?.querySelector<HTMLStyleElement>('.darkreader--invert');
     if (invertStyle) {
-        invertStyle.textContent = getInversionStyleValue();
+        invertStyle.textContent = cssText;
     }
     shadowRootsWithOverrides.forEach((root) => {
         const shadowInvertStyle = root.querySelector<HTMLStyleElement>('.darkreader--invert');
         if (shadowInvertStyle) {
-            shadowInvertStyle.textContent = getInversionStyleValue();
+            shadowInvertStyle.textContent = cssText;
         }
     });
 });
