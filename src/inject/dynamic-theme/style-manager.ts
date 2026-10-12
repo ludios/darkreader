@@ -501,6 +501,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
 
     function destroy() {
         pause();
+        sheetModifier.destroy();
         corsCopies.delete(element);
         removeNode(syncStyle);
         loadingEnd();

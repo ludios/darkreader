@@ -5,7 +5,7 @@ import {getParenthesesRange} from '../../utils/text';
 
 import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
-import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector} from './modify-css';
+import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
 
 export interface ModifiedVarDeclaration {
@@ -336,16 +336,23 @@ export class VariablesStore {
                     if (isFallbackResolved(modified)) {
                         return modify(true);
                     }
-                    return new Promise<string>((resolve) => {
+                    const subscriptions: Array<[string, () => void]> = [];
+                    const unsubscribe = () => {
+                        subscriptions.forEach(([v, callback]) => this.unsubscribeFromVariableTypeChanges(v, callback));
+                    };
+                    const promise = new Promise<string>((resolve) => {
                         for (const unknownVar of unknownVars.values()) {
                             const callback = () => {
-                                this.unsubscribeFromVariableTypeChanges(unknownVar, callback);
+                                unsubscribe();
                                 const newValue = modify();
                                 resolve(newValue);
                             };
+                            subscriptions.push([unknownVar, callback]);
                             this.subscribeForVarTypeChange(unknownVar, callback);
                         }
                     });
+                    setAsyncModificationCanceller(promise, unsubscribe);
+                    return promise;
                 }
 
                 return modified;

@@ -5,7 +5,7 @@ import {createAsyncTasksQueue} from '../../utils/throttle';
 import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
-import {getModifiableCSSDeclaration} from './modify-css';
+import {cancelAsyncModification, getModifiableCSSDeclaration} from './modify-css';
 import {variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
 
@@ -31,6 +31,7 @@ interface ModifySheetOptions {
 interface StyleSheetModifier {
     modifySheet: (options: ModifySheetOptions) => void;
     shouldRebuildStyle: () => boolean;
+    destroy: () => void;
 }
 
 export interface CSSBuilder {
@@ -80,7 +81,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
     const rulesTextCache = new Set<string>();
     const rulesModCache = new Map<string, ModifiableCSSRule>();
-    const varTypeChangeCleaners = new Set<() => void>();
+    const renderCleaners = new Set<() => void>();
     let prevFilterKey: string | null = null;
     let hasNonLoadedLink = false;
     let wasRebuilt = false;
@@ -245,8 +246,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             return group;
         }
 
-        varTypeChangeCleaners.forEach((clear) => clear());
-        varTypeChangeCleaners.clear();
+        renderCleaners.forEach((clear) => clear());
+        renderCleaners.clear();
 
         modRules.filter((r) => r).forEach(({selector, declarations, parentRule}) => {
             const group = getGroup(parentRule);
@@ -259,6 +260,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 const asyncDeclaration: ReadyDeclaration = {property, value: null, important, asyncKey, sourceValue};
                 readyDeclarations.push(asyncDeclaration);
                 const currentRenderId = renderId;
+                renderCleaners.add(() => cancelAsyncModification(modified));
                 modified.then((asyncValue) => {
                     if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
                         return;
@@ -306,7 +308,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     oldDecs = readyVarDecs;
                     rebuildVarRule(varKey);
                 });
-                varTypeChangeCleaners.add(() => onTypeChange.removeListeners());
+                renderCleaners.add(() => onTypeChange.removeListeners());
             }
 
             declarations.forEach(({property, value, important, sourceValue}) => {
@@ -403,5 +405,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         buildStyleSheet();
     }
 
-    return {modifySheet, shouldRebuildStyle};
+    function destroy() {
+        renderId++;
+        renderCleaners.forEach((clear) => clear());
+        renderCleaners.clear();
+    }
+
+    return {modifySheet, shouldRebuildStyle, destroy};
 }

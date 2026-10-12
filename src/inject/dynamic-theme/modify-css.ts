@@ -22,6 +22,23 @@ declare const __CHROMIUM_MV3__: boolean;
 
 export type CSSValueModifier = (theme: Theme) => string | Promise<string | null>;
 
+// Pending modifications (e.g. waiting for a selector to appear in DOM
+// or for a variable type to be resolved) keep the whole render alive,
+// so they should be released when the render result is no longer needed.
+const asyncModificationCancellers = new WeakMap<Promise<unknown>, () => void>();
+
+export function setAsyncModificationCanceller(promise: Promise<unknown>, cancel: () => void): void {
+    asyncModificationCancellers.set(promise, cancel);
+}
+
+export function cancelAsyncModification(promise: Promise<unknown>): void {
+    const cancel = asyncModificationCancellers.get(promise);
+    if (cancel) {
+        asyncModificationCancellers.delete(promise);
+        cancel();
+    }
+}
+
 export interface CSSValueModifierResult {
     result: string;
     matchesLength: number;
@@ -382,10 +399,28 @@ interface BgImageMatches {
     hasComma?: boolean;
 }
 
-const imageSelectorQueue = new Map<string, Array<() => void>>();
+const imageSelectorQueue = new Map<string, Set<() => void>>();
 const imageSelectorNodeQueue = new Set<Element>();
 let imageSelectorQueueFrameId: number | null = null;
 let classObserver: MutationObserver | null = null;
+
+function addImageSelectorWaiter(selector: string, resolve: () => void) {
+    if (imageSelectorQueue.has(selector)) {
+        imageSelectorQueue.get(selector)!.add(resolve);
+    } else {
+        imageSelectorQueue.set(selector, new Set([resolve]));
+    }
+}
+
+function removeImageSelectorWaiter(selector: string, resolve: () => void) {
+    const callbacks = imageSelectorQueue.get(selector);
+    if (callbacks) {
+        callbacks.delete(resolve);
+        if (callbacks.size === 0) {
+            imageSelectorQueue.delete(selector);
+        }
+    }
+}
 
 export function checkImageSelectors(node: Element | Document | ShadowRoot): void {
     for (const [selector, callbacks] of imageSelectorQueue) {
@@ -503,7 +538,7 @@ export function getBgImageModifier(
                 ownerNode?.baseURI || location.origin;
             url = getAbsoluteURL(baseURL, url);
 
-            return async (theme: Theme): Promise<string | null> => {
+            async function modifyURL(theme: Theme, onWaitForSelector: (selector: string, resolve: () => void) => void): Promise<string | null> {
                 if (isURLEmpty) {
                     return "url('')";
                 }
@@ -518,11 +553,8 @@ export function getBgImageModifier(
                     }
                     if (!scope.querySelector(selector)) {
                         await new Promise<void>((resolve) => {
-                            if (imageSelectorQueue.has(selector)) {
-                                imageSelectorQueue.get(selector)!.push(resolve);
-                            } else {
-                                imageSelectorQueue.set(selector, [resolve]);
-                            }
+                            addImageSelectorWaiter(selector, resolve);
+                            onWaitForSelector(selector, resolve);
                         });
                     }
                 }
@@ -578,6 +610,21 @@ export function getBgImageModifier(
                     }
                 }
                 return `url("${url}")`;;
+            }
+
+            return (theme: Theme): Promise<string | null> => {
+                let waitingSelector: string | null = null;
+                let resolveWaiting: (() => void) | null = null;
+                const promise = modifyURL(theme, (selector, resolve) => {
+                    waitingSelector = selector;
+                    resolveWaiting = resolve;
+                });
+                setAsyncModificationCanceller(promise, () => {
+                    if (waitingSelector && resolveWaiting) {
+                        removeImageSelectorWaiter(waitingSelector, resolveWaiting);
+                    }
+                });
+                return promise;
             };
         };
 
@@ -674,9 +721,13 @@ export function getBgImageModifier(
         return (theme: Theme) => {
             const results = modifiers.filter(Boolean).map((modify) => modify!(theme));
             if (results.some((r) => r instanceof Promise)) {
-                return Promise.all(results).then((asyncResults) => {
+                const promise = Promise.all(results).then((asyncResults) => {
                     return asyncResults.filter(Boolean).join('');
                 });
+                setAsyncModificationCanceller(promise, () => {
+                    results.forEach((r) => r instanceof Promise && cancelAsyncModification(r));
+                });
+                return promise;
             }
             // Strip `, initial` suffix. This is some weird computed value by the browser
             const combinedResult = results.join('');

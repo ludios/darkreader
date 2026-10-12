@@ -338,6 +338,30 @@ describe('IMAGE ANALYSIS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toMatch(/^linear-gradient\(rgb\(204, 0, 0\), rgb\(0, 0, 0\)\), url\("blob:.*"\)$/);
     });
 
+    it('should analyze image when its selector appears after style updates', async () => {
+        container.innerHTML = multiline(
+            '<style class="test-image-style">',
+            getSVGImageCSS(images.darkTransparentIcon, 16, 16, 'i.icon'),
+            '</style>',
+            '<h1>Dark icon</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const sheet = container.querySelector<HTMLStyleElement>('.test-image-style')!.sheet!;
+        for (let i = 0; i < 3; i++) {
+            sheet.insertRule(`.update-${i} { color: red }`, sheet.cssRules.length);
+            await timeout(0);
+        }
+        const icon = document.createElement('i');
+        icon.classList.add('icon');
+        container.querySelector('h1')!.append(icon);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        await timeout(500);
+        const bgImageValue = getComputedStyle(container.querySelector('i')!).backgroundImage;
+        const info = await getBgImageInfo(bgImageValue);
+        expect(info.darkness).toBe(0);
+        expect(info.lightness).toBe(1);
+    });
+
     it('should handle background-image with empty URLs', async () => {
         container.innerHTML = multiline(
             '<style>',
