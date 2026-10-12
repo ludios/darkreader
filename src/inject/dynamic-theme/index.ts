@@ -841,7 +841,8 @@ function tryInvertChromePDF() {
         createPDFOverlay(root);
     } else {
         const sheet = new CSSStyleSheet();
-        sheet.replaceSync('[type="application/pdf"] { filter: invert(1) contrast(0.9); }');
+        // Opens with a rule naming it, like every stylesheet Dark Reader adopts, so that it is known as its own
+        sheet.replaceSync('#__darkreader__pdf {} [type="application/pdf"] { filter: invert(1) contrast(0.9); }');
         root.adoptedStyleSheets.push(sheet);
         cleaners.push(() => {
             const index = root.adoptedStyleSheets.indexOf(sheet);
