@@ -3,7 +3,7 @@ import type {RGBA} from '../../utils/color';
 import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {getParenthesesRange} from '../../utils/text';
 
-import {iterateCSSRules, iterateCSSDeclarations} from './css-rules';
+import {iterateCSSRules, iterateCSSDeclarations, getRuleCSSText} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
@@ -438,12 +438,12 @@ export class VariablesStore {
         this.rulesQueue.forEach((rules) => {
             iterateCSSRules(rules, (rule) => {
                 if (rule.style) {
-                    this.collectVarsFromCSSDeclarations(rule.style);
+                    this.collectVarsFromCSSDeclarations(rule.style, getRuleCSSText(rule));
                 }
             });
         });
         this.inlineStyleQueue.forEach((style) => {
-            this.collectVarsFromCSSDeclarations(style);
+            this.collectVarsFromCSSDeclarations(style, style.cssText);
         });
         this.varDependantQueue.forEach(({property, value}) => {
             this.inspectVarDependant(property, value);
@@ -453,8 +453,7 @@ export class VariablesStore {
         this.varDependantQueue.splice(0);
     }
 
-    private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration) {
-        const cssText = style.cssText;
+    private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration, cssText: string) {
         // Most rules neither define nor use variables (both need `--` names), so skip iterating their
         // declarations. Empty values (": ;") are produced when a shorthand with var() cannot be serialized.
         if (!cssText.includes('--') && !cssText.includes(': ;')) {

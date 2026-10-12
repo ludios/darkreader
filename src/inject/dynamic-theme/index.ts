@@ -14,6 +14,7 @@ import {logInfo, logWarn} from '../utils/log';
 
 import type {AdoptedStyleSheetManager} from './adopted-style-manger';
 import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adopted-style-manger';
+import {cacheRulesCSSTextDuring} from './css-rules';
 import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, INLINE_STYLE_SELECTOR} from './inline-style';
@@ -425,18 +426,20 @@ function createDynamicStyleOverrides() {
     const newManagers = allStyles
         .filter((style) => !styleManagers.has(style))
         .map((style) => createManager(style));
-    newManagers
-        .map((manager) => manager.details({secondRound: false}))
-        .filter((detail) => detail && detail.rules.length > 0)
-        .forEach((detail) => {
-            variablesStore.addRulesForMatching(detail!.rules);
-        });
+    cacheRulesCSSTextDuring(() => {
+        newManagers
+            .map((manager) => manager.details({secondRound: false}))
+            .filter((detail) => detail && detail.rules.length > 0)
+            .forEach((detail) => {
+                variablesStore.addRulesForMatching(detail!.rules);
+            });
 
-    variablesStore.matchVariablesAndDependents();
-    variablesStore.setOnRootVariableChange(() => updateRootVars());
-    updateRootVars();
+        variablesStore.matchVariablesAndDependents();
+        variablesStore.setOnRootVariableChange(() => updateRootVars());
+        updateRootVars();
 
-    styleManagers.forEach((manager) => manager.render(theme!, ignoredImageAnalysisSelectors!));
+        styleManagers.forEach((manager) => manager.render(theme!, ignoredImageAnalysisSelectors!));
+    });
     if (loadingStyles.size === 0) {
         cleanFallbackStyle();
     }
@@ -489,9 +492,11 @@ function createManager(element: StyleElement) {
         if (!details) {
             return;
         }
-        variablesStore.addRulesForMatching(details.rules);
-        variablesStore.matchVariablesAndDependents();
-        manager.render(theme!, ignoredImageAnalysisSelectors);
+        cacheRulesCSSTextDuring(() => {
+            variablesStore.addRulesForMatching(details.rules);
+            variablesStore.matchVariablesAndDependents();
+            manager.render(theme!, ignoredImageAnalysisSelectors);
+        });
         if (__TEST__) {
             document.dispatchEvent(new CustomEvent('__darkreader__test__dynamicUpdateComplete'));
         }
@@ -549,11 +554,13 @@ function handleAdoptedStyleSheets(node: ShadowRoot | Document) {
         adoptedStyleManagers.push(newManger);
         newManger.render(theme!, ignoredImageAnalysisSelectors);
         newManger.watch((sheets) => {
-            sheets.forEach((s) => {
-                variablesStore.addRulesForMatching(s.cssRules);
+            cacheRulesCSSTextDuring(() => {
+                sheets.forEach((s) => {
+                    variablesStore.addRulesForMatching(s.cssRules);
+                });
+                variablesStore.matchVariablesAndDependents();
+                newManger.render(theme!, ignoredImageAnalysisSelectors);
             });
-            variablesStore.matchVariablesAndDependents();
-            newManger.render(theme!, ignoredImageAnalysisSelectors);
         });
     }
 }
@@ -570,14 +577,16 @@ function watchForUpdates() {
         stylesToRemove.forEach((style) => removeManager(style));
         const newManagers = stylesToManage
             .map((style) => createManager(style));
-        newManagers
-            .map((manager) => manager.details({secondRound: false}))
-            .filter((detail) => detail && detail.rules.length > 0)
-            .forEach((detail) => {
-                variablesStore.addRulesForMatching(detail!.rules);
-            });
-        variablesStore.matchVariablesAndDependents();
-        newManagers.forEach((manager) => manager.render(theme!, ignoredImageAnalysisSelectors));
+        cacheRulesCSSTextDuring(() => {
+            newManagers
+                .map((manager) => manager.details({secondRound: false}))
+                .filter((detail) => detail && detail.rules.length > 0)
+                .forEach((detail) => {
+                    variablesStore.addRulesForMatching(detail!.rules);
+                });
+            variablesStore.matchVariablesAndDependents();
+            newManagers.forEach((manager) => manager.render(theme!, ignoredImageAnalysisSelectors));
+        });
         newManagers.forEach((manager) => manager.watch());
         stylesToRestore.forEach((style) => styleManagers.get(style)!.restore());
     }, (shadowRoot) => {

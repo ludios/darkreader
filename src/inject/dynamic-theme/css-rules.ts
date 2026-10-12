@@ -49,6 +49,36 @@ export function iterateCSSRules(
     });
 }
 
+let ruleCSSTextCache: WeakMap<CSSStyleDeclaration, string> | null = null;
+
+// Dark Reader doesn't change page style rules, so while processing them synchronously
+// their text can be serialized once for both collecting variables and modifying the sheet
+export function cacheRulesCSSTextDuring(callback: () => void): void {
+    if (ruleCSSTextCache) {
+        callback();
+        return;
+    }
+    ruleCSSTextCache = new WeakMap();
+    try {
+        callback();
+    } finally {
+        ruleCSSTextCache = null;
+    }
+}
+
+export function getRuleCSSText(rule: CSSStyleRule): string {
+    const style = rule.style;
+    if (!ruleCSSTextCache) {
+        return style.cssText;
+    }
+    let cssText = ruleCSSTextCache.get(style);
+    if (cssText === undefined) {
+        cssText = style.cssText;
+        ruleCSSTextCache.set(style, cssText);
+    }
+    return cssText;
+}
+
 export const ignoredMedia = [
     'aural',
     'braille',

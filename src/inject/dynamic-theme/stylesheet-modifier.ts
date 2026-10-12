@@ -2,7 +2,7 @@ import type {Theme} from '../../definitions';
 import {isChromium} from '../../utils/platform';
 import {createAsyncTasksQueue} from '../../utils/throttle';
 
-import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
+import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule, getRuleCSSText} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
 import {cancelAsyncModification, getModifiableCSSDeclaration} from './modify-css';
@@ -115,7 +115,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         const modRules: ModifiableCSSRule[] = [];
         cssTextLookupsCount = 0;
         iterateCSSRules(rules, (rule) => {
-            const declarationsText = rule.style.cssText;
+            const declarationsText = getRuleCSSText(rule);
             const key = getStyleRuleKey(rule, declarationsText);
             let textDiffersFromPrev = false;
 
