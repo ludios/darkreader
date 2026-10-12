@@ -47,12 +47,22 @@ export function createStyleSheetModifier(): StyleSheetModifier {
     let renderId = 0;
 
     let cssTextCounter = 0;
-    const cssTextIds = new Map<string, string>();
+    let cssTextIds = new Map<string, string>();
+    // Texts of removed or changed rules are dropped by moving the texts
+    // that are still in use to a new map during the next sheet iteration
+    let prevCSSTextIds: Map<string, string> | null = null;
+    let cssTextLookupsCount = 0;
 
     function getCSSTextKey(cssText: string) {
+        cssTextLookupsCount++;
         const existing = cssTextIds.get(cssText);
         if (existing !== undefined) {
             return existing;
+        }
+        const prev = prevCSSTextIds?.get(cssText);
+        if (prev !== undefined) {
+            cssTextIds.set(cssText, prev);
+            return prev;
         }
         let n = ++cssTextCounter;
         let key = '';
@@ -103,6 +113,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         }
 
         const modRules: ModifiableCSSRule[] = [];
+        cssTextLookupsCount = 0;
         iterateCSSRules(rules, (rule) => {
             const declarationsText = rule.style.cssText;
             const key = getStyleRuleKey(rule, declarationsText);
@@ -151,6 +162,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             rulesTextCache.delete(key);
             rulesModCache.delete(key);
         });
+        prevCSSTextIds = null;
+        if (cssTextIds.size > 2 * cssTextLookupsCount + 64) {
+            prevCSSTextIds = cssTextIds;
+            cssTextIds = new Map();
+        }
         prevFilterKey = themeKey;
 
         if (!force && !rulesChanged && !themeChanged) {
