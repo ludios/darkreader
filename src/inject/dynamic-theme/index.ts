@@ -20,7 +20,7 @@ import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, stopWatchingForInlineStylesInShadowRoot, INLINE_STYLE_SELECTOR} from './inline-style';
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
-import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
+import {clearColorModificationCache, modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, themeCacheKeys} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
 import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
@@ -896,34 +896,48 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
         'sepia',
     ];
 
-    if (prevTheme && prevFixes) {
-        const themeKeys = new Set<keyof Theme>([
-            ...(Object.keys(theme) as Array<keyof Theme>),
-            ...(Object.keys(prevTheme) as Array<keyof Theme>),
-        ]);
+    if (prevTheme) {
+        const colorsChanged = themeCacheKeys.some((key) => theme![key] !== prevTheme![key]);
+        if (colorsChanged) {
+            // Modified colors are cached per theme, keep only the current theme's ones
+            clearColorModificationCache();
+        }
 
-        let onlyColorsChanged = true;
-        for (const key of themeKeys) {
-            if (theme[key] !== prevTheme[key] && !colorAffectingKeys.includes(key)) {
+        // Updating only the palette doesn't regenerate images and other values outside of it,
+        // so without fixes (e.g. in API usage) the theme is always rendered again
+        if (prevFixes) {
+            const themeKeys = new Set<keyof Theme>([
+                ...(Object.keys(theme) as Array<keyof Theme>),
+                ...(Object.keys(prevTheme) as Array<keyof Theme>),
+            ]);
+
+            let onlyColorsChanged = true;
+            for (const key of themeKeys) {
+                if (theme[key] !== prevTheme[key] && !colorAffectingKeys.includes(key)) {
+                    onlyColorsChanged = false;
+                    break;
+                }
+            }
+
+            if (onlyColorsChanged && JSON.stringify(fixes) !== JSON.stringify(prevFixes)) {
                 onlyColorsChanged = false;
-                break;
+            }
+
+            if (onlyColorsChanged) {
+                const palette = getColorPalette();
+                clearColorPalette();
+                palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
+                palette.text.forEach((color) => modifyForegroundColor(color, theme!));
+                palette.border.forEach((color) => modifyBorderColor(color, theme!));
+                prevTheme = theme;
+                return;
             }
         }
 
-        if (onlyColorsChanged && JSON.stringify(fixes) !== JSON.stringify(prevFixes)) {
-            onlyColorsChanged = false;
-        }
-
-        if (onlyColorsChanged) {
-            const palette = getColorPalette();
+        // Rules that aren't rendered again keep using the registered colors
+        if (colorsChanged) {
             clearColorPalette();
-            palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
-            palette.text.forEach((color) => modifyForegroundColor(color, theme!));
-            palette.border.forEach((color) => modifyBorderColor(color, theme!));
-            return;
         }
-
-        clearColorPalette();
     }
 
     if (fixes) {

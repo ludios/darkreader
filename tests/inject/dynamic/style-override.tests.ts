@@ -1,5 +1,6 @@
 import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
+import type {DynamicThemeFix} from '../../../src/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {createStyleSheetModifier} from '../../../src/inject/dynamic-theme/stylesheet-modifier';
 import {multiline, timeout} from '../support/test-utils';
@@ -267,6 +268,54 @@ describe('STYLE ELEMENTS', () => {
         document.querySelector('.testcase-style')!.textContent = 'h1 { color: red; } h1 { color: pink; }';
         await timeout(0);
         expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+    });
+
+    it('should update colors on theme change without fixes', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { color: pink; }',
+            '</style>',
+            '<h1>Theme change</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+        await timeout(0);
+        expect(getComputedStyle(document.querySelector('h1')!).color).not.toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+    });
+
+    it('should update colors after a theme change that does not affect them', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { color: pink; }',
+            '</style>',
+            '<h1>Palette</h1>',
+        );
+        const fixes: DynamicThemeFix[] = [{
+            url: ['*'],
+            invert: [],
+            css: '',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: [],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        }];
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme({...theme, useFont: true}, fixes, false);
+        await timeout(0);
+        expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
+
+        createOrUpdateDynamicTheme({...theme, useFont: true, brightness: 50}, fixes, false);
+        await timeout(0);
+        expect(getComputedStyle(document.querySelector('h1')!).color).not.toBe('rgb(255, 198, 208)');
     });
 
     it('should restore override after container move', async () => {

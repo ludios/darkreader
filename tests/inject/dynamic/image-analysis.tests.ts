@@ -362,6 +362,25 @@ describe('IMAGE ANALYSIS', () => {
         expect(info.lightness).toBe(1);
     });
 
+    it('should regenerate images on color changes without fixes', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            getSVGImageCSS(images.lightIcon, 16, 16, 'i'),
+            '</style>',
+            '<h1>Light icon <i></i></h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        const prevBgImage = getComputedStyle(container.querySelector('i')!).backgroundImage;
+        expect(prevBgImage).toMatch(/^url\("blob:.*"\)$/);
+
+        createOrUpdateDynamicTheme({...theme, brightness: 50}, null, false);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        const bgImage = getComputedStyle(container.querySelector('i')!).backgroundImage;
+        expect(bgImage).toMatch(/^url\("blob:.*"\)$/);
+        expect(bgImage).not.toBe(prevBgImage);
+    });
+
     it('should handle background-image with empty URLs', async () => {
         container.innerHTML = multiline(
             '<style>',
