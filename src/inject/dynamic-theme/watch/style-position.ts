@@ -1,7 +1,7 @@
 import {forEach, push} from '../../../utils/array';
 import type {ElementsTreeOperations} from '../../utils/dom';
 import {iterateShadowHosts, createOptimizedTreeObserver, addDOMReadyListener} from '../../utils/dom';
-import {checkImageSelectors} from '../modify-css';
+import {checkImageSelectors, hasImageSelectorsToCheck} from '../modify-css';
 import type {StyleElement} from '../style-manager';
 import {shouldManageStyle, getManageableStyles} from '../style-manager';
 
@@ -16,6 +16,52 @@ interface ChangedStyles {
     updated: StyleElement[];
     removed: StyleElement[];
     moved: StyleElement[];
+}
+
+// Searching the parent of added siblings once instead of each sibling saves
+// about as much as searching this many other elements of the parent costs
+const SIBLING_SEARCH_COST_IN_ELEMENTS = 32;
+
+function hasMoreElementsThan(root: Node, count: number) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+    for (let i = 0; i <= count; i++) {
+        if (!walker.nextNode()) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function checkImageSelectorsOfAdditions(additions: Set<Element>) {
+    const additionsByParent = new Map<Element | Document | ShadowRoot, Element[]>();
+    additions.forEach((node) => {
+        // Could have been removed while handling the same mutations
+        if (!node.isConnected) {
+            return;
+        }
+        const parent = node.parentNode as Element | Document | ShadowRoot;
+        if (additionsByParent.has(parent)) {
+            additionsByParent.get(parent)!.push(node);
+        } else {
+            additionsByParent.set(parent, [node]);
+        }
+    });
+    // The parent is searched only when it has little other content,
+    // so that the work depends on the size of the additions, not of the existing tree
+    additionsByParent.forEach((nodes, parent) => {
+        if (nodes.length > 1) {
+            const addedCount = nodes.reduce((count, node) => count + 1 + node.getElementsByTagName('*').length, 0);
+            if (!hasMoreElementsThan(parent, addedCount + SIBLING_SEARCH_COST_IN_ELEMENTS * (nodes.length - 1))) {
+                checkImageSelectors(parent);
+                return;
+            }
+        }
+        nodes.forEach((node) => checkImageSelectors(node));
+        // The additions can make the parent match too, e.g. `.list:has(.item)`
+        if (parent instanceof Element) {
+            checkImageSelectors(parent, false);
+        }
+    });
 }
 
 export function watchForStylePositions(
@@ -148,7 +194,9 @@ export function watchForStylePositions(
         // URL for testing: https://chromestatus.com/roadmap
         additions.forEach((node) => isCustomElement(node) && recordUndefinedElement(node));
 
-        additions.forEach((node) => checkImageSelectors(node));
+        if (hasImageSelectorsToCheck()) {
+            checkImageSelectorsOfAdditions(additions);
+        }
     }
 
     function handleHugeTreeMutations(root: Document | ShadowRoot) {

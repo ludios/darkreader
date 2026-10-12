@@ -422,9 +422,13 @@ function removeImageSelectorWaiter(selector: string, resolve: () => void) {
     }
 }
 
-export function checkImageSelectors(node: Element | Document | ShadowRoot): void {
+export function hasImageSelectorsToCheck(): boolean {
+    return imageSelectorQueue.size > 0;
+}
+
+export function checkImageSelectors(node: Element | Document | ShadowRoot, searchDescendants = true): void {
     for (const [selector, callbacks] of imageSelectorQueue) {
-        if (node.querySelector(selector) || (node instanceof Element && node.matches(selector))) {
+        if ((searchDescendants && node.querySelector(selector)) || (node instanceof Element && node.matches(selector))) {
             imageSelectorQueue.delete(selector);
             callbacks.forEach((cb) => cb());
         }

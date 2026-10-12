@@ -362,6 +362,46 @@ describe('IMAGE ANALYSIS', () => {
         expect(info.lightness).toBe(1);
     });
 
+    it('should analyze image when its selector appears in one of many added siblings', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            getSVGImageCSS(images.darkTransparentIcon, 16, 16, 'i.icon'),
+            '</style>',
+            '<div class="list"></div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        container.querySelector('.list')!.innerHTML = multiline(
+            '<p>One</p>',
+            '<p>Two <i class="icon"></i></p>',
+            '<p>Three</p>',
+        );
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        await timeout(500);
+        const bgImageValue = getComputedStyle(container.querySelector('i')!).backgroundImage;
+        const info = await getBgImageInfo(bgImageValue);
+        expect(info.darkness).toBe(0);
+        expect(info.lightness).toBe(1);
+    });
+
+    it('should analyze image when siblings added next to a lot of content make its parent match', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            getSVGImageCSS(images.darkTransparentIcon, 16, 16, '.list:has(.new)'),
+            '</style>',
+            `<div class="list">${'<p>Old</p>'.repeat(40)}</div>`,
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        container.querySelector('.list')!.insertAdjacentHTML('beforeend', '<p class="new">New</p><p class="new">New</p>');
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        await timeout(500);
+        const bgImageValue = getComputedStyle(container.querySelector('.list')!).backgroundImage;
+        const info = await getBgImageInfo(bgImageValue);
+        expect(info.darkness).toBe(0);
+        expect(info.lightness).toBe(1);
+    });
+
     it('should regenerate images on color changes without fixes', async () => {
         container.innerHTML = multiline(
             '<style>',
