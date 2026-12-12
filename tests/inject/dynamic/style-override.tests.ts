@@ -164,6 +164,25 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('.two .child')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should override the rules of a container rule with several conditions', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    .box { container-type: inline-size; }',
+            '    @container (min-width: 99999px), (min-width: 1px) { .inside { color: red; } }',
+            '    .after { color: red; }',
+            '</style>',
+            '<div class="box"><span class="inside">Inside</span></div>',
+            '<span class="after">After</span>',
+        );
+        const hasConditionsList = getComputedStyle(container.querySelector('.inside')!).color === 'rgb(255, 0, 0)';
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        if (hasConditionsList) {
+            expect(getComputedStyle(container.querySelector('.inside')!).color).toBe('rgb(255, 26, 26)');
+        }
+        expect(getComputedStyle(container.querySelector('.after')!).color).toBe('rgb(255, 26, 26)');
+    });
+
     it('should restore override', async () => {
         container.innerHTML = multiline(
             '<style class="testcase-style">',

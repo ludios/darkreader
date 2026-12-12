@@ -103,7 +103,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             } else if (isLayerRule(rule)) {
                 text = `@layer ${rule.name}`;
             } else if (isContainerRule(rule)) {
-                text = `@container ${rule.containerName} ${rule.containerQuery}`;
+                text = `@container ${rule.conditionText}`;
             }
             key = getRuleKey(text, rule.parentRule);
             parentRuleKeys.set(rule, key);
@@ -437,10 +437,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     return parent.cssRules[index] as CSSBuilder;
                 }
                 if (isContainerRule(rule)) {
-                    const {containerName, containerQuery} = rule;
+                    // With a list of conditions, containerName and containerQuery are empty
+                    const {conditionText} = rule;
                     const index = parent.cssRules.length;
-                    const query = containerName ? `${containerName} ${containerQuery}` : containerQuery;
-                    parent.insertRule(`@container ${query} {}`, index);
+                    parent.insertRule(`@container ${conditionText} {}`, index);
                     return parent.cssRules[index] as CSSBuilder;
                 }
                 return parent;
