@@ -171,6 +171,26 @@ describe('INLINE STYLES', () => {
         expect(getComputedStyle(path).stroke).toBe('rgb(255, 26, 26)');
     });
 
+    it('should invert dark SVG logos that have text outside of ASCII', async () => {
+        for (const title of ['Logo', 'Lögo', 'Логотип', '😀']) {
+            container.innerHTML = multiline(
+                '<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
+                `    <title>${title}</title>`,
+                '    <circle fill="black" cx="4" cy="4" r="3" data-größe="3" />',
+                '</svg>',
+                '<span style="color: red;">Text</span>',
+            );
+            createOrUpdateDynamicTheme(theme, null, false);
+            const svg = container.querySelector('svg')!;
+            for (let i = 0; i < 40 && !svg.hasAttribute('data-darkreader-inline-invert'); i++) {
+                await timeout(50);
+            }
+            expect(svg.hasAttribute('data-darkreader-inline-invert')).withContext(title).toBeTrue();
+            expect(getComputedStyle(container.querySelector('span')!).color).withContext(title).toBe('rgb(255, 26, 26)');
+            removeDynamicTheme();
+        }
+    });
+
     it('should handle inline style changes from several mutation batches in one frame', async () => {
         container.innerHTML = multiline(
             '<span style="color: red;">1</span>',

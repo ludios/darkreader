@@ -568,7 +568,10 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
             const analyzeSVGAsImage = () => {
                 let svgString = svg.outerHTML;
                 svgString = svgString.replaceAll('<style class="darkreader darkreader--sync" media="screen"></style>', '');
-                const dataURL = `data:image/svg+xml;base64,${btoa(svgString)}`;
+                // The image is read as UTF-8, while btoa() takes every character for a byte
+                let svgBytes = '';
+                new TextEncoder().encode(svgString).forEach((byte) => svgBytes += String.fromCharCode(byte));
+                const dataURL = `data:image/svg+xml;base64,${btoa(svgBytes)}`;
                 getImageDetails(dataURL).then((details) => {
                     if (
                         (details.isDark && details.isTransparent) ||
