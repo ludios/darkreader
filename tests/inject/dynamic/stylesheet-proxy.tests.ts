@@ -78,6 +78,26 @@ describe('STYLE SHEET PROXY', () => {
         document.adoptedStyleSheets = [];
     });
 
+    it('should report setProperty() and removeProperty() on the rules of adopted sheets', () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: red }');
+        const host = createHost(sheet);
+        document.body.append(host);
+        let changes = 0;
+        host.shadowRoot!.addEventListener('__darkreader__adoptedStyleDeclarationChange', () => changes++);
+
+        (sheet.cssRules[0] as CSSStyleRule).style.setProperty('color', 'green');
+        expect(changes).toBe(1);
+
+        sheet.insertRule('@media screen { span { color: red } }', 1);
+        const inserted = (sheet.cssRules[1] as CSSMediaRule).cssRules[0] as CSSStyleRule;
+        inserted.style.removeProperty('color');
+        expect(changes).toBe(2);
+
+        document.createElement('div').style.setProperty('color', 'red');
+        expect(changes).toBe(2);
+    });
+
     it('should report sheet changes in browsers without WeakRef', () => {
         const NativeWeakRef = WeakRef;
         (window as any).WeakRef = undefined;

@@ -64,7 +64,6 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
     // the removed ones alive.
     const adoptedSheetOwners = new WeakMap<CSSStyleSheet, Set<WeakRef<Document | ShadowRoot>>>();
     const adoptedSheetOwnerRefs = new WeakMap<Document | ShadowRoot, WeakRef<Document | ShadowRoot>>();
-    const adoptedDeclarationSheets = new WeakMap<CSSStyleDeclaration, CSSStyleSheet>();
 
     function forEachAdoptedSheetOwner(sheet: CSSStyleSheet, iterator: (node: Document | ShadowRoot) => void) {
         const owners = adoptedSheetOwners.get(sheet);
@@ -335,15 +334,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
                     adoptedSheetOwners.get(sheet)?.delete(adoptedSheetOwnerRefs.get(node)!);
                 }
             });
-            curr.forEach((sheet) => {
-                addAdoptedSheetOwner(sheet, node);
-                for (const rule of sheet.cssRules) {
-                    const declaration = (rule as CSSStyleRule).style;
-                    if (declaration) {
-                        adoptedDeclarationSheets.set(declaration, sheet);
-                    }
-                }
-            });
+            curr.forEach((sheet) => addAdoptedSheetOwner(sheet, node));
             return true;
         }
         return false;
@@ -410,7 +401,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         override(CSSStyleDeclaration, key, (native) => {
             return function (...args: any[]) {
                 const returnValue = native.apply(this, args);
-                const sheet = adoptedDeclarationSheets.get(this);
+                const sheet = this.parentRule?.parentStyleSheet;
                 if (sheet) {
                     forEachAdoptedSheetOwner(sheet, (node) => {
                         node.dispatchEvent(createAdoptedDeclarationChangeEvent());
