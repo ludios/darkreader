@@ -78,23 +78,41 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         return key;
     }
 
-    function getStyleRuleKey(rule: CSSStyleRule, declarationsText: string) {
-        let key = getCSSTextKey(`${rule.selectorText} { ${declarationsText} }`);
-        if (isMediaRule(rule.parentRule)) {
-            key = `${getCSSTextKey(rule.parentRule.media.mediaText)}{${key}}`;
+    const parentRuleKeys = new Map<CSSRule, string>();
+
+    // Rules of the same text can have different ancestors (e.g. nested rules),
+    // so the key of a rule is the key of its text along with the key of its parent.
+    // The parent's key comes first, after its length, as the text of a rule doesn't start with a digit.
+    function getRuleKey(text: string, parentRule: CSSRule | null): string {
+        if (!parentRule) {
+            return getCSSTextKey(text);
         }
-        if (isLayerRule(rule.parentRule)) {
-            key = `${getCSSTextKey(rule.parentRule.name)}{${key}}`;
-        }
-        if (isContainerRule(rule.parentRule)) {
-            const {containerName, containerQuery} = rule.parentRule;
-            key = `${getCSSTextKey(`${containerName} ${containerQuery}`)}{${key}}`;
+        const parentKey = getParentRuleKey(parentRule);
+        return getCSSTextKey(`${parentKey.length}${parentKey}${text}`);
+    }
+
+    function getParentRuleKey(rule: CSSRule): string {
+        let key = parentRuleKeys.get(rule);
+        if (key == null) {
+            // Other groups, such as @supports, are not repeated in the override
+            let text = '';
+            if (isStyleRule(rule)) {
+                text = rule.selectorText;
+            } else if (isMediaRule(rule)) {
+                text = `@media ${rule.media.mediaText}`;
+            } else if (isLayerRule(rule)) {
+                text = `@layer ${rule.name}`;
+            } else if (isContainerRule(rule)) {
+                text = `@container ${rule.containerName} ${rule.containerQuery}`;
+            }
+            key = getRuleKey(text, rule.parentRule);
+            parentRuleKeys.set(rule, key);
         }
         return key;
     }
 
     // Rules without modifications are cached too
-    const rulesModCache = new Map<string, ModifiableCSSRule | null>();
+    const rulesModCache = new Map<string, ModifiableCSSDeclaration[]>();
     let prevRuleKeys: string[] = [];
     const renderCleaners = new Set<() => void>();
     let prevFilterKey: string | null = null;
@@ -128,40 +146,43 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         const modRules: ModifiableCSSRule[] = [];
         const ruleKeys: string[] = [];
         cssTextLookupsCount = 0;
+        // A pass that threw didn't get to this
+        parentRuleKeys.clear();
         iterateCSSRules(rules, (rule) => {
             const declarationsText = getRuleCSSText(rule);
-            const key = getStyleRuleKey(rule, declarationsText);
+            const selector = rule.selectorText;
+            const parentRule = rule.parentRule;
+            const key = getRuleKey(`${selector} { ${declarationsText} }`, parentRule);
             ruleKeys.push(key);
             notFoundCacheKeys.delete(key);
 
-            let modRule = rulesModCache.get(key);
-            if (modRule === undefined) {
+            let modDecs = rulesModCache.get(key);
+            if (!modDecs) {
                 rulesChanged = true;
-                modRule = null;
+                modDecs = [];
                 // A very specific case to skip. This causes a lot of calls to `getModifiableCSSDeclaration`
                 // and currently contributes nothing in real-world case.
                 // TODO: Allow `setRule` to throw a exception when we're modifying SVGs namespace styles.
                 if (rule.style.all !== 'revert') {
-                    const modDecs: ModifiableCSSDeclaration[] = [];
                     rule.style && iterateCSSDeclarations(rule.style, (property, value) => {
                         const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled);
                         if (mod) {
-                            modDecs.push(mod);
+                            modDecs!.push(mod);
                         }
                     }, declarationsText);
-                    if (modDecs.length > 0) {
-                        modRule = {selector: rule.selectorText, declarations: modDecs, parentRule: rule.parentRule!};
-                    }
                 }
-                rulesModCache.set(key, modRule);
+                rulesModCache.set(key, modDecs);
             }
-            if (modRule) {
-                modRules.push(modRule);
+            // The parent comes from the current rule, as the rule that the declarations
+            // were cached for may be gone or may be another rule of the same text
+            if (modDecs.length > 0) {
+                modRules.push({selector, declarations: modDecs, parentRule: parentRule!});
             }
         }, () => {
             hasNonLoadedLink = true;
         });
 
+        parentRuleKeys.clear();
         notFoundCacheKeys.forEach((key) => rulesModCache.delete(key));
         // Deleted, moved or repeated rules change the cascade too
         if (!areArraysEqual(ruleKeys, prevRuleKeys)) {

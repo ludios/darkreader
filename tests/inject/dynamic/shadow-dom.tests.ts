@@ -263,6 +263,27 @@ describe('SHADOW DOM', () => {
         expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should react to changed parents of rules of adopted sheet', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('.one { & p { color: pink } } @media (min-width: 99999px) { @layer a { span { color: pink } } }');
+        container.append(createHostsWithAdoptedSheet(sheet, 2));
+        const host = container.firstElementChild!.firstElementChild!;
+        const root = host.shadowRoot!;
+        root.innerHTML = '<div class="one"><p>One</p></div><div class="two"><p>Two</p></div><span>Text</span>';
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('.one p')!).color).toBe('rgb(255, 198, 208)');
+        expect(getComputedStyle(root.querySelector('.two p')!).color).toBe('rgb(255, 255, 255)');
+        expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 255, 255)');
+
+        sheet.replaceSync('.two { & p { color: pink } } @media (min-width: 1px) { @layer a { span { color: pink } } }');
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('.one p')!).color).toBe('rgb(255, 255, 255)');
+        expect(getComputedStyle(root.querySelector('.two p')!).color).toBe('rgb(255, 198, 208)');
+        expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should update adopted sheet overrides on theme change', async () => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('p { color: pink }');

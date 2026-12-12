@@ -127,6 +127,43 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 0, 0)');
     });
 
+    it('should override rules of the same text that have different parents', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    .one { & .child { color: red; } }',
+            '    .two { & .child { color: red; } }',
+            '    @media (min-width: 99999px) { @layer a { .third { color: red; } } }',
+            '    @media (min-width: 1px) { @layer a { .third { color: red; } } }',
+            '</style>',
+            '<div class="one"><span class="child">One</span></div>',
+            '<div class="two"><span class="child">Two</span></div>',
+            '<div class="third">Three</div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        expect(getComputedStyle(container.querySelector('.one .child')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('.two .child')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('.third')!).color).toBe('rgb(255, 26, 26)');
+    });
+
+    it('should move the override of a rule when only its parent changes', async () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '    .one { & .child { color: red; } }',
+            '</style>',
+            '<div class="one"><span class="child">One</span></div>',
+            '<div class="two"><span class="child">Two</span></div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('.one .child')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('.two .child')!).color).toBe('rgb(255, 255, 255)');
+
+        container.querySelector('.testcase-style')!.textContent = '.two { & .child { color: red; } }';
+        await timeout(0);
+        expect(getComputedStyle(container.querySelector('.one .child')!).color).toBe('rgb(255, 255, 255)');
+        expect(getComputedStyle(container.querySelector('.two .child')!).color).toBe('rgb(255, 26, 26)');
+    });
+
     it('should restore override', async () => {
         container.innerHTML = multiline(
             '<style class="testcase-style">',
