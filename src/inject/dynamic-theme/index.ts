@@ -6,6 +6,7 @@ import {clearColorCache, getSRGBLightness, parseColorWithCache} from '../../util
 import {clamp} from '../../utils/math';
 import {isChromium, isEdge, isFirefox, isMobile, isLayerRuleSupported} from '../../utils/platform';
 import {throttle} from '../../utils/throttle';
+import {getDuration} from '../../utils/time';
 import {generateUID} from '../../utils/uid';
 import {parsedURLCache} from '../../utils/url';
 import {setDocumentVisibilityListener, documentIsVisible, removeDocumentVisibilityListener} from '../../utils/visibility';
@@ -17,7 +18,7 @@ import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adop
 import {cacheRulesCSSTextDuring} from './css-rules';
 import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
-import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, INLINE_STYLE_SELECTOR} from './inline-style';
+import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, stopWatchingForInlineStylesInShadowRoot, INLINE_STYLE_SELECTOR} from './inline-style';
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
@@ -28,7 +29,7 @@ import type {StyleElement, StyleManager} from './style-manager';
 import {manageStyle, getManageableStyles, cleanLoadingLinks, setIgnoredCSSURLs} from './style-manager';
 import {injectProxy} from './stylesheet-proxy';
 import {variablesStore} from './variables';
-import {watchForStyleChanges, stopWatchingForStyleChanges} from './watch';
+import {watchForStyleChanges, stopWatchingForStyleChanges, stopWatchingForStyleChangesInShadowRoot} from './watch';
 
 export {createFallbackFactory} from './modify-css';
 
@@ -345,6 +346,8 @@ function createShadowStaticStyleOverridesInner(root: ShadowRoot) {
     shadowRootsWithOverrides.add(root);
 }
 
+const delayedStaticStyleObservers = new WeakMap<ShadowRoot, MutationObserver>();
+
 function delayedCreateShadowStaticStyleOverrides(root: ShadowRoot): void {
     const observer = new MutationObserver((mutations, observer) => {
         // Disconnect observer immediately before making any other changes
@@ -363,9 +366,70 @@ function delayedCreateShadowStaticStyleOverrides(root: ShadowRoot): void {
         }
     });
     observer.observe(root, {childList: true});
+    delayedStaticStyleObservers.set(root, observer);
+}
+
+function removeShadowStaticStyleOverrides(root: ShadowRoot) {
+    delayedStaticStyleObservers.get(root)?.disconnect();
+    removeNode(root.querySelector('.darkreader--inline'));
+    removeNode(root.querySelector('.darkreader--override'));
+    removeNode(root.querySelector('.darkreader--invert'));
+}
+
+const discoveredShadowRoots = new Set<ShadowRoot>();
+let detachedShadowRoots = new Set<ShadowRoot>();
+const SHADOW_ROOTS_CLEANUP_DELAY = getDuration({seconds: 1});
+let shadowRootsCleanupTimeoutId: ReturnType<typeof setTimeout> | null = null;
+
+// Undoes what Dark Reader did to the shadow root, which is discovered again if it gets reattached.
+// Only the custom properties of inline styles stay, which do nothing without their attributes.
+function forgetShadowRoot(root: ShadowRoot) {
+    stopWatchingForStyleChangesInShadowRoot(root);
+    stopWatchingForInlineStylesInShadowRoot(root);
+    // A managed link may not be a style sheet anymore
+    forEach(root.querySelectorAll('style, link'), (style) => removeManager(style as StyleElement));
+    const adoptedManager = adoptedStyleManagers.get(root);
+    if (adoptedManager) {
+        adoptedManager.destroy();
+        adoptedStyleManagers.delete(root);
+    }
+    removeShadowStaticStyleOverrides(root);
+    discoveredShadowRoots.delete(root);
+    shadowRootsWithOverrides.delete(root);
+}
+
+// Pages that keep creating and removing web components would otherwise make Dark Reader
+// retain every removed shadow root along with its subtree. A shadow root is forgotten
+// when its host stays disconnected between two checks, so that moved or quickly
+// reattached hosts keep their state.
+function checkDetachedShadowRoots() {
+    shadowRootsCleanupTimeoutId = null;
+    const newlyDetached = new Set<ShadowRoot>();
+    discoveredShadowRoots.forEach((root) => {
+        if (root.host.isConnected) {
+            return;
+        }
+        if (detachedShadowRoots.has(root)) {
+            forgetShadowRoot(root);
+        } else {
+            newlyDetached.add(root);
+        }
+    });
+    detachedShadowRoots = newlyDetached;
+    if (detachedShadowRoots.size > 0) {
+        scheduleShadowRootsCleanup();
+    }
+}
+
+function scheduleShadowRootsCleanup() {
+    if (discoveredShadowRoots.size === 0 || shadowRootsCleanupTimeoutId) {
+        return;
+    }
+    shadowRootsCleanupTimeoutId = setTimeout(checkDetachedShadowRoots, SHADOW_ROOTS_CLEANUP_DELAY);
 }
 
 function createShadowStaticStyleOverrides(root: ShadowRoot) {
+    discoveredShadowRoots.add(root);
     if (__PLUS__) {
         reuseStaticStyleOverrides(root);
         return;
@@ -598,7 +662,7 @@ function watchForUpdates() {
     }, (shadowRoot) => {
         createShadowStaticStyleOverrides(shadowRoot);
         handleAdoptedStyleSheets(shadowRoot);
-    });
+    }, scheduleShadowRootsCleanup);
 
     watchForInlineStyles((element) => {
         overrideInlineStyle(element, theme!, ignoredInlineSelectors, ignoredImageAnalysisSelectors);
@@ -1039,11 +1103,12 @@ export function removeDynamicTheme(): void {
         staticStyleMap = new WeakMap();
         removeProxy();
     }
-    shadowRootsWithOverrides.forEach((root) => {
-        removeNode(root.querySelector('.darkreader--inline'));
-        removeNode(root.querySelector('.darkreader--override'));
-    });
+    shadowRootsWithOverrides.forEach(removeShadowStaticStyleOverrides);
     shadowRootsWithOverrides.clear();
+    discoveredShadowRoots.clear();
+    detachedShadowRoots.clear();
+    clearTimeout(shadowRootsCleanupTimeoutId!);
+    shadowRootsCleanupTimeoutId = null;
     forEach(styleManagers.keys(), (el) => removeManager(el));
     loadingStyles.clear();
     cleanLoadingLinks();

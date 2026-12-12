@@ -277,4 +277,129 @@ describe('SHADOW DOM', () => {
         expect(root.adoptedStyleSheets.length).toBe(2);
         expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
     });
+
+    async function waitFor(condition: () => boolean) {
+        for (let i = 0; i < 80 && !condition(); i++) {
+            await timeout(50);
+        }
+        expect(condition()).toBeTrue();
+    }
+
+    it('should forget removed shadow roots and handle their reattachment', async () => {
+        // The Plus build doesn't put style elements into shadow roots
+        if (__PLUS__) {
+            return;
+        }
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        const removed = createHostsWithAdoptedSheet(sheet, 3);
+        const kept = createHostsWithAdoptedSheet(sheet, 3);
+        container.append(removed, kept);
+        const removedRoot = removed.firstElementChild!.shadowRoot!;
+        const keptRoot = kept.firstElementChild!.shadowRoot!;
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(removedRoot.adoptedStyleSheets.length).toBe(2);
+        expect(removedRoot.querySelector('.darkreader--inline')).not.toBeNull();
+
+        removed.remove();
+        await waitFor(() => removedRoot.adoptedStyleSheets.length === 1);
+        expect(removedRoot.querySelector('.darkreader--inline')).toBeNull();
+
+        sheet.insertRule('span { color: pink }', 1);
+        await timeout(0);
+        expect(getComputedStyle(keptRoot.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+
+        container.append(removed);
+        await timeout(0);
+        expect(removedRoot.adoptedStyleSheets.length).toBe(2);
+        expect(removedRoot.querySelector('.darkreader--inline')).not.toBeNull();
+        expect(getComputedStyle(removedRoot.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+
+        const style = document.createElement('style');
+        style.textContent = 'b { color: pink }';
+        const bold = document.createElement('b');
+        const inline = document.createElement('i');
+        inline.style.color = 'pink';
+        removedRoot.append(style, bold, inline);
+        await timeout(0);
+        expect(getComputedStyle(bold).color).toBe('rgb(255, 198, 208)');
+        expect(inline.hasAttribute('data-darkreader-inline-color')).toBe(true);
+    });
+
+    it('should not keep overrides of inline styles removed in forgotten shadow roots', async () => {
+        // The Plus build doesn't put style elements into shadow roots
+        if (__PLUS__) {
+            return;
+        }
+
+        const host = document.createElement('div');
+        const root = host.attachShadow({mode: 'open'});
+        root.innerHTML = '<style>p { color: pink }</style><p style="color: red">Text</p>';
+        const paragraph = root.querySelector('p')!;
+        container.append(host);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(paragraph).color).toBe('rgb(255, 26, 26)');
+
+        host.remove();
+        await waitFor(() => root.querySelector('.darkreader--inline') == null);
+        paragraph.removeAttribute('style');
+        container.append(host);
+        await timeout(0);
+        expect(root.querySelector('.darkreader--inline')).not.toBeNull();
+        expect(getComputedStyle(paragraph).color).toBe('rgb(255, 198, 208)');
+    });
+
+    it('should forget links that stopped being style sheets in removed shadow roots', async () => {
+        // The Plus build doesn't put style elements into shadow roots
+        if (__PLUS__) {
+            return;
+        }
+
+        const host = document.createElement('div');
+        const root = host.attachShadow({mode: 'open'});
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = `data:text/css;utf8,${encodeURIComponent('p { color: pink }')}`;
+        const paragraph = document.createElement('p');
+        root.append(link, paragraph);
+        container.append(host);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitFor(() => getComputedStyle(paragraph).color === 'rgb(255, 198, 208)');
+
+        link.rel = 'preload';
+        host.remove();
+        await waitFor(() => root.querySelector('.darkreader--inline') == null);
+        expect(root.querySelector('.darkreader')).toBeNull();
+    });
+
+    it('should not leave styles in forgotten shadow roots after disabling', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        const removed = createHostsWithAdoptedSheet(sheet, 1);
+        container.append(removed);
+        const root = removed.firstElementChild!.shadowRoot!;
+        const inline = document.createElement('i');
+        inline.style.color = 'pink';
+        root.append(inline);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(inline).color).toBe('rgb(255, 198, 208)');
+        expect(root.adoptedStyleSheets.length).toBe(2);
+
+        removed.remove();
+        await waitFor(() => root.adoptedStyleSheets.length === 1);
+        removeDynamicTheme();
+        container.append(removed);
+        await timeout(0);
+        expect(root.querySelector('.darkreader')).toBeNull();
+        expect(getComputedStyle(inline).color).toBe('rgb(255, 192, 203)');
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 192, 203)');
+    });
 });

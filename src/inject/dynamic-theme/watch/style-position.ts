@@ -7,7 +7,7 @@ import {shouldManageStyle, getManageableStyles} from '../style-manager';
 
 import {collectUndefinedElements, handleIsDefined, isCustomElement, recordUndefinedElement, unsubscribeFromDefineCustomElements, watchWhenCustomElementsDefined} from './custom-elements';
 
-const observers: Array<{disconnect(): void}> = [];
+const observers = new Map<Node, Array<{disconnect(): void}>>();
 let observedRoots: WeakSet<Node>;
 let handledShadowHosts: WeakSet<Node>;
 
@@ -21,7 +21,8 @@ interface ChangedStyles {
 export function watchForStylePositions(
     currentStyles: StyleElement[],
     update: (styles: ChangedStyles) => void,
-    shadowRootDiscovered: (root: ShadowRoot) => void
+    shadowRootDiscovered: (root: ShadowRoot) => void,
+    nodesRemoved: () => void,
 ): void {
     stopWatchingForStylePositions();
 
@@ -117,6 +118,9 @@ export function watchForStylePositions(
         moves.forEach((node) => getManageableStyles(node).forEach((style) => movedStyles.add(style)));
 
         handleStyleOperations(root, {createdStyles, removedStyles, movedStyles});
+        if (deletions.size > 0) {
+            nodesRemoved();
+        }
 
         const potentialHosts = new Set<Element>();
         additions.forEach((n) => {
@@ -171,6 +175,7 @@ export function watchForStylePositions(
         });
 
         handleStyleOperations(root, {createdStyles, removedStyles, movedStyles});
+        nodesRemoved();
 
         deepObserve(root);
         collectUndefinedElements(root);
@@ -211,7 +216,7 @@ export function watchForStylePositions(
         });
         const attrObserver = new MutationObserver(handleAttributeMutations);
         attrObserver.observe(root, {attributeFilter: ['rel', 'disabled', 'media', 'href'], subtree: true});
-        observers.push(treeObserver, attrObserver);
+        observers.set(root, [treeObserver, attrObserver]);
         observedRoots.add(root);
     }
 
@@ -262,10 +267,17 @@ export function watchForStylePositions(
 }
 
 function resetObservers() {
-    observers.forEach((o) => o.disconnect());
-    observers.splice(0, observers.length);
+    observers.forEach((rootObservers) => rootObservers.forEach((o) => o.disconnect()));
+    observers.clear();
     observedRoots = new WeakSet();
     handledShadowHosts = new WeakSet();
+}
+
+export function stopWatchingForStylePositionsInShadowRoot(root: ShadowRoot): void {
+    observers.get(root)?.forEach((o) => o.disconnect());
+    observers.delete(root);
+    // Allows to discover the shadow root again if it gets reattached
+    observedRoots?.delete(root);
 }
 
 export function stopWatchingForStylePositions(): void {

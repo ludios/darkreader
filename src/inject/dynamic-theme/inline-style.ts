@@ -126,6 +126,7 @@ const shorthandOverrides: Overrides = {
 };
 
 const overridesList = Object.values(overrides);
+const allOverrides = overridesList.concat(Object.values(shorthandOverrides));
 const normalizedPropList: Record<string, string> = {};
 overridesList.forEach(({cssProp, customProp}) => normalizedPropList[customProp] = cssProp);
 
@@ -133,7 +134,6 @@ const INLINE_STYLE_ATTRS = ['style', 'fill', 'stop-color', 'stroke', 'bgcolor', 
 export const INLINE_STYLE_SELECTOR = INLINE_STYLE_ATTRS.map((attr) => `[${attr}]`).join(', ');
 
 export function getInlineOverrideStyle(): string {
-    const allOverrides = overridesList.concat(Object.values(shorthandOverrides));
     return allOverrides.map(({dataAttr, customProp, cssProp}) => {
         return [
             `[${dataAttr}] {`,
@@ -198,7 +198,7 @@ function deepWatchForInlineStyles(
             elementStyleDidChange(el);
         });
         iterateShadowHosts(node, (n) => {
-            if (discoveredNodes.has(n)) {
+            if (discoveredNodes.has(n) && treeObservers.has(n.shadowRoot!)) {
                 return;
             }
             discoveredNodes.add(n);
@@ -274,6 +274,20 @@ function deepWatchForInlineStyles(
         subtree: true,
     });
     attrObservers.set(root, attrObserver);
+}
+
+const INLINE_OVERRIDE_SELECTOR = allOverrides.map(({dataAttr}) => `[${dataAttr}]`).join(', ');
+
+export function stopWatchingForInlineStylesInShadowRoot(root: ShadowRoot): void {
+    treeObservers.get(root)?.disconnect();
+    attrObservers.get(root)?.disconnect();
+    treeObservers.delete(root);
+    attrObservers.delete(root);
+    // An inline style that is removed while nobody watches would leave its override
+    forEach(root.querySelectorAll(INLINE_OVERRIDE_SELECTOR), (element) => {
+        allOverrides.forEach(({dataAttr}) => element.removeAttribute(dataAttr));
+        inlineStyleCache.delete(element as HTMLElement);
+    });
 }
 
 export function stopWatchingForInlineStyles(): void {

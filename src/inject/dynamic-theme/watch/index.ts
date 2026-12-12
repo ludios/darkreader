@@ -1,6 +1,6 @@
 import type {StyleElement} from '../style-manager';
 
-import {stopWatchingForStylePositions, watchForStylePositions} from './style-position';
+import {stopWatchingForStylePositions, stopWatchingForStylePositionsInShadowRoot, watchForStylePositions} from './style-position';
 
 interface ChangedStyles {
     created: StyleElement[];
@@ -12,11 +12,16 @@ interface ChangedStyles {
 export function watchForStyleChanges(
     currentStyles: StyleElement[],
     update: (styles: ChangedStyles) => void,
-    shadowRootDiscovered: (root: ShadowRoot) => void
+    shadowRootDiscovered: (root: ShadowRoot) => void,
+    nodesRemoved: () => void,
 ): void {
-    watchForStylePositions(currentStyles, update, shadowRootDiscovered);
+    watchForStylePositions(currentStyles, update, shadowRootDiscovered, nodesRemoved);
 }
 
 export function stopWatchingForStyleChanges(): void {
     stopWatchingForStylePositions();
+}
+
+export function stopWatchingForStyleChangesInShadowRoot(root: ShadowRoot): void {
+    stopWatchingForStylePositionsInShadowRoot(root);
 }
