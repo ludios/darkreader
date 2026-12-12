@@ -133,8 +133,8 @@ describe('STYLE SHEET PROXY', () => {
         expect(changes.count).toBe(2);
     });
 
-    it('should report sheet changes in browsers without WeakRef', () => {
-        const NativeWeakRef = WeakRef;
+    it('should report sheet changes only to connected owners when WeakRef is missing', () => {
+        const nativeWeakRef = WeakRef;
         (window as any).WeakRef = undefined;
         try {
             const sheet = new CSSStyleSheet();
@@ -143,8 +143,13 @@ describe('STYLE SHEET PROXY', () => {
             document.body.append(host);
             sheet.insertRule('p { color: red }');
             expect(changes.count).toBe(1);
+
+            // The owners can't be held weakly, so the removed ones are forgotten
+            host.remove();
+            sheet.insertRule('span { color: red }');
+            expect(changes.count).toBe(1);
         } finally {
-            (window as any).WeakRef = NativeWeakRef;
+            (window as any).WeakRef = nativeWeakRef;
         }
     });
 });

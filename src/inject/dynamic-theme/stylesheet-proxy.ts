@@ -61,7 +61,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
     const createShadowDomAttachingEvent = () => new CustomEvent('__darkreader__shadowDomAttaching', {bubbles: true});
     // The proxy doesn't know whether an owner that isn't connected will be handled by Dark Reader later,
     // so it doesn't forget such owners. They are held weakly instead, for the sheets not to keep
-    // the removed ones alive.
+    // the removed ones alive. Without WeakRef, the owners that are not connected are forgotten.
     const adoptedSheetOwners = new WeakMap<CSSStyleSheet, Set<WeakRef<Document | ShadowRoot>>>();
     const adoptedSheetOwnerRefs = new WeakMap<Document | ShadowRoot, WeakRef<Document | ShadowRoot>>();
 
@@ -308,7 +308,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         }
         if (!adoptedSheetOwnerRefs.has(node)) {
             // Chromium 73-83 has adopted style sheets, but no WeakRef
-            adoptedSheetOwnerRefs.set(node, typeof WeakRef === 'function' ? new WeakRef(node) : {deref: () => node} as WeakRef<Document | ShadowRoot>);
+            adoptedSheetOwnerRefs.set(node, typeof WeakRef === 'function' ? new WeakRef(node) : {deref: () => node.isConnected ? node : undefined} as WeakRef<Document | ShadowRoot>);
         }
         const owners = adoptedSheetOwners.get(sheet)!;
         const ref = adoptedSheetOwnerRefs.get(node)!;
