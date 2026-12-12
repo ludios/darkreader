@@ -148,6 +148,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     let syncStylePositionWatcher: ReturnType<typeof watchForNodePosition> | null = null;
 
     let cancelAsyncOperations = false;
+    let isDestroyed = false;
     let isOverrideEmpty = true;
     const isAsyncCancelled = () => cancelAsyncOperations;
 
@@ -333,6 +334,9 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             // so need to load CSS text and insert it into style element
             try {
                 const fullCSSText = await replaceCSSImports(cssText, cssBasePath);
+                if (isDestroyed) {
+                    return;
+                }
                 if (corsCopies.has(element)) {
                     if ((corsCopiesTextLengths.get(element) ?? 0) < fullCSSText.length) {
                         corsCopies.get(element)!.replaceSync(fullCSSText);
@@ -350,6 +354,10 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     }
 
     function details(options: detailsArgument) {
+        // The rules that were loading when the manager got destroyed may still call update()
+        if (isDestroyed) {
+            return null;
+        }
         const rules = getRulesSync();
         if (!rules) {
             // secondRound is only true after it's
@@ -500,6 +508,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     }
 
     function destroy() {
+        isDestroyed = true;
         pause();
         sheetModifier.destroy();
         corsCopies.delete(element);
