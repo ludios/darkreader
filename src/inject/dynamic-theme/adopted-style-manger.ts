@@ -153,7 +153,18 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         return count;
     }
 
+    let isRendering = false;
+
     function render(theme: Theme, ignoreImageAnalysis: string[]) {
+        isRendering = true;
+        try {
+            renderSheets(theme, ignoreImageAnalysis);
+        } finally {
+            isRendering = false;
+        }
+    }
+
+    function renderSheets(theme: Theme, ignoreImageAnalysis: string[]) {
         clear();
 
         const sheets = getAdoptedSheets(node);
@@ -257,7 +268,11 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
     function watch(callback: (sheets: CSSStyleSheet[]) => void) {
         const onAdoptedSheetsChange = () => {
             canUseSheetProxy = true;
-            handleArrayChange(callback, true);
+            // A proxy in the same world, when it sees the node for the first time,
+            // reports Dark Reader putting the overrides among the sheets
+            if (!isRendering) {
+                handleArrayChange(callback, true);
+            }
         };
         const onAdoptedSheetChange = () => {
             canUseSheetProxy = true;

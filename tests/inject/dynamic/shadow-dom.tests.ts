@@ -315,6 +315,42 @@ describe('SHADOW DOM', () => {
         expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should handle an adopted sheet once on theme change, however many shadow roots share it', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink } span { color: pink }');
+        const hostsCount = 12;
+        container.append(createHostsWithAdoptedSheet(sheet, hostsCount));
+        const roots = Array.from(container.firstElementChild!.children).map((host) => host.shadowRoot!);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+
+        const descriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')!;
+        let readsCount = 0;
+        Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+            ...descriptor,
+            get() {
+                if (this.parentRule?.parentStyleSheet === sheet) {
+                    readsCount++;
+                }
+                return descriptor.get!.call(this);
+            },
+        });
+        try {
+            createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+            await timeout(0);
+        } finally {
+            Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', descriptor);
+        }
+
+        // Each of the 2 rules is read a few times, but not for every shadow root
+        expect(readsCount).toBeGreaterThan(0);
+        expect(readsCount).toBeLessThan(2 * hostsCount);
+        roots.forEach((root) => {
+            expect(root.adoptedStyleSheets.length).toBe(2);
+            expect(getComputedStyle(root.querySelector('p')!).color).not.toBe('rgb(255, 198, 208)');
+        });
+    });
+
     async function waitFor(condition: () => boolean) {
         for (let i = 0; i < 80 && !condition(); i++) {
             await timeout(50);
