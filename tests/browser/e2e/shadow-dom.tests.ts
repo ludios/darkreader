@@ -133,4 +133,38 @@ describe('Adopted style sheets', () => {
             [['.host', 'span'], 'color', 'rgb(255, 26, 26)'],
         ]);
     });
+
+    it('Sheet changed after Dark Reader is turned off and on', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red; }');
+            document.adoptedStyleSheets = [sheet];
+            document.body.innerHTML = '<p>Text</p><span>Text</span>';
+            (window as any).sheet = sheet;
+        });
+
+        await expectStyles([
+            ['p', 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        await backgroundUtils.changeSettings({enabled: false});
+
+        await expectStyles([
+            ['p', 'color', 'rgb(255, 0, 0)'],
+        ]);
+
+        await backgroundUtils.changeSettings({enabled: true});
+
+        await expectStyles([
+            ['p', 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        await pageUtils.evaluateScript(async () => (window as any).sheet.insertRule('span { color: red; }', 1));
+
+        await expectStyles([
+            ['span', 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
 });

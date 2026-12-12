@@ -60,6 +60,24 @@ describe('STYLE SHEET PROXY', () => {
         expect(changes.count).toBe(1);
     });
 
+    it('should report sheet changes to nodes that adopted the sheet before the proxy was created, when told to watch them', () => {
+        document.dispatchEvent(new CustomEvent('__darkreader__cleanUp'));
+        const sheet = new CSSStyleSheet();
+        const host = createHost(sheet);
+        document.adoptedStyleSheets = [sheet];
+        document.body.append(host);
+        injectProxy(false, false);
+        const rootChanges = countSheetChanges(host.shadowRoot!);
+        const documentChanges = countSheetChanges(document);
+
+        host.shadowRoot!.dispatchEvent(new CustomEvent('__darkreader__watchAdoptedStyleSheets', {bubbles: true, composed: true}));
+        document.dispatchEvent(new CustomEvent('__darkreader__watchAdoptedStyleSheets', {bubbles: true, composed: true}));
+        sheet.insertRule('p { color: red }');
+        expect(rootChanges.count).toBe(1);
+        expect(documentChanges.count).toBe(1);
+        document.adoptedStyleSheets = [];
+    });
+
     it('should report sheet changes in browsers without WeakRef', () => {
         const NativeWeakRef = WeakRef;
         (window as any).WeakRef = undefined;

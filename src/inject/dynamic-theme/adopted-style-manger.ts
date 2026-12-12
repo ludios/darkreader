@@ -194,6 +194,10 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
         }
 
         rulesChangeKey = getRulesChangeKey();
+        if (ownedSources.size > 0) {
+            // In another world than the proxy's, setting the sheets doesn't tell the proxy about the node
+            node.dispatchEvent(new CustomEvent('__darkreader__watchAdoptedStyleSheets', {bubbles: true, composed: true}));
+        }
     }
 
     let callbackRequested = false;

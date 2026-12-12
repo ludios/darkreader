@@ -325,7 +325,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         owners.add(ref);
     };
 
-    const onAdoptedSheetsChange = (node: Document | ShadowRoot) => {
+    const watchAdoptedSheets = (node: Document | ShadowRoot) => {
         const prev = adoptedSheetsSnapshots.get(node);
         const curr = (node.adoptedStyleSheets || []).filter((s) => !isDRAdoptedSheetOverride(s));
         adoptedSheetsSnapshots.set(node, curr);
@@ -344,9 +344,25 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
                     }
                 }
             });
+            return true;
+        }
+        return false;
+    };
+
+    const onAdoptedSheetsChange = (node: Document | ShadowRoot) => {
+        if (watchAdoptedSheets(node)) {
             node.dispatchEvent(createAdoptedSheetsChangeEvent());
         }
     };
+
+    // Dark Reader tells about the nodes whose sheets it handles, as the proxy
+    // doesn't know about the sheets that were adopted before it was created
+    documentEventListener('__darkreader__watchAdoptedStyleSheets', (e) => {
+        const node = e.composedPath()[0];
+        if (node instanceof Document || node instanceof ShadowRoot) {
+            watchAdoptedSheets(node);
+        }
+    });
 
     const proxyAdoptedSheetsArray = (node: Document | ShadowRoot, source: CSSStyleSheet[]) => {
         if (adoptedSheetsProxySources.has(source)) {
