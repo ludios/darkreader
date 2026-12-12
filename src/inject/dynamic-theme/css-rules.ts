@@ -1,5 +1,5 @@
 import {forEach} from '../../utils/array';
-import {isContainerRuleSupported, isLayerRuleSupported, isSafari} from '../../utils/platform';
+import {isContainerRuleSupported, isFirefox, isLayerRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {parseURL, getAbsoluteURL} from '../../utils/url';
 import {logInfo, logWarn} from '../utils/log';
@@ -271,6 +271,12 @@ export function isMediaRule(rule: CSSRule | null): rule is CSSMediaRule {
     return false;
 }
 
+// On Firefox, the rules of adopted style sheets come from the page's world,
+// so they are not instances of the classes of the content script's world
+const isPageWorldRule: (rule: CSSRule, className: string) => boolean = isFirefox ?
+    (rule, className) => Object.prototype.toString.call(rule) === `[object ${className}]` :
+    () => false;
+
 export function isSupportsRule(rule: CSSRule | null): rule is CSSSupportsRule {
     if (!rule) {
         return false;
@@ -281,7 +287,7 @@ export function isSupportsRule(rule: CSSRule | null): rule is CSSSupportsRule {
     if (supportsRules.has(rule)) {
         return true;
     }
-    if (rule instanceof CSSSupportsRule) {
+    if (rule instanceof CSSSupportsRule || isPageWorldRule(rule, 'CSSSupportsRule')) {
         supportsRules.add(rule);
         return true;
     }
@@ -298,7 +304,7 @@ export function isLayerRule(rule: CSSRule | null): rule is CSSLayerBlockRule {
     if (layerRules.has(rule)) {
         return true;
     }
-    if (isLayerRuleSupported && rule instanceof CSSLayerBlockRule) {
+    if (isLayerRuleSupported && (rule instanceof CSSLayerBlockRule || isPageWorldRule(rule, 'CSSLayerBlockRule'))) {
         layerRules.add(rule);
         return true;
     }
@@ -315,7 +321,7 @@ export function isContainerRule(rule: CSSRule | null): rule is CSSContainerRule 
     if (containerRules.has(rule)) {
         return true;
     }
-    if (isContainerRuleSupported && rule instanceof CSSContainerRule) {
+    if (isContainerRuleSupported && (rule instanceof CSSContainerRule || isPageWorldRule(rule, 'CSSContainerRule'))) {
         containerRules.add(rule);
         return true;
     }

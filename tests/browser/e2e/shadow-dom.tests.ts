@@ -196,4 +196,37 @@ describe('Adopted style sheets', () => {
             [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
         ]);
     });
+
+    it('Rules in the groups of an adopted sheet', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync([
+                '@media screen { .media { color: red; } }',
+                '@supports (display: grid) { .supports { color: red; } }',
+                '@layer a { .layer { color: red; } }',
+                '.box { container-type: inline-size; }',
+                '@container (min-width: 1px) { .container { color: red; } }',
+            ].join('\n'));
+            const host = document.createElement('div');
+            host.className = 'host';
+            const root = host.attachShadow({mode: 'open'});
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = [
+                '<p class="media">Text</p>',
+                '<p class="supports">Text</p>',
+                '<p class="layer">Text</p>',
+                '<div class="box"><p class="container">Text</p></div>',
+            ].join('');
+            document.body.append(host);
+        });
+
+        await expectStyles([
+            [['.host', '.media'], 'color', 'rgb(255, 26, 26)'],
+            [['.host', '.supports'], 'color', 'rgb(255, 26, 26)'],
+            [['.host', '.layer'], 'color', 'rgb(255, 26, 26)'],
+            [['.host', '.container'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
 });
