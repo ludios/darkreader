@@ -38,12 +38,12 @@ export class VariablesStore {
     private unknownColorVars = new Set<string>();
     private unknownBgVars = new Set<string>();
     private undefinedVars = new Set<string>();
-    private initialVarTypes = new Map<string, number>();
     private changedTypeVars = new Set<string>();
     private typeChangeSubscriptions = new Map<string, Set<() => void>>();
     private unstableVarValues = new Map<string, string>();
     private varFilterTypes = new Map<string, FilterType>();
     private notifyingVarFilterTypes = new Set<string>();
+    private filterVarWatchers = new Map<string, () => void>();
     private varsChanged = false;
     private onRootVariableDefined: () => void;
 
@@ -57,12 +57,12 @@ export class VariablesStore {
         this.unknownColorVars.clear();
         this.unknownBgVars.clear();
         this.undefinedVars.clear();
-        this.initialVarTypes.clear();
         this.changedTypeVars.clear();
         this.typeChangeSubscriptions.clear();
         this.unstableVarValues.clear();
         this.varFilterTypes.clear();
         this.notifyingVarFilterTypes.clear();
+        this.filterVarWatchers.clear();
     }
 
     private isVarType(varName: string, typeNum: number) {
@@ -93,7 +93,6 @@ export class VariablesStore {
             return;
         }
         this.changedTypeVars.clear();
-        this.initialVarTypes = new Map(this.varTypes);
         this.varsChanged = false;
         this.collectRootVariables();
         this.collectVariablesAndVarDep();
@@ -427,7 +426,11 @@ export class VariablesStore {
             this.iterateVarRefs(v, (ref) => allRefs.add(ref));
         });
         this.pushFilterSelectorsForValue(sourceValue, selector);
-        const callback = () => this.pushFilterSelectorsForValue(sourceValue, selector);
+        // Rules are parsed again on every cache miss, so reuse the callback
+        // instead of piling up identical subscriptions
+        const key = `${selector}\n${sourceValue}`;
+        const callback = this.filterVarWatchers.get(key) ?? (() => this.pushFilterSelectorsForValue(sourceValue, selector));
+        this.filterVarWatchers.set(key, callback);
         allRefs.forEach((v) => this.subscribeForVarTypeChange(v, callback));
     }
 
@@ -451,6 +454,12 @@ export class VariablesStore {
     }
 
     private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration) {
+        const cssText = style.cssText;
+        // Most rules neither define nor use variables (both need `--` names), so skip iterating their
+        // declarations. Empty values (": ;") are produced when a shorthand with var() cannot be serialized.
+        if (!cssText.includes('--') && !cssText.includes(': ;')) {
+            return;
+        }
         iterateCSSDeclarations(style, (property, value) => {
             if (isVariable(property)) {
                 this.inspectVariable(property, value);
@@ -458,7 +467,7 @@ export class VariablesStore {
             if (isVarDependant(value)) {
                 this.inspectVarDependant(property, value);
             }
-        });
+        }, cssText);
     }
 
     private shouldProcessRootVariables() {
@@ -516,11 +525,11 @@ export class VariablesStore {
     }
 
     private resolveVariableType(varName: string, typeNum: number) {
-        const initialType = this.initialVarTypes.get(varName) || 0;
         const currentType = this.varTypes.get(varName) || 0;
         const newType = currentType | typeNum;
         this.varTypes.set(varName, newType);
-        if (newType !== initialType || this.undefinedVars.has(varName)) {
+        // Types only grow, so a variable whose type changed during matching is in the set since that change
+        if (newType !== currentType || this.undefinedVars.has(varName)) {
             this.changedTypeVars.add(varName);
             this.undefinedVars.delete(varName);
         }
