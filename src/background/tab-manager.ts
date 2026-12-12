@@ -337,8 +337,9 @@ export default class TabManager {
         // TODO(MV3): instead of dropping these messages, consider making a query to an authoritative source
         // like offscreen document
         // Document Picture-in-Picture windows are top-level, but their color scheme
-        // does not follow the system one
-        if (sender && sender.frameId === 0 && !message.data.isPictureInPicture) {
+        // does not follow the system one. On Firefox, neither may the color scheme of a document
+        // when it is the only one that the document declares in <meta name="color-scheme">
+        if (sender && sender.frameId === 0 && !message.data.isPictureInPicture && !message.data.declaresOnlyColorScheme) {
             TabManager.onColorSchemeChange(message.data.isDark);
         }
     }

@@ -1,5 +1,5 @@
 import type {DebugMessageBGtoCS, MessageBGtoCS, MessageCStoBG, MessageCStoUI, MessageUItoCS} from '../definitions';
-import {isSystemDarkModeEnabled, runColorSchemeChangeDetector, stopColorSchemeChangeDetector, emulateColorScheme} from '../utils/media-query';
+import {isSystemDarkModeEnabled, declaresOnlyColorScheme, runColorSchemeChangeDetector, stopColorSchemeChangeDetector, emulateColorScheme} from '../utils/media-query';
 import {DebugMessageTypeBGtoCS, MessageTypeBGtoCS, MessageTypeCStoBG, MessageTypeCStoUI, MessageTypeUItoCS} from '../utils/message';
 import {generateUID} from '../utils/uid';
 import {HOMEPAGE_URL} from '../utils/links';
@@ -185,16 +185,18 @@ function onMessage(message: MessageBGtoCS | MessageUItoCS | DebugMessageBGtoCS) 
 const isPictureInPicture = matchMedia('(display-mode: picture-in-picture)').matches;
 
 function sendConnectionOrResumeMessage(type: MessageTypeCStoBG.DOCUMENT_CONNECT | MessageTypeCStoBG.DOCUMENT_RESUME) {
+    const isDark = isSystemDarkModeEnabled();
     sendMessage(
         {
             type,
             scriptId,
             data: (__CHROMIUM_MV2__ || __CHROMIUM_MV3__) ? {
-                isDark: isSystemDarkModeEnabled(),
+                isDark,
                 isTopFrame: window === window.top,
                 isPictureInPicture,
             } : {
-                isDark: isSystemDarkModeEnabled(),
+                isDark,
+                declaresOnlyColorScheme: declaresOnlyColorScheme(isDark),
             },
         });
 }
@@ -224,7 +226,10 @@ function stopConnectionRetry() {
 
 if (!isPictureInPicture) {
     runColorSchemeChangeDetector((isDark) =>
-        sendMessage({type: MessageTypeCStoBG.COLOR_SCHEME_CHANGE, data: {isDark}})
+        sendMessage({type: MessageTypeCStoBG.COLOR_SCHEME_CHANGE, data: {
+            isDark,
+            declaresOnlyColorScheme: !(__CHROMIUM_MV2__ || __CHROMIUM_MV3__) && declaresOnlyColorScheme(isDark),
+        }})
     );
 }
 
