@@ -78,11 +78,8 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
     }
 
     function onAdoptedSheetChange(sheet: CSSStyleSheet) {
-        forEachAdoptedSheetOwner(sheet, (node) => {
-            if (node.isConnected) {
-                node.dispatchEvent(createAdoptedSheetChangeEvent());
-            }
-        });
+        // Also the owners that are not connected, which may still be handled and get connected again
+        forEachAdoptedSheetOwner(sheet, (node) => node.dispatchEvent(createAdoptedSheetChangeEvent()));
     }
 
     function reportSheetChange(sheet: CSSStyleSheet) {

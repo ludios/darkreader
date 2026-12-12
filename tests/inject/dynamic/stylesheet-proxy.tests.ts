@@ -1,12 +1,17 @@
 import {injectProxy} from '../../../src/inject/dynamic-theme/stylesheet-proxy';
 
 describe('STYLE SHEET PROXY', () => {
+    let listeners: AbortController;
+
     beforeEach(() => {
+        listeners = new AbortController();
         injectProxy(false, false);
     });
 
     afterEach(() => {
+        listeners.abort();
         document.dispatchEvent(new CustomEvent('__darkreader__cleanUp'));
+        document.adoptedStyleSheets = [];
         document.body.innerHTML = '';
     });
 
@@ -16,10 +21,14 @@ describe('STYLE SHEET PROXY', () => {
         return host;
     }
 
-    function countSheetChanges(node: Node) {
+    function countEvents(node: Node, type: string) {
         const counter = {count: 0};
-        node.addEventListener('__darkreader__adoptedStyleSheetChange', () => counter.count++);
+        node.addEventListener(type, () => counter.count++, {signal: listeners.signal});
         return counter;
+    }
+
+    function countSheetChanges(node: Node) {
+        return countEvents(node, '__darkreader__adoptedStyleSheetChange');
     }
 
     it('should report sheet changes to owners that adopted the sheet before being connected', () => {
@@ -35,16 +44,16 @@ describe('STYLE SHEET PROXY', () => {
         expect(last.count).toBe(1);
     });
 
-    it('should report sheet changes to owners that were not connected during a previous change', () => {
+    it('should report sheet changes to owners that are not connected', () => {
         const sheet = new CSSStyleSheet();
         const host = createHost(sheet);
         const changes = countSheetChanges(host.shadowRoot!);
         sheet.insertRule('p { color: red }');
-        expect(changes.count).toBe(0);
+        expect(changes.count).toBe(1);
 
         document.body.append(host);
         sheet.insertRule('span { color: red }');
-        expect(changes.count).toBe(1);
+        expect(changes.count).toBe(2);
     });
 
     it('should not report sheet changes to nodes whose new list of sheets lacks the sheet', () => {
@@ -75,7 +84,6 @@ describe('STYLE SHEET PROXY', () => {
         sheet.insertRule('p { color: red }');
         expect(rootChanges.count).toBe(1);
         expect(documentChanges.count).toBe(1);
-        document.adoptedStyleSheets = [];
     });
 
     it('should report setProperty() and removeProperty() on the rules of adopted sheets', () => {
@@ -83,19 +91,18 @@ describe('STYLE SHEET PROXY', () => {
         sheet.replaceSync('p { color: red }');
         const host = createHost(sheet);
         document.body.append(host);
-        let changes = 0;
-        host.shadowRoot!.addEventListener('__darkreader__adoptedStyleDeclarationChange', () => changes++);
+        const changes = countEvents(host.shadowRoot!, '__darkreader__adoptedStyleDeclarationChange');
 
         (sheet.cssRules[0] as CSSStyleRule).style.setProperty('color', 'green');
-        expect(changes).toBe(1);
+        expect(changes.count).toBe(1);
 
         sheet.insertRule('@media screen { span { color: red } }', 1);
         const inserted = (sheet.cssRules[1] as CSSMediaRule).cssRules[0] as CSSStyleRule;
         inserted.style.removeProperty('color');
-        expect(changes).toBe(2);
+        expect(changes.count).toBe(2);
 
         document.createElement('div').style.setProperty('color', 'red');
-        expect(changes).toBe(2);
+        expect(changes.count).toBe(2);
     });
 
     it('should report sheet changes in browsers without WeakRef', () => {

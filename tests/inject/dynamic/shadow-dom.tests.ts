@@ -248,6 +248,25 @@ describe('SHADOW DOM', () => {
         expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should update adopted sheet changed while its shadow root is detached for a moment', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        container.append(createHostsWithAdoptedSheet(sheet, 1));
+        const host = container.firstElementChild!.firstElementChild!;
+        const root = host.shadowRoot!;
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+
+        const parent = host.parentElement!;
+        host.remove();
+        sheet.insertRule('span { color: pink }', 1);
+        parent.append(host);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should react to reordered rules of adopted sheet', async () => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('p { color: pink } p { color: red }');
