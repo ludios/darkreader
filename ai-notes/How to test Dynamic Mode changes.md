@@ -16,8 +16,11 @@ These are the only tests where Dynamic Mode (isolated world) and the stylesheet 
 - They need a display: `Xvfb :97 -screen 0 1280x1024x24 -nolisten tcp &`, then `DISPLAY=:97`.
 - With pnpm's `node_modules`, `tests/browser/environment.js` can't resolve `jest-environment-node`. In the scratch copy: `mkdir -p tests/browser/node_modules && ln -s MAIN/node_modules/.pnpm/jest-environment-node@*/node_modules/jest-environment-node tests/browser/node_modules/`.
 - Chrome: `node tasks/cli.js build --debug --test --chrome-mv3`, then `DISPLAY=:97 npx jest --config=tests/browser/jest.config.chrome-mv3.mjs --runInBand tests/browser/e2e/shadow-dom.tests.ts` (seconds).
-- Firefox: `node tasks/cli.js build --debug --test --firefox-mv2`, then the same with `jest.config.firefox.mjs` (about 3 minutes for the 4 specs of that file with Firefox 162).
+- Firefox: `node tasks/cli.js build --debug --test --firefox-mv2`, then the same with `jest.config.firefox.mjs` (about 3 minutes for that file with Firefox 162).
 - `backgroundUtils.changeSettings({enabled: false})` and back turns Dark Reader off and on, which removes the proxy and creates a new one.
+- Without the proxy (Firefox): a page with `<meta http-equiv="Content-Security-Policy" content="script-src 'none'">` blocks the proxy's inline script, so Dynamic Mode polls the adopted sheets (`watchUsingRAF`); `pageUtils.evaluateScript` still works. Firefox reports the blocked script as a page error, and `environment.js` (`page.on('pageerror', …)`) then fails the suite with "Test suite failed to run" although all its tests pass, so such a test can't stay in the suite.
+- The page can tell when Dark Reader has put an override back, by the length of `adoptedStyleSheets`, which both worlds share; a test that needs a step to happen within the 1–2 s before a removed root is forgotten can wait on that inside one `evaluateScript`.
+- Worth a small script: reset the scratch copy to the main tree's HEAD, apply the main tree's diff (all of it, or only `tests/` to see a test fail), build, run.
 
 ## Firefox preferences without the Windows VM
 
