@@ -377,9 +377,9 @@ describe('SHADOW DOM', () => {
             Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', descriptor);
         }
 
-        // Each of the 2 rules is read a few times, but not for every shadow root
+        // The 2 rules are read a few times, which is less than once for every shadow root
         expect(readsCount).toBeGreaterThan(0);
-        expect(readsCount).toBeLessThan(2 * hostsCount);
+        expect(readsCount).toBeLessThan(hostsCount);
         roots.forEach((root) => {
             expect(root.adoptedStyleSheets.length).toBe(2);
             expect(getComputedStyle(root.querySelector('p')!).color).not.toBe('rgb(255, 198, 208)');
