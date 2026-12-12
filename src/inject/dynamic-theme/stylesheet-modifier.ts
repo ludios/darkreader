@@ -93,8 +93,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         return key;
     }
 
-    const rulesTextCache = new Set<string>();
-    const rulesModCache = new Map<string, ModifiableCSSRule>();
+    // Rules without modifications are cached too
+    const rulesModCache = new Map<string, ModifiableCSSRule | null>();
     let prevRuleKeys: string[] = [];
     const renderCleaners = new Set<() => void>();
     let prevFilterKey: string | null = null;
@@ -124,51 +124,37 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             const declarationsText = getRuleCSSText(rule);
             const key = getStyleRuleKey(rule, declarationsText);
             ruleKeys.push(key);
-            let textDiffersFromPrev = false;
-
             notFoundCacheKeys.delete(key);
-            if (!rulesTextCache.has(key)) {
-                rulesTextCache.add(key);
-                textDiffersFromPrev = true;
-            }
 
-            if (textDiffersFromPrev) {
+            let modRule = rulesModCache.get(key);
+            if (modRule === undefined) {
                 rulesChanged = true;
-            } else {
-                modRules.push(rulesModCache.get(key)!);
-                return;
-            }
-
-            // A very specific case to skip. This causes a lot of calls to `getModifiableCSSDeclaration`
-            // and currently contributes nothing in real-world case.
-            // TODO: Allow `setRule` to throw a exception when we're modifying SVGs namespace styles.
-            if (rule.style.all === 'revert') {
-                return;
-            }
-
-            const modDecs: ModifiableCSSDeclaration[] = [];
-            rule.style && iterateCSSDeclarations(rule.style, (property, value) => {
-                const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled);
-                if (mod) {
-                    modDecs.push(mod);
+                modRule = null;
+                // A very specific case to skip. This causes a lot of calls to `getModifiableCSSDeclaration`
+                // and currently contributes nothing in real-world case.
+                // TODO: Allow `setRule` to throw a exception when we're modifying SVGs namespace styles.
+                if (rule.style.all !== 'revert') {
+                    const modDecs: ModifiableCSSDeclaration[] = [];
+                    rule.style && iterateCSSDeclarations(rule.style, (property, value) => {
+                        const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled);
+                        if (mod) {
+                            modDecs.push(mod);
+                        }
+                    }, declarationsText);
+                    if (modDecs.length > 0) {
+                        modRule = {selector: rule.selectorText, declarations: modDecs, parentRule: rule.parentRule!};
+                    }
                 }
-            }, declarationsText);
-
-            let modRule: ModifiableCSSRule | null = null;
-            if (modDecs.length > 0) {
-                const parentRule = rule.parentRule!;
-                modRule = {selector: rule.selectorText, declarations: modDecs, parentRule};
+                rulesModCache.set(key, modRule);
+            }
+            if (modRule) {
                 modRules.push(modRule);
             }
-            rulesModCache.set(key, modRule!);
         }, () => {
             hasNonLoadedLink = true;
         });
 
-        notFoundCacheKeys.forEach((key) => {
-            rulesTextCache.delete(key);
-            rulesModCache.delete(key);
-        });
+        notFoundCacheKeys.forEach((key) => rulesModCache.delete(key));
         // Deleted, moved or repeated rules change the cascade too
         if (!areArraysEqual(ruleKeys, prevRuleKeys)) {
             rulesChanged = true;
@@ -303,7 +289,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         renderCleaners.forEach((clear) => clear());
         renderCleaners.clear();
 
-        modRules.filter((r) => r).forEach(({selector, declarations, parentRule}) => {
+        modRules.forEach(({selector, declarations, parentRule}) => {
             const group = getGroup(parentRule);
             const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
             const readyDeclarations = readyStyleRule.declarations;
