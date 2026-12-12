@@ -239,7 +239,8 @@ export function watchForStylePositions(
             if (target.isConnected) {
                 if (shouldManageStyle(target)) {
                     updatedStyles.add(target as StyleElement);
-                } else if (target instanceof HTMLLinkElement && target.disabled) {
+                } else if (target instanceof HTMLLinkElement || target instanceof HTMLStyleElement || target instanceof SVGStyleElement) {
+                    // It may have been managed before the change, e.g. a link that got disabled
                     removedStyles.add(target as StyleElement);
                 }
             }

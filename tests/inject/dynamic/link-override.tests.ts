@@ -74,6 +74,21 @@ describe('LINK STYLES', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should remove the override of a link that stops being a style sheet', async () => {
+        const link = createStyleLink(`data:text/css;utf8,${encodeURIComponent('h1 { background: gray; }')}`);
+        container.innerHTML = multiline(
+            '<h1>Link override</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
+
+        link.rel = 'help';
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    });
+
     it('should override cross-origin link', async () => {
         createCorsLink(multiline(
             'h1 { background: gray; }',
