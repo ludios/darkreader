@@ -159,7 +159,7 @@ function getInlineStyleElements(root: Node) {
 }
 
 const treeObservers = new Map<Node, {disconnect(): void}>();
-const attrObservers = new Map<Node, MutationObserver>();
+const attrObservers = new Map<Node, {flush(): void; disconnect(): void}>();
 
 let asyncCancelled = true;
 
@@ -184,6 +184,8 @@ function deepWatchForInlineStyles(
 ): void {
     if (treeObservers.has(root)) {
         treeObservers.get(root)!.disconnect();
+        // The changes that the previous watcher has not handled yet would be lost
+        attrObservers.get(root)!.flush();
         attrObservers.get(root)!.disconnect();
     }
 
@@ -224,26 +226,28 @@ function deepWatchForInlineStyles(
     const ATTEMPTS_INTERVAL = getDuration({seconds: 10});
     const RETRY_TIMEOUT = getDuration({seconds: 2});
     const MAX_ATTEMPTS_COUNT = 50;
-    let cache: MutationRecord[] = [];
+    // Collected from every mutation batch until handled,
+    // as the throttled handler only runs once per frame
+    const changedElements = new Set<HTMLElement>();
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
 
-    const handleAttributeMutations = throttle((mutations: MutationRecord[]) => {
-        const handledTargets = new Set<Node>();
+    function handleChangedElementsNow() {
+        const elements = Array.from(changedElements);
+        changedElements.clear();
+        elements.forEach((element) => elementStyleDidChange(element));
+        variablesStore.matchVariablesAndDependents();
+    }
+    const handleChangedElements = throttle(handleChangedElementsNow);
+    function collectChangedElements(mutations: MutationRecord[]) {
         mutations.forEach((m) => {
-            const target = m.target as HTMLElement;
-            if (handledTargets.has(target)) {
-                return;
-            }
             if (INLINE_STYLE_ATTRS.includes(m.attributeName!)) {
-                handledTargets.add(target);
-                elementStyleDidChange(target);
+                changedElements.add(m.target as HTMLElement);
             }
         });
-        variablesStore.matchVariablesAndDependents();
-    });
+    }
     const attrObserver = new MutationObserver((mutations) => {
+        collectChangedElements(mutations);
         if (timeoutId) {
-            cache.push(...mutations);
             return;
         }
         attemptCount++;
@@ -256,24 +260,37 @@ function deepWatchForInlineStyles(
                     start = null;
                     attemptCount = 0;
                     timeoutId = null;
-                    const attributeCache = cache;
-                    cache = [];
-                    handleAttributeMutations(attributeCache);
+                    handleChangedElements();
                 }, RETRY_TIMEOUT);
-                cache.push(...mutations);
                 return;
             }
             start = now;
             attemptCount = 1;
         }
-        handleAttributeMutations(mutations);
+        handleChangedElements();
     });
     attrObserver.observe(root, {
         attributes: true,
         attributeFilter: INLINE_STYLE_ATTRS.concat(overridesList.map(({dataAttr}) => dataAttr)),
         subtree: true,
     });
-    attrObservers.set(root, attrObserver);
+    attrObservers.set(root, {
+        flush() {
+            collectChangedElements(attrObserver.takeRecords());
+            if (changedElements.size > 0) {
+                handleChangedElementsNow();
+            }
+        },
+        disconnect() {
+            attrObserver.disconnect();
+            handleChangedElements.cancel();
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
+            changedElements.clear();
+        },
+    });
 }
 
 const INLINE_OVERRIDE_SELECTOR = allOverrides.map(({dataAttr}) => `[${dataAttr}]`).join(', ');

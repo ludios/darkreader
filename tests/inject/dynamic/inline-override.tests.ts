@@ -170,4 +170,79 @@ describe('INLINE STYLES', () => {
         const path = container.querySelector('path')!;
         expect(getComputedStyle(path).stroke).toBe('rgb(255, 26, 26)');
     });
+
+    it('should handle inline style changes from several mutation batches in one frame', async () => {
+        container.innerHTML = multiline(
+            '<span style="color: red;">1</span>',
+            '<span style="color: red;">2</span>',
+            '<span style="color: red;">3</span>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const spans = Array.from(container.querySelectorAll('span'));
+
+        // Each microtask gets its own mutation batch
+        for (const span of spans) {
+            span.style.color = 'green';
+            await Promise.resolve();
+        }
+        await timeout(100);
+        spans.forEach((span) => expect(getComputedStyle(span).color).toBe('rgb(140, 255, 140)'));
+    });
+
+    it('should not override inline styles after the theme is removed during a pause in handling changes', async () => {
+        container.innerHTML = multiline(
+            '<span class="busy" style="color: red;">Busy</span>',
+            '<span class="late">Late</span>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const busy = container.querySelector<HTMLElement>('.busy')!;
+        const late = container.querySelector<HTMLElement>('.late')!;
+
+        // Many mutation batches in a short time pause the handling of changes for 2 seconds
+        for (let i = 0; i < 60; i++) {
+            busy.style.color = i % 2 ? 'red' : 'blue';
+            await Promise.resolve();
+        }
+        late.style.color = 'green';
+        await Promise.resolve();
+        removeDynamicTheme();
+
+        await timeout(2500);
+        expect(late.getAttribute('style')).toBe('color: green;');
+    });
+
+    it('should handle pending inline style changes when the theme is updated', async () => {
+        container.innerHTML = multiline(
+            '<span class="first" style="color: red;">First</span>',
+            '<span class="second" style="color: red;">Second</span>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const first = container.querySelector<HTMLElement>('.first')!;
+        const second = container.querySelector<HTMLElement>('.second')!;
+        expect(second.hasAttribute('data-darkreader-inline-color')).toBeTrue();
+
+        // The first change is handled right away, the next one waits for the next frame
+        first.style.color = 'green';
+        await Promise.resolve();
+        second.removeAttribute('style');
+        await Promise.resolve();
+        createOrUpdateDynamicTheme({...theme, sepia: 50}, null, false);
+
+        await timeout(100);
+        expect(second.hasAttribute('data-darkreader-inline-color')).toBeFalse();
+    });
+
+    it('should handle inline style changes not delivered yet when the theme is updated', async () => {
+        container.innerHTML = '<span style="color: red;">Text</span>';
+        createOrUpdateDynamicTheme(theme, null, false);
+        const span = container.querySelector('span')!;
+        expect(span.hasAttribute('data-darkreader-inline-color')).toBeTrue();
+
+        // The mutation observer gets the change only after this task
+        span.removeAttribute('style');
+        createOrUpdateDynamicTheme({...theme, sepia: 50}, null, false);
+
+        await timeout(100);
+        expect(span.hasAttribute('data-darkreader-inline-color')).toBeFalse();
+    });
 });
