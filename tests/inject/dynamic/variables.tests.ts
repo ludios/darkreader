@@ -867,6 +867,97 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe('linear-gradient(rgb(204, 0, 0), rgb(0, 0, 0))');
     });
 
+    it('should rebuild a rule once when several of its async values arrive together', async () => {
+        container.innerHTML = multiline(
+            '<style class="test-style">',
+            '    .box {',
+            '        background: var(--bg);',
+            '        background-image: var(--image);',
+            '    }',
+            '</style>',
+            '<div class="box">Box</div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(50);
+        const syncStyle = container.querySelector('.test-style')!.nextElementSibling as HTMLStyleElement;
+        expect(syncStyle.classList.contains('darkreader--sync')).toBeTrue();
+        const sheet = syncStyle.sheet!;
+        let insertCount = 0;
+        const insertRule = sheet.insertRule;
+        sheet.insertRule = function (...args: [string, number?]) {
+            insertCount++;
+            return insertRule.apply(this, args);
+        };
+
+        const varsStyle = document.createElement('style');
+        varsStyle.textContent = ':root { --bg: green; --image: linear-gradient(white, white); }';
+        container.append(varsStyle);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        await timeout(50);
+        expect(insertCount).toBe(1);
+        const box = container.querySelector('.box')!;
+        expect(getComputedStyle(box).backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(getComputedStyle(box).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))');
+    });
+
+    it('should rebuild the other rules when rebuilding a rule fails', async () => {
+        container.innerHTML = multiline(
+            '<style class="test-style">',
+            '    .first { background: var(--bg); }',
+            '    .second { background: var(--bg); }',
+            '</style>',
+            '<div class="first">First</div>',
+            '<div class="second">Second</div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(50);
+        const syncStyle = container.querySelector('.test-style')!.nextElementSibling as HTMLStyleElement;
+        expect(syncStyle.classList.contains('darkreader--sync')).toBeTrue();
+        const sheet = syncStyle.sheet!;
+        const error = new Error('Failed to delete the rule');
+        const deleteRule = sheet.deleteRule;
+        sheet.deleteRule = () => {
+            sheet.deleteRule = deleteRule;
+            throw error;
+        };
+
+        await jasmine.spyOnGlobalErrorsAsync(async (globalErrorSpy) => {
+            const varsStyle = document.createElement('style');
+            varsStyle.textContent = ':root { --bg: green; }';
+            container.append(varsStyle);
+            await waitForEvent('__darkreader__test__asyncQueueComplete');
+            await timeout(50);
+            expect(globalErrorSpy).toHaveBeenCalledOnceWith(error);
+        });
+        expect(getComputedStyle(container.querySelector('.second')!).backgroundColor).toBe('rgb(0, 102, 0)');
+    });
+
+    it('should rebuild the right rules after the page deletes an override rule', async () => {
+        container.innerHTML = multiline(
+            '<style class="test-style">',
+            '    .first { background: var(--bg); }',
+            '    .second { background: var(--bg); }',
+            '    .third { color: pink; }',
+            '</style>',
+            '<div class="first">First</div>',
+            '<div class="second">Second</div>',
+            '<div class="third">Third</div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(50);
+        const syncStyle = container.querySelector('.test-style')!.nextElementSibling as HTMLStyleElement;
+        expect(syncStyle.classList.contains('darkreader--sync')).toBeTrue();
+        syncStyle.sheet!.deleteRule(0);
+
+        const varsStyle = document.createElement('style');
+        varsStyle.textContent = ':root { --bg: green; }';
+        container.append(varsStyle);
+        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('.second')!).backgroundColor).toBe('rgb(0, 102, 0)');
+        expect(getComputedStyle(container.querySelector('.third')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should handle variables with background images', async () => {
         const darkIcon = multiline(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',

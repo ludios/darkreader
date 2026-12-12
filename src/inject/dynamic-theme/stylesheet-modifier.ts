@@ -186,6 +186,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         }
 
         renderId++;
+        const currentRenderId = renderId;
 
         interface ReadyGroup {
             isGroup: true;
@@ -197,6 +198,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             isGroup: false;
             selector: string;
             declarations: ReadyDeclaration[];
+            // Where the rule is inserted, for rebuilding it
+            target?: CSSBuilder;
+            index?: number;
+            cssRule?: CSSBuilder | object;
         }
 
         interface ReadyDeclaration {
@@ -204,8 +209,6 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             value: string | Array<{property: string; value: string}> | null;
             important: boolean;
             sourceValue: string;
-            asyncKey?: number;
-            varKey?: number;
         }
 
         function setRule(target: CSSBuilder, index: number, rule: ReadyStyleRule) {
@@ -240,18 +243,41 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             ruleText += ' }';
 
             target.insertRule(ruleText, index);
+            rule.target = target;
+            rule.index = index;
+            rule.cssRule = target.cssRules[index];
         }
 
-        interface RuleInfo {
-            rule: ReadyStyleRule;
-            target: CSSBuilder;
-            index: number;
+        function rebuildRule(rule: ReadyStyleRule) {
+            const {target, cssRule} = rule;
+            if (!target) {
+                return;
+            }
+            // The page may have changed the sheet
+            const index = target.cssRules[rule.index!] === cssRule ? rule.index! : Array.prototype.indexOf.call(target.cssRules, cssRule);
+            if (index < 0) {
+                return;
+            }
+            target.deleteRule(index);
+            setRule(target, index, rule);
         }
 
-        const asyncDeclarations = new Map<number, RuleInfo>();
-        const varDeclarations = new Map<number, RuleInfo>();
-        let asyncDeclarationCounter = 0;
+        // Async values that arrive together rebuild each of their rules once
+        const rulesToRebuild = new Set<ReadyStyleRule>();
         let varDeclarationCounter = 0;
+
+        function queueRuleRebuild(rule: ReadyStyleRule) {
+            if (rulesToRebuild.has(rule)) {
+                return;
+            }
+            rulesToRebuild.add(rule);
+            asyncQueue.add(() => {
+                rulesToRebuild.delete(rule);
+                if (!isAsyncCancelled() && currentRenderId === renderId) {
+                    rebuildRule(rule);
+                }
+            });
+        }
 
         const rootReadyGroup: ReadyGroup = {rule: null, rules: [], isGroup: true};
         const groupRefs = new WeakMap<CSSRule, ReadyGroup>();
@@ -284,33 +310,25 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             group.rules.push(readyStyleRule);
 
             function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
-                const asyncKey = ++asyncDeclarationCounter;
-                const asyncDeclaration: ReadyDeclaration = {property, value: null, important, asyncKey, sourceValue};
+                const asyncDeclaration: ReadyDeclaration = {property, value: null, important, sourceValue};
                 readyDeclarations.push(asyncDeclaration);
-                const currentRenderId = renderId;
                 renderCleaners.add(() => cancelAsyncModification(modified));
                 modified.then((asyncValue) => {
                     if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
                         return;
                     }
                     asyncDeclaration.value = asyncValue;
-                    asyncQueue.add(() => {
-                        if (isAsyncCancelled() || currentRenderId !== renderId) {
-                            return;
-                        }
-                        rebuildAsyncRule(asyncKey);
-                    });
+                    queueRuleRebuild(readyStyleRule);
                 });
             }
 
             function handleVarDeclarations(property: string, modified: ReturnType<CSSVariableModifier>, important: boolean, sourceValue: string) {
                 const {declarations: varDecs, onTypeChange} = modified;
                 const varKey = ++varDeclarationCounter;
-                const currentRenderId = renderId;
                 const initialIndex = readyDeclarations.length;
                 let oldDecs: ReadyDeclaration[] = [];
                 if (varDecs.length === 0) {
-                    const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue, varKey};
+                    const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue};
                     readyDeclarations.push(tempDec);
                     oldDecs = [tempDec];
                 }
@@ -318,14 +336,14 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     if (mod.value instanceof Promise) {
                         handleAsyncDeclaration(mod.property, mod.value, important, sourceValue);
                     } else {
-                        const readyDec = {property: mod.property, value: mod.value, important, sourceValue, varKey};
+                        const readyDec = {property: mod.property, value: mod.value, important, sourceValue};
                         readyDeclarations.push(readyDec);
                         oldDecs.push(readyDec);
                     }
                 });
                 if (oldDecs.length === 0) {
                     // Only async values: keep the position for the declarations of a later type change
-                    const placeholderDec = {property, value: null, important, sourceValue, varKey};
+                    const placeholderDec = {property, value: null, important, sourceValue};
                     readyDeclarations.push(placeholderDec);
                     oldDecs = [placeholderDec];
                 }
@@ -338,7 +356,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                             return;
                         }
                         readyDec.value = asyncValue;
-                        asyncQueue.add(() => isCurrent() && rebuildVarRule(varKey));
+                        queueRuleRebuild(readyStyleRule);
                     });
                 }
 
@@ -347,7 +365,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         return;
                     }
                     const readyVarDecs = newDecs.map((mod) => {
-                        const readyDec: ReadyDeclaration = {property: mod.property, value: null, important, sourceValue, varKey};
+                        const readyDec: ReadyDeclaration = {property: mod.property, value: null, important, sourceValue};
                         if (mod.value instanceof Promise) {
                             handleTypeChangeAsyncValue(readyDec, mod.value);
                         } else {
@@ -359,7 +377,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
                     readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
                     oldDecs = readyVarDecs;
-                    rebuildVarRule(varKey);
+                    rebuildRule(readyStyleRule);
                 });
                 renderCleaners.add(() => onTypeChange.removeListeners());
             }
@@ -429,30 +447,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             }
 
             iterateReadyRules(rootReadyGroup, sheet, (rule, target) => {
-                const index = target.cssRules.length;
-                rule.declarations.forEach(({asyncKey, varKey}) => {
-                    if (asyncKey != null) {
-                        asyncDeclarations.set(asyncKey, {rule, target, index});
-                    }
-                    if (varKey != null) {
-                        varDeclarations.set(varKey, {rule, target, index});
-                    }
-                });
-                setRule(target, index, rule);
+                setRule(target, target.cssRules.length, rule);
             });
-        }
-
-        function rebuildAsyncRule(key: number) {
-            const {rule, target, index} = asyncDeclarations.get(key)!;
-            target.deleteRule(index);
-            setRule(target, index, rule);
-            asyncDeclarations.delete(key);
-        }
-
-        function rebuildVarRule(key: number) {
-            const {rule, target, index} = varDeclarations.get(key)!;
-            target.deleteRule(index);
-            setRule(target, index, rule);
         }
 
         buildStyleSheet();
