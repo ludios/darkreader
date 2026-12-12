@@ -323,7 +323,8 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
     const watchAdoptedSheets = (node: Document | ShadowRoot) => {
         const prev = adoptedSheetsSnapshots.get(node);
-        const curr = (node.adoptedStyleSheets || []).filter((s) => !isDRAdoptedSheetOverride(s));
+        // Dark Reader's overrides count too, as the page drops them when it sets its own sheets again
+        const curr = Array.from(node.adoptedStyleSheets || []);
         adoptedSheetsSnapshots.set(node, curr);
         if (!prev || !areArraysEqual(prev, curr)) {
             prev?.forEach((sheet) => {
@@ -331,7 +332,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
                     adoptedSheetOwners.get(sheet)?.delete(adoptedSheetOwnerRefs.get(node)!);
                 }
             });
-            curr.forEach((sheet) => addAdoptedSheetOwner(sheet, node));
+            curr.forEach((sheet) => !isDRAdoptedSheetOverride(sheet) && addAdoptedSheetOwner(sheet, node));
             return true;
         }
         return false;

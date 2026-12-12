@@ -267,6 +267,22 @@ describe('SHADOW DOM', () => {
         expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should restore the overrides when the page sets the same adopted sheets again', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        container.append(createHostsWithAdoptedSheet(sheet, 1));
+        const root = container.firstElementChild!.firstElementChild!.shadowRoot!;
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+
+        root.adoptedStyleSheets = [sheet];
+        await timeout(0);
+        expect(root.adoptedStyleSheets.length).toBe(2);
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should react to reordered rules of adopted sheet', async () => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('p { color: pink } p { color: red }');

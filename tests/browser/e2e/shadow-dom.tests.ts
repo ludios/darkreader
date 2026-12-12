@@ -167,4 +167,33 @@ describe('Adopted style sheets', () => {
             ['span', 'color', 'rgb(255, 26, 26)'],
         ]);
     });
+
+    it('Same sheets adopted again', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red; }');
+            const host = document.createElement('div');
+            host.className = 'host';
+            const root = host.attachShadow({mode: 'open'});
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<p>Text</p>';
+            document.body.append(host);
+            (window as any).sheet = sheet;
+            (window as any).root = root;
+        });
+
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        await pageUtils.evaluateScript(async () => {
+            (window as any).root.adoptedStyleSheets = [(window as any).sheet];
+        });
+
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
 });

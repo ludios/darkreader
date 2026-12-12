@@ -56,6 +56,27 @@ describe('STYLE SHEET PROXY', () => {
         expect(changes.count).toBe(2);
     });
 
+    it('should report sheets set again without the overrides that were added in another world', () => {
+        document.dispatchEvent(new CustomEvent('__darkreader__cleanUp'));
+        const setSheetsInAnotherWorld = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'adoptedStyleSheets')!.set!;
+        injectProxy(false, false);
+
+        const sheet = new CSSStyleSheet();
+        const host = createHost(sheet);
+        const root = host.shadowRoot!;
+        document.body.append(host);
+        const changes = countEvents(root, '__darkreader__adoptedStyleSheetsChange');
+
+        const override = new CSSStyleSheet();
+        override.insertRule('#__darkreader__adoptedOverride {}');
+        setSheetsInAnotherWorld.call(root, [sheet, override]);
+        root.dispatchEvent(new CustomEvent('__darkreader__watchAdoptedStyleSheets', {bubbles: true, composed: true}));
+        expect(changes.count).toBe(0);
+
+        root.adoptedStyleSheets = [sheet];
+        expect(changes.count).toBe(1);
+    });
+
     it('should not report sheet changes to nodes whose new list of sheets lacks the sheet', () => {
         const sheet = new CSSStyleSheet();
         const host = createHost(sheet);
