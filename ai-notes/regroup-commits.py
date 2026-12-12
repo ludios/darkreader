@@ -10,6 +10,9 @@ must not come before the lines that it deletes or that surround it. What it can'
 is a commit that uses something a later commit defines, so type-check and test every
 new commit.
 
+Not handled, and refused: commits that delete or rename a file or change a file's
+mode. Binary files and merges aren't handled either.
+
 Usage: regroup-commits.py W check            the weaves reproduce every old commit
        regroup-commits.py W deps             per commit, whose lines it deletes
        regroup-commits.py W build [--draft]  make the branch prime-work in W's clone
@@ -52,12 +55,17 @@ HUNK = re.compile(rb"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 def git(*args, stdin=None, env=None):
     e = dict(os.environ, **(env or {}))
-    return subprocess.run(["git", "-C", str(REPO), *args], input=stdin, env=e, check=True, capture_output=True).stdout
+    return subprocess.run(["git", "-C", str(REPO), *args], input=stdin, env=e, check=True, stdout=subprocess.PIPE).stdout
 
 
 def blob(rev, path):
     r = subprocess.run(["git", "-C", str(REPO), "cat-file", "blob", f"{rev}:{path}"], capture_output=True)
     return r.stdout if r.returncode == 0 else None
+
+
+def split_lines(data):
+    """The lines of a blob as git counts them: bytes.splitlines() would also split at a lone \\r."""
+    return re.findall(rb"[^\n]*\n|[^\n]+", data)
 
 
 COMMITS = {}
@@ -89,7 +97,7 @@ class Weave:
         base = blob(BASE, path)
         if base is not None:
             self.created = 0
-            self.recs = [[l, 0, None, 0, None] for l in base.splitlines(keepends=True)]
+            self.recs = [[l, 0, None, 0, None] for l in split_lines(base)]
 
     def apply(self, n, status):
         assert status in ("A", "M"), f"commit {n} deletes or retypes {self.path}, which isn't handled"
@@ -97,9 +105,9 @@ class Weave:
         if status == "A":
             assert self.created is None, (n, self.path)
             self.created = n
-            self.recs = [[l, n, None, 0, None] for l in new.splitlines(keepends=True)]
+            self.recs = [[l, n, None, 0, None] for l in split_lines(new)]
             return
-        new_lines = new.splitlines(keepends=True)
+        new_lines = split_lines(new)
         diff = git("diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", parent(n), COMMITS[n], "--", self.path)
         hunks = [tuple(int(x) if x else 1 for x in m.groups()) for m in map(HUNK.match, diff.split(b"\n")) if m]
         live = [i for i, r in enumerate(self.recs) if r[2] is None]
@@ -112,7 +120,7 @@ class Weave:
                 pos = live[old_start + old_count - 2] + 1
             else:
                 pos = live[old_start - 1] + 1 if old_start else 0
-                around = {(self.recs[live[k]][1], self.recs[live[k]][3]) for k in (old_start - 1, old_start) if 0 <= k < len(live)}
+                around = {(self.recs[live[k]][1], self.recs[live[k]][3]) for k in (old_start - 1, old_start)} if 0 < old_start < len(live) else set()
                 if new_count and len(around) == 1 and not {0, n} & {a for a, _ in around}:
                     self.inside.append((n, h, *around.pop(), new_lines[new_start - 1]))
             first = new_start - 1 if new_count else 0
@@ -159,6 +167,13 @@ def deps(weaves):
             print(f"{c} inserts inside {a}, {path}: {text.decode(errors='replace').strip()[:80]}")
 
 
+def modes(rev, cache={}):
+    """path -> mode of every file in the tree of rev."""
+    if rev not in cache:
+        cache[rev] = {path: meta.split()[0] for meta, path in (l.split("\t", 1) for l in git("ls-tree", "-r", rev).decode().splitlines())}
+    return cache[rev]
+
+
 def build(weaves):
     plan = {}
     exec((W / "plan.py").read_text(), plan)
@@ -173,11 +188,14 @@ def build(weaves):
                 c, sub = m.split(":", 1)
                 parts.setdefault(int(c), []).append((sub, k))
     for c in range(1, N + 1):
-        assert (c in whole) + (c in never) + (c in always) == 1 or (c in parts and c not in never | always), f"commit {c} is not assigned exactly once"
+        assert ((c in whole or c in parts) + (c in never) + (c in always)) == 1, f"commit {c} must be in one of GROUPS, NEVER and ALWAYS"
     for c, subs in parts.items():
         paths = [p for _, p in changed_paths(c)]
         for sub, _ in subs:
             assert any(sub in p for p in paths), f"{c}:{sub} matches no path"
+
+    for path, mode in modes(BASE).items():
+        assert modes(OLD).get(path, mode) == mode, f"{path} changes its mode, which isn't handled"
 
     followed = {}  # (commit, path, hunk) -> the commits and hunks whose lines the hunk deletes
     for path, w in weaves.items():
@@ -187,12 +205,13 @@ def build(weaves):
 
     def where(c, path, h=None):
         """The new commit that takes hunk h of old commit c in path; 0: from the start; None: never."""
-        if (c, path, h) in followed:
-            return max(where(a, path, ah) for a, ah in followed[(c, path, h)])
         if c in never:
             return None
         if c in always:
             return 0
+        targets = [t for t in (where(a, path, ah) for a, ah in followed.get((c, path, h), ())) if t is not None]
+        if targets:
+            return max(targets)
         hits = [k for sub, k in parts.get(c, []) if sub in path]
         assert len(hits) <= 1, f"several parts of commit {c} match {path}"
         if hits:
@@ -200,10 +219,22 @@ def build(weaves):
         assert c in whole, f"no group takes commit {c}'s part in {path!r}"
         return whole[c]
 
+    def where_created(path):
+        """The new commit that creates path; 0: it is in the base; None: never."""
+        created = weaves[path].created
+        return 0 if created == 0 else where(created, path, 0)
+
+    for path in plan.get("FILES", {}):
+        assert path in weaves and where_created(path) is not None, f"FILES: no commit changes {path}"
+
     problems = set()
     for path, w in weaves.items():
+        created = where_created(path)
         for text, ins, dele, ih, dh in w.recs:
             line = text.decode(errors="replace").strip()[:90]
+            t = None if ins == 0 or ins in always else where(ins, path, ih)
+            if t is not None and created != 0 and (created is None or t < created):
+                problems.add(f"{path}: {ins} (new {where(ins, path, ih)}) changes the file before {w.created} (new {created}) creates it: {line}")
             if ins in always:
                 problems.add(f"{path}: ALWAYS commit {ins} inserts a line: {line}")
             if dele in always and ins == 0:
@@ -223,7 +254,6 @@ def build(weaves):
 
     index = {"GIT_INDEX_FILE": str(W / "index")}
     git("read-tree", BASE, env=index)
-    modes = {path: meta.split()[0] for meta, path in (l.split("\t", 1) for l in git("ls-tree", "-r", OLD).decode().splitlines())}
     committer = {"GIT_COMMITTER_NAME": git("config", "user.name").decode().strip(), "GIT_COMMITTER_EMAIL": git("config", "user.email").decode().strip()}
     tip, new_ids, log = BASE, {}, []
 
@@ -243,21 +273,21 @@ def build(weaves):
                 continue
             data = w.content(applied)
             if k == len(groups) and path in plan.get("FILES", {}):
-                data = fill_in_ids((W / "files" / plan["FILES"][path]).read_text(), k + 1).encode()
+                data = fill_in_ids((W / "files" / plan["FILES"][path]).read_text(), k).encode()
             sha = git("hash-object", "-w", "--stdin", stdin=data).decode().strip()
-            git("update-index", "--add", "--cacheinfo", f"{modes[path]},{sha},{path}", env=index)
+            git("update-index", "--add", "--cacheinfo", f"{modes(OLD)[path]},{sha},{path}", env=index)
         tree = git("write-tree", env=index).decode().strip()
         assert tree != git("rev-parse", f"{tip}^{{tree}}").decode().strip(), f"{name} changes nothing"
         numbers = sorted({m if isinstance(m, int) else int(m.split(":")[0]) for m in members})
         first = COMMITS[numbers[0]]
         author_name, author_email = git("log", "-1", "--format=%an%x09%ae", first).decode().strip().split("\t")
-        date = max(git("log", "-1", "--format=%aI", COMMITS[c]).decode().strip() for c in numbers)
+        date = max(git("log", "-1", "--format=%at %aI", COMMITS[c]).decode().split() for c in numbers)[1]
         message_file = W / "msgs" / name
         if message_file.exists():
             message = fill_in_ids(message_file.read_text(), k)
         else:
-            assert DRAFT or members == numbers[:1], f"missing message {message_file}"
-            message = ("DRAFT " if len(members) > 1 else "") + git("log", "-1", "--format=%B", first).decode().rstrip("\n") + "\n"
+            assert DRAFT or list(members) == numbers[:1], f"missing message {message_file}"
+            message = ("" if list(members) == numbers[:1] else "DRAFT ") + git("log", "-1", "--format=%B", first).decode().rstrip("\n") + "\n"
         env = dict(committer, GIT_AUTHOR_NAME=author_name, GIT_AUTHOR_EMAIL=author_email, GIT_AUTHOR_DATE=date)
         tip = git("commit-tree", tree, "-p", tip, stdin=message.encode(), env=env).decode().strip()
         new_ids[k] = tip
