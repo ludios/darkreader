@@ -232,6 +232,22 @@ describe('SHADOW DOM', () => {
         });
     });
 
+    it('should update adopted sheet of shadow roots created before being attached', async () => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { color: pink }');
+        createOrUpdateDynamicTheme(theme, null, false);
+        // Enough owners for the proxy to look for garbage collected ones, while all of them are alive
+        const host = createHostsWithAdoptedSheet(sheet, 257).firstElementChild!;
+        container.append(host);
+        await timeout(0);
+        const root = host.shadowRoot!;
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 198, 208)');
+
+        sheet.insertRule('span { color: pink }', 1);
+        await timeout(0);
+        expect(getComputedStyle(root.querySelector('span')!).color).toBe('rgb(255, 198, 208)');
+    });
+
     it('should react to reordered rules of adopted sheet', async () => {
         const sheet = new CSSStyleSheet();
         sheet.replaceSync('p { color: pink } p { color: red }');

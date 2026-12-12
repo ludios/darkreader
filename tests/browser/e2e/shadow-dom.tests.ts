@@ -65,3 +65,72 @@ describe('Custom HTML elements', () => {
         await devtoolsUtils.reset();
     });
 });
+
+describe('Adopted style sheets', () => {
+    const page = multiline(
+        '<!DOCTYPE html>',
+        '<html>',
+        '<head>',
+        '</head>',
+        '<body></body>',
+        '</html>',
+    );
+
+    it('Sheet changed after its shadow roots were created detached', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red; }');
+            // Enough owners for the proxy to look for garbage collected ones, while all of them are alive
+            const hosts = Array.from({length: 600}, () => {
+                const host = document.createElement('div');
+                const root = host.attachShadow({mode: 'open'});
+                root.adoptedStyleSheets = [sheet];
+                root.innerHTML = '<p>Text</p><span>Text</span>';
+                return host;
+            });
+            hosts[0].className = 'host';
+            document.body.append(hosts[0]);
+            (window as any).sheet = sheet;
+        });
+
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        await pageUtils.evaluateScript(async () => (window as any).sheet.insertRule('span { color: red; }', 1));
+
+        await expectStyles([
+            [['.host', 'span'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
+
+    it('Sheet changed before and after its shadow root is attached', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red; }');
+            const host = document.createElement('div');
+            host.className = 'host';
+            const root = host.attachShadow({mode: 'open'});
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<p>Text</p><span>Text</span><b>Text</b>';
+            sheet.insertRule('b { color: red; }', 1);
+            document.body.append(host);
+            (window as any).sheet = sheet;
+        });
+
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+            [['.host', 'b'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        await pageUtils.evaluateScript(async () => (window as any).sheet.insertRule('span { color: red; }', 2));
+
+        await expectStyles([
+            [['.host', 'span'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
+});

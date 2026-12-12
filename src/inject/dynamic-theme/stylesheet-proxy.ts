@@ -54,26 +54,41 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         return isDRElement(sheet.ownerNode as Element);
     }
 
-    const updateSheetEvent = new CustomEvent('__darkreader__updateSheet');
-    const adoptedSheetChangeEvent = new CustomEvent('__darkreader__adoptedStyleSheetChange');
-    const shadowDomAttachingEvent = new CustomEvent('__darkreader__shadowDomAttaching', {bubbles: true});
-    const adoptedSheetOwners = new WeakMap<CSSStyleSheet, Set<Document | ShadowRoot>>();
+    // A dispatched event keeps its target, so events are not reused
+    // to avoid retaining removed elements with their whole tree
+    const createUpdateSheetEvent = () => new CustomEvent('__darkreader__updateSheet');
+    const createAdoptedSheetChangeEvent = () => new CustomEvent('__darkreader__adoptedStyleSheetChange');
+    const createShadowDomAttachingEvent = () => new CustomEvent('__darkreader__shadowDomAttaching', {bubbles: true});
+    // The proxy doesn't know whether an owner that isn't connected will be handled by Dark Reader later,
+    // so it doesn't forget such owners. They are held weakly instead, for the sheets not to keep
+    // the removed ones alive.
+    const adoptedSheetOwners = new WeakMap<CSSStyleSheet, Set<WeakRef<Document | ShadowRoot>>>();
+    const adoptedSheetOwnerRefs = new WeakMap<Document | ShadowRoot, WeakRef<Document | ShadowRoot>>();
     const adoptedDeclarationSheets = new WeakMap<CSSStyleDeclaration, CSSStyleSheet>();
 
-    function onAdoptedSheetChange(sheet: CSSStyleSheet) {
+    function forEachAdoptedSheetOwner(sheet: CSSStyleSheet, iterator: (node: Document | ShadowRoot) => void) {
         const owners = adoptedSheetOwners.get(sheet);
-        owners?.forEach((node) => {
-            if (node.isConnected) {
-                node.dispatchEvent(adoptedSheetChangeEvent);
+        owners?.forEach((ref) => {
+            const node = ref.deref();
+            if (node) {
+                iterator(node);
             } else {
-                owners.delete(node);
+                owners.delete(ref);
+            }
+        });
+    }
+
+    function onAdoptedSheetChange(sheet: CSSStyleSheet) {
+        forEachAdoptedSheetOwner(sheet, (node) => {
+            if (node.isConnected) {
+                node.dispatchEvent(createAdoptedSheetChangeEvent());
             }
         });
     }
 
     function reportSheetChange(sheet: CSSStyleSheet) {
         if (sheet.ownerNode && !isDRSheet(sheet)) {
-            sheet.ownerNode.dispatchEvent(updateSheetEvent);
+            sheet.ownerNode.dispatchEvent(createUpdateSheetEvent());
         }
         if (adoptedSheetOwners.has(sheet)) {
             onAdoptedSheetChange(sheet);
@@ -83,7 +98,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
     function reportSheetChangeAsync(sheet: CSSStyleSheet, promise: Promise<any>) {
         const {ownerNode} = sheet;
         if (ownerNode && !isDRSheet(sheet) && promise && promise instanceof Promise) {
-            promise.then(() => ownerNode.dispatchEvent(updateSheetEvent));
+            promise.then(() => ownerNode.dispatchEvent(createUpdateSheetEvent()));
         }
         if (adoptedSheetOwners.has(sheet)) {
             if (promise && promise instanceof Promise) {
@@ -127,7 +142,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
     });
 
     override(Element, 'attachShadow', (native) => function (options: any) {
-        this.dispatchEvent(shadowDomAttachingEvent);
+        this.dispatchEvent(createShadowDomAttachingEvent());
         return native.call(this, options);
     });
 
@@ -267,7 +282,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
 
     const adoptedSheetsSourceProxies = new WeakMap<CSSStyleSheet[], CSSStyleSheet[]>();
     const adoptedSheetsProxySources = new WeakMap<CSSStyleSheet[], CSSStyleSheet[]>();
-    const adoptedSheetsChangeEvent = new CustomEvent('__darkreader__adoptedStyleSheetsChange');
+    const createAdoptedSheetsChangeEvent = () => new CustomEvent('__darkreader__adoptedStyleSheetsChange');
     const adoptedSheetOverrideCache = new WeakSet<CSSStyleSheet>();
     const adoptedSheetsSnapshots = new WeakMap<Document | ShadowRoot, CSSStyleSheet[]>();
 
@@ -289,16 +304,39 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         return a.length === b.length && a.every((x, i) => x === b[i]);
     };
 
+    const ownersCleanupSizes = new WeakMap<Set<WeakRef<Document | ShadowRoot>>, number>();
+
+    const addAdoptedSheetOwner = (sheet: CSSStyleSheet, node: Document | ShadowRoot) => {
+        if (!adoptedSheetOwners.has(sheet)) {
+            adoptedSheetOwners.set(sheet, new Set());
+        }
+        if (!adoptedSheetOwnerRefs.has(node)) {
+            // Chromium 73-83 has adopted style sheets, but no WeakRef
+            adoptedSheetOwnerRefs.set(node, typeof WeakRef === 'function' ? new WeakRef(node) : {deref: () => node} as WeakRef<Document | ShadowRoot>);
+        }
+        const owners = adoptedSheetOwners.get(sheet)!;
+        const ref = adoptedSheetOwnerRefs.get(node)!;
+        // A sheet can be adopted by every instance of a web component,
+        // so the references to garbage collected owners are removed as the set grows
+        if (!owners.has(ref) && owners.size >= (ownersCleanupSizes.get(owners) ?? 256)) {
+            forEachAdoptedSheetOwner(sheet, () => {});
+            ownersCleanupSizes.set(owners, Math.max(256, owners.size * 2));
+        }
+        owners.add(ref);
+    };
+
     const onAdoptedSheetsChange = (node: Document | ShadowRoot) => {
         const prev = adoptedSheetsSnapshots.get(node);
         const curr = (node.adoptedStyleSheets || []).filter((s) => !isDRAdoptedSheetOverride(s));
         adoptedSheetsSnapshots.set(node, curr);
         if (!prev || !areArraysEqual(prev, curr)) {
-            curr.forEach((sheet) => {
-                if (!adoptedSheetOwners.has(sheet)) {
-                    adoptedSheetOwners.set(sheet, new Set());
+            prev?.forEach((sheet) => {
+                if (!curr.includes(sheet)) {
+                    adoptedSheetOwners.get(sheet)?.delete(adoptedSheetOwnerRefs.get(node)!);
                 }
-                adoptedSheetOwners.get(sheet)!.add(node);
+            });
+            curr.forEach((sheet) => {
+                addAdoptedSheetOwner(sheet, node);
                 for (const rule of sheet.cssRules) {
                     const declaration = (rule as CSSStyleRule).style;
                     if (declaration) {
@@ -306,7 +344,7 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
                     }
                 }
             });
-            node.dispatchEvent(adoptedSheetsChangeEvent);
+            node.dispatchEvent(createAdoptedSheetsChangeEvent());
         }
     };
 
@@ -351,19 +389,16 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
         });
     });
 
-    const adoptedDeclarationChangeEvent = new CustomEvent('__darkreader__adoptedStyleDeclarationChange');
+    const createAdoptedDeclarationChangeEvent = () => new CustomEvent('__darkreader__adoptedStyleDeclarationChange');
     (['setProperty', 'removeProperty'] as Array<keyof CSSStyleDeclaration>).forEach((key) => {
         override(CSSStyleDeclaration, key, (native) => {
             return function (...args: any[]) {
                 const returnValue = native.apply(this, args);
                 const sheet = adoptedDeclarationSheets.get(this);
                 if (sheet) {
-                    const owners = adoptedSheetOwners.get(sheet);
-                    if (owners) {
-                        owners.forEach((node) => {
-                            node.dispatchEvent(adoptedDeclarationChangeEvent);
-                        });
-                    }
+                    forEachAdoptedSheetOwner(sheet, (node) => {
+                        node.dispatchEvent(createAdoptedDeclarationChangeEvent());
+                    });
                 }
                 return returnValue;
             };

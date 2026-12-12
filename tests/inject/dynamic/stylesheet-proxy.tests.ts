@@ -1,0 +1,77 @@
+import {injectProxy} from '../../../src/inject/dynamic-theme/stylesheet-proxy';
+
+describe('STYLE SHEET PROXY', () => {
+    beforeEach(() => {
+        injectProxy(false, false);
+    });
+
+    afterEach(() => {
+        document.dispatchEvent(new CustomEvent('__darkreader__cleanUp'));
+        document.body.innerHTML = '';
+    });
+
+    function createHost(sheet: CSSStyleSheet) {
+        const host = document.createElement('div');
+        host.attachShadow({mode: 'open'}).adoptedStyleSheets = [sheet];
+        return host;
+    }
+
+    function countSheetChanges(node: Node) {
+        const counter = {count: 0};
+        node.addEventListener('__darkreader__adoptedStyleSheetChange', () => counter.count++);
+        return counter;
+    }
+
+    it('should report sheet changes to owners that adopted the sheet before being connected', () => {
+        const sheet = new CSSStyleSheet();
+        // Enough owners for the proxy to look for garbage collected ones, while all of them are alive
+        const hosts = Array.from({length: 600}, () => createHost(sheet));
+        const first = countSheetChanges(hosts[0].shadowRoot!);
+        const last = countSheetChanges(hosts[599].shadowRoot!);
+        document.body.append(hosts[0], hosts[599]);
+
+        sheet.insertRule('p { color: red }');
+        expect(first.count).toBe(1);
+        expect(last.count).toBe(1);
+    });
+
+    it('should report sheet changes to owners that were not connected during a previous change', () => {
+        const sheet = new CSSStyleSheet();
+        const host = createHost(sheet);
+        const changes = countSheetChanges(host.shadowRoot!);
+        sheet.insertRule('p { color: red }');
+        expect(changes.count).toBe(0);
+
+        document.body.append(host);
+        sheet.insertRule('span { color: red }');
+        expect(changes.count).toBe(1);
+    });
+
+    it('should not report sheet changes to nodes whose new list of sheets lacks the sheet', () => {
+        const sheet = new CSSStyleSheet();
+        const host = createHost(sheet);
+        const changes = countSheetChanges(host.shadowRoot!);
+        document.body.append(host);
+        sheet.insertRule('p { color: red }');
+        expect(changes.count).toBe(1);
+
+        host.shadowRoot!.adoptedStyleSheets = [];
+        sheet.insertRule('span { color: red }');
+        expect(changes.count).toBe(1);
+    });
+
+    it('should report sheet changes in browsers without WeakRef', () => {
+        const NativeWeakRef = WeakRef;
+        (window as any).WeakRef = undefined;
+        try {
+            const sheet = new CSSStyleSheet();
+            const host = createHost(sheet);
+            const changes = countSheetChanges(host.shadowRoot!);
+            document.body.append(host);
+            sheet.insertRule('p { color: red }');
+            expect(changes.count).toBe(1);
+        } finally {
+            (window as any).WeakRef = NativeWeakRef;
+        }
+    });
+});
