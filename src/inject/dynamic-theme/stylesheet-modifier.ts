@@ -82,7 +82,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
     // Rules of the same text can have different ancestors (e.g. nested rules),
     // so the key of a rule is the key of its text along with the key of its parent.
-    // The parent's key comes first, after its length, as the text of a rule doesn't start with a digit.
+    // The parent's key comes first, after its length (one digit, as a key has 1 or 2 characters),
+    // which the text of a rule without a parent can't start with.
     function getRuleKey(text: string, parentRule: CSSRule | null): string {
         if (!parentRule) {
             return getCSSTextKey(text);
@@ -146,7 +147,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         const modRules: ModifiableCSSRule[] = [];
         const ruleKeys: string[] = [];
         cssTextLookupsCount = 0;
-        // A pass that threw didn't get to this
+        // A pass that threw has left its keys
         parentRuleKeys.clear();
         iterateCSSRules(rules, (rule) => {
             const declarationsText = getRuleCSSText(rule);

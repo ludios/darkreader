@@ -269,8 +269,8 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
     function watch(callback: (sheets: CSSStyleSheet[]) => void) {
         const onAdoptedSheetsChange = () => {
             canUseSheetProxy = true;
-            // A proxy in the same world, when it sees the node for the first time,
-            // reports Dark Reader putting the overrides among the sheets
+            // A proxy in the same world reports Dark Reader removing the overrides
+            // from the node's sheets and putting them back
             if (!isRendering) {
                 handleArrayChange(callback, true);
             }
