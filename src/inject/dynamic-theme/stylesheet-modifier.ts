@@ -98,6 +98,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
     let prevRuleKeys: string[] = [];
     const renderCleaners = new Set<() => void>();
     let prevFilterKey: string | null = null;
+    let prevImageAnalysisKey: string | null = null;
     let hasNonLoadedLink = false;
     let wasRebuilt = false;
     function shouldRebuildStyle() {
@@ -107,6 +108,13 @@ export function createStyleSheetModifier(): StyleSheetModifier {
     function modifySheet(options: ModifySheetOptions) {
         const rules = options.sourceCSSRules;
         const {theme, ignoreImageAnalysis, force, prepareSheet, isAsyncCancelled} = options;
+
+        // The modifications of images depend on the selectors to ignore
+        const imageAnalysisKey = JSON.stringify(ignoreImageAnalysis);
+        if (imageAnalysisKey !== prevImageAnalysisKey) {
+            rulesModCache.clear();
+            prevImageAnalysisKey = imageAnalysisKey;
+        }
 
         let rulesChanged = (rulesModCache.size === 0);
         const notFoundCacheKeys = new Set(rulesModCache.keys());

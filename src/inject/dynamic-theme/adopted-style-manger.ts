@@ -179,7 +179,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
                     return override;
                 };
 
-                // The modifier only rebuilds the override when rules or theme have changed
+                // The modifier only rebuilds the override when rules, theme or ignored images have changed
                 modifier.modifySheet({
                     prepareSheet,
                     sourceCSSRules: sheet.cssRules,

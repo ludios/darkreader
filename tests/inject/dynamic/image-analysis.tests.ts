@@ -301,6 +301,36 @@ describe('IMAGE ANALYSIS', () => {
         expect(backgroundImage).toContain('data:');
     });
 
+    it('should analyze images when their selectors are not ignored anymore', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            getSVGImageCSS(images.darkTransparentIcon, 16, 16, 'i'),
+            '</style>',
+            '<h1>Dark icon <i></i></h1>',
+        );
+        const fixes: DynamicThemeFix = {
+            url: ['*'],
+            invert: [''],
+            css: '',
+            ignoreInlineStyle: ['.'],
+            ignoreImageAnalysis: ['*'],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        };
+        createOrUpdateDynamicTheme(theme, [fixes], false);
+        const icon = container.querySelector('i')!;
+        expect(getComputedStyle(icon).backgroundImage).toContain('data:');
+
+        createOrUpdateDynamicTheme(theme, [{...fixes, ignoreImageAnalysis: []}], false);
+        for (let i = 0; i < 40 && getComputedStyle(icon).backgroundImage.includes('data:'); i++) {
+            await timeout(50);
+        }
+        const info = await getBgImageInfo(getComputedStyle(icon).backgroundImage);
+        expect(info.darkness).toBe(0);
+        expect(info.lightness).toBe(1);
+    });
+
     it('should handle background-image with URL and gradient', async () => {
         container.innerHTML = multiline(
             '<style>',
