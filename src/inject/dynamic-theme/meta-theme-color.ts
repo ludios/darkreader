@@ -6,16 +6,19 @@ import {modifyBackgroundColor} from './modify-colors';
 
 const metaThemeColorName = 'theme-color';
 const metaThemeColorSelector = `meta[name="${metaThemeColorName}"]`;
-let srcMetaThemeColor: string | null = null;
+// The content a meta element had before it was changed stays on the element, where a later
+// instance finds it and anything that saves the page can put it back
+const originalContentAttr = 'data-darkreader-original-content';
 let observer: MutationObserver | null = null;
 
 function changeMetaThemeColor(meta: HTMLMetaElement, theme: Theme) {
-    srcMetaThemeColor = srcMetaThemeColor || meta.content;
-    const color = parseColorWithCache(srcMetaThemeColor);
+    const srcContent = meta.getAttribute(originalContentAttr) ?? meta.content;
+    const color = parseColorWithCache(srcContent);
     if (!color) {
-        logWarn('Invalid meta color', color);
+        logWarn('Invalid meta color', srcContent);
         return;
     }
+    meta.setAttribute(originalContentAttr, srcContent);
     meta.content = modifyBackgroundColor(color, theme, false);
 }
 
@@ -50,8 +53,8 @@ export function restoreMetaThemeColor(): void {
         observer.disconnect();
         observer = null;
     }
-    const meta = document.querySelector(metaThemeColorSelector) as HTMLMetaElement;
-    if (meta && srcMetaThemeColor) {
-        meta.content = srcMetaThemeColor;
-    }
+    document.querySelectorAll<HTMLMetaElement>(`${metaThemeColorSelector}[${originalContentAttr}]`).forEach((meta) => {
+        meta.content = meta.getAttribute(originalContentAttr)!;
+        meta.removeAttribute(originalContentAttr);
+    });
 }
