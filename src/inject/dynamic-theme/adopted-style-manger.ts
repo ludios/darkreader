@@ -2,6 +2,7 @@ import type {Theme} from '../../definitions';
 import {forEach, find, filter} from '../../utils/array';
 import {isFirefox} from '../../utils/platform';
 
+import {isStyleRule} from './css-rules';
 import {createStyleSheetModifier} from './stylesheet-modifier';
 import type {StyleSheetModifier} from './stylesheet-modifier';
 
@@ -148,7 +149,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
             // Counting all the rules for all the shadow DOM elements can be expensive.
             const sourceSheet = find(getAdoptedSheets(node), (s) => !overrides.has(s) && !isDarkReaderSheet(s));
             const rule = sourceSheet?.cssRules[0];
-            return rule instanceof CSSStyleRule ? rule.style.length : count;
+            return rule && isStyleRule(rule) ? rule.style.length : count;
         }
         return count;
     }
