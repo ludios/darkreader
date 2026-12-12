@@ -274,7 +274,7 @@ export function isMediaRule(rule: CSSRule | null): rule is CSSMediaRule {
 // On Firefox, the rules of adopted style sheets come from the page's world,
 // so they are not instances of the classes of the content script's world
 const isPageWorldRule: (rule: CSSRule, className: string) => boolean = isFirefox ?
-    (rule, className) => Object.prototype.toString.call(rule) === `[object ${className}]` :
+    (rule, className) => !(rule instanceof CSSRule) && Object.prototype.toString.call(rule) === `[object ${className}]` :
     () => false;
 
 export function isSupportsRule(rule: CSSRule | null): rule is CSSSupportsRule {
