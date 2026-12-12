@@ -75,6 +75,13 @@ describe('STYLE SHEET PROXY', () => {
 
         root.adoptedStyleSheets = [sheet];
         expect(changes.count).toBe(1);
+
+        // The event of a detached node doesn't get to the proxy
+        host.remove();
+        setSheetsInAnotherWorld.call(root, [sheet, override]);
+        root.dispatchEvent(new CustomEvent('__darkreader__watchAdoptedStyleSheets', {bubbles: true, composed: true}));
+        root.adoptedStyleSheets = [sheet];
+        expect(changes.count).toBe(2);
     });
 
     it('should not report sheet changes to nodes whose new list of sheets lacks the sheet', () => {

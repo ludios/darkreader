@@ -197,6 +197,47 @@ describe('Adopted style sheets', () => {
         ]);
     });
 
+    it('Same sheets adopted again by a detached shadow root and after it is attached', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('p { color: red; }');
+            const host = document.createElement('div');
+            host.className = 'host';
+            const root = host.attachShadow({mode: 'open'});
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<p>Text</p>';
+            document.body.append(host);
+            (window as any).sheet = sheet;
+            (window as any).root = root;
+        });
+
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+
+        const sheetsCountWhileDetached = await pageUtils.evaluateScript(async () => {
+            const {root, sheet} = window as any;
+            const {host} = root;
+            host.remove();
+            root.adoptedStyleSheets = [sheet];
+            for (let i = 0; i < 50 && root.adoptedStyleSheets.length < 2; i++) {
+                await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+            const count = root.adoptedStyleSheets.length;
+            document.body.append(host);
+            root.adoptedStyleSheets = [sheet];
+            return count;
+        });
+
+        // Dark Reader put its override back while the host was detached
+        expect(sheetsCountWhileDetached).toBe(2);
+        await expectStyles([
+            [['.host', 'p'], 'color', 'rgb(255, 26, 26)'],
+        ]);
+    });
+
     it('Rules in the groups of an adopted sheet', async () => {
         await loadTestPage({'/': page});
 

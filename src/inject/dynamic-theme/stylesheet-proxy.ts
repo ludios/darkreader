@@ -388,6 +388,8 @@ export function injectProxy(enableStyleSheetsProxy: boolean, enableCustomElement
                 if (adoptedSheetsProxySources.has(source)) {
                     source = adoptedSheetsProxySources.get(source);
                 }
+                // Dark Reader's event about its overrides doesn't get here from a detached node
+                watchAdoptedSheets(this);
                 native.call(this, source);
                 onAdoptedSheetsChange(this);
             },
