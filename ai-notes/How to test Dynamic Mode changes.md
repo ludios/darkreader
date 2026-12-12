@@ -1,0 +1,27 @@
+# How to test Dynamic Mode changes
+
+Pointers from the 2026-12 work on the review findings; the commands for the standard checks are in `AGENTS.md`.
+
+## Seeing a new test fail without its fix
+
+- Keep a scratch copy: `git clone --shared . /tmp/SCRATCH`, then `ln -s "$PWD/node_modules" /tmp/SCRATCH/node_modules`. Bring it to the main tree's HEAD with `git fetch -q MAIN prime && git reset -q --hard FETCH_HEAD`, and apply only the tests with `git -C MAIN diff -- tests | git apply`.
+- Karma's echo server listens on the fixed port 9966 (`tests/inject/karma.conf.js`, `tests/inject/support/echo-client.ts`). Two Karma runs at once, even from different clones or sessions, fail with `EADDRINUSE` or "server shutting down", so change the port in the scratch copy.
+- To run one file, change the `files` pattern in `tests/inject/karma.conf.js`. `console.log` in the code shows up in Karma's output.
+- Jasmine runs the specs in random order, so a spec that leaves something behind breaks others only in some runs. Example: a `style` attribute left on `<body>` makes the specs with `ignoreInlineStyle: ['.']` throw, as `.` isn't a valid selector.
+
+## Tests with the extension installed (`tests/browser`)
+
+These are the only tests where Dynamic Mode (isolated world) and the stylesheet proxy (page's world) are in different worlds, as in the real extension; in Karma and the API build they share one, so Dark Reader's own `adoptedStyleSheets` updates go through the proxy there.
+
+- They need a display: `Xvfb :97 -screen 0 1280x1024x24 -nolisten tcp &`, then `DISPLAY=:97`.
+- With pnpm's `node_modules`, `tests/browser/environment.js` can't resolve `jest-environment-node`. In the scratch copy: `mkdir -p tests/browser/node_modules && ln -s MAIN/node_modules/.pnpm/jest-environment-node@*/node_modules/jest-environment-node tests/browser/node_modules/`.
+- Chrome: `node tasks/cli.js build --debug --test --chrome-mv3`, then `DISPLAY=:97 npx jest --config=tests/browser/jest.config.chrome-mv3.mjs --runInBand tests/browser/e2e/shadow-dom.tests.ts` (seconds).
+- Firefox: `node tasks/cli.js build --debug --test --firefox-mv2`, then the same with `jest.config.firefox.mjs` (about 3 minutes for the 4 specs of that file with Firefox 162).
+- `backgroundUtils.changeSettings({enabled: false})` and back turns Dark Reader off and on, which removes the proxy and creates a new one.
+
+## Firefox preferences without the Windows VM
+
+The local release Firefox takes the prefs that Nightly has on by default, so the `<meta name="color-scheme">` behavior can be checked here:
+
+- Profile directory with a `user.js`: `layout.css.prefers-color-scheme.meta-tag.enabled` (true as in Nightly, false as in release 162), `ui.systemUsesDarkTheme` (1 or 0) and `layout.css.prefers-color-scheme.content-override` (0 dark, 1 light).
+- `firefox --headless --no-remote --profile DIR --screenshot /tmp/shot.png file:///PAGE.html` loads one page and exits. The page reports `matchMedia(...)` results with a synchronous `XMLHttpRequest` to a small local HTTP server that logs the query string; a synchronous request is done before Firefox exits.
