@@ -147,6 +147,31 @@ describe('FIXES', () => {
         meta.remove();
     });
 
+    it('should not change a locked page when only colors change', async () => {
+        const fixes: DynamicThemeFix[] = [{
+            url: ['*'],
+            invert: [],
+            css: '',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: [],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        }];
+        const lock = document.createElement('meta');
+        lock.name = 'darkreader-lock';
+        const meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        meta.content = '#ffffff';
+        document.head.append(lock, meta);
+
+        createOrUpdateDynamicTheme(DEFAULT_THEME, fixes, false);
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, fixes, false);
+        await timeout(50);
+        expect(meta.content).toBe('#ffffff');
+        meta.remove();
+    });
+
     it('should not apply grayscale to the automatic selection color', () => {
         container.innerHTML = '<p>Text</p>';
         createOrUpdateDynamicTheme({...DEFAULT_THEME, grayscale: 100, selectionColor: 'auto'}, null, false);

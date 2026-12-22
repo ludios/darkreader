@@ -154,12 +154,12 @@ const scheduleInversionStyleUpdate = throttle(() => {
 
     // Not in the head in the "away" injection mode
     const invertStyle = document.querySelector<HTMLStyleElement>('.darkreader--invert');
-    if (invertStyle) {
+    if (invertStyle && invertStyle.textContent !== cssText) {
         invertStyle.textContent = cssText;
     }
     shadowRootsWithOverrides.forEach((root) => {
         const shadowInvertStyle = root.querySelector<HTMLStyleElement>('.darkreader--invert');
-        if (shadowInvertStyle) {
+        if (shadowInvertStyle && shadowInvertStyle.textContent !== cssText) {
             shadowInvertStyle.textContent = cssText;
         }
     });
@@ -932,8 +932,11 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                 palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
                 palette.text.forEach((color) => modifyForegroundColor(color, theme!));
                 palette.border.forEach((color) => modifyBorderColor(color, theme!));
-                scheduleInversionStyleUpdate();
-                changeMetaThemeColorWhenAvailable(theme);
+                // Not when the page is locked or has no head yet
+                if (staticStyleInjector) {
+                    scheduleInversionStyleUpdate();
+                    changeMetaThemeColorWhenAvailable(theme);
+                }
                 prevTheme = theme;
                 return;
             }
