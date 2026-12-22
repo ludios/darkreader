@@ -11,10 +11,11 @@ Pointers from the 2026-12 work on the review findings; the commands for the stan
 
 ## Finding stale overrides with random edits
 
-`ai-notes/fuzz/fuzz.mjs` makes random edits (style elements, adopted sheets, shadow roots, inline styles, variables, theme changes) in a page with Dark Reader on, and compares the computed styles with the same page where Dark Reader was turned on only at the end. On 2026-12-22 it found three bugs that three rounds of AI reviews had missed.
+`ai-notes/fuzz/fuzz.mjs` makes random edits (style elements, adopted sheets, shadow roots, inline styles, variables, theme changes) in a page with Dark Reader on, and compares some computed styles (colors, `background-image`, `box-shadow`, `filter`) with the same page where Dark Reader was turned on only at the end. It also turns Dark Reader off, and off and on, and reports errors. On 2026-12-22 it found three bugs that the earlier reviews had missed (d9008cfb5b90, bcd7d3201dfa, baccf9628f10).
 
-- `node tasks/cli.js build --api` in a scratch copy, then `node ai-notes/fuzz/fuzz.mjs SCRATCH/darkreader.js 1-100 12 UPSTREAM/darkreader.js` (under a minute, with an upstream copy built the same way to see what is ours); `… fuzz.mjs SCRATCH/darkreader.js 22 min` finds the edits that matter and dumps the styles (up to a minute per seed).
-- It is the API build, so the proxy and Dynamic Mode share one world, and images are only data URLs.
+- `node tasks/cli.js build --api` in a scratch copy, then `CHROME_BIN=$(command -v google-chrome-stable) node ai-notes/fuzz/fuzz.mjs SCRATCH/darkreader.js 1-90 12 UPSTREAM/darkreader.js` (about a minute). With an upstream copy built the same way, it tells which of the problems upstream has with the same elements.
+- `… fuzz.mjs SCRATCH/darkreader.js 59 min` finds the edits that make the styles stale and dumps the style sheets (up to a few minutes per seed).
+- What is wrong in both pages isn't found. It is the API build, so the proxy and Dynamic Mode share one world, and there are no images or style sheets from other servers.
 - Expect some seeds to stay: see "Still stale after random edits" in the handoff note.
 
 ## Tests with the extension installed (`tests/browser`)

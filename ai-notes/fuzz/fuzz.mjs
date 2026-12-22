@@ -1,11 +1,13 @@
 // Compares pages after random edits with the same pages where Dark Reader was turned on only
-// after the edits; any difference is something that Dark Reader failed to update.
+// after the edits. A difference is usually something that Dark Reader failed to update; what it
+// gets wrong in both pages isn't found.
 //
 //   node ai-notes/fuzz/fuzz.mjs DARKREADER.js SEEDS [WORKERS] [OTHER.js]   run the seeds, e.g. 1-60 or 22,59
-//   node ai-notes/fuzz/fuzz.mjs DARKREADER.js SEEDS min                    find the edits that matter
+//   node ai-notes/fuzz/fuzz.mjs DARKREADER.js SEEDS min                    find the edits that make styles stale
 //
 // DARKREADER.js is made by `node tasks/cli.js build --api`. With OTHER.js (e.g. upstream's), also
-// tells whether that has the problem too. Needs CHROME_BIN and node_modules with puppeteer-core.
+// counts its problems with the same properties of the same elements. Every worker (default: 8)
+// starts two browsers. Needs CHROME_BIN and node_modules with puppeteer-core.
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
@@ -16,6 +18,11 @@ const seeds = seedsArg.split(',').flatMap((s) => {
     const [from, to = from] = s.split('-').map(Number);
     return Array.from({length: to - from + 1}, (_, i) => from + i);
 });
+const total = seeds.length;
+const workers = mode === 'min' ? 6 : Number(mode);
+if (total === 0 || !seeds.every(Number.isInteger) || !(workers > 0)) {
+    throw new Error('Expected seeds such as 1-60 or 22,59 and then a number of workers or "min"');
+}
 
 const launch = () => puppeteer.launch({executablePath: process.env.CHROME_BIN, headless: true, args: ['--no-sandbox', '--disable-gpu']});
 
@@ -34,12 +41,14 @@ async function run(browser, code, seed, options) {
     await page.goto('http://fuzz.test/');
     await page.addScriptTag({content: code});
     await page.addScriptTag({content: pageJS});
-    const result = await page.evaluate((s, o) => window.runFuzz(s, o), seed, {n: STEPS, dr: true, ...options});
-    await page.close();
-    return result;
+    try {
+        return await page.evaluate((s, o) => window.runFuzz(s, o), seed, {n: STEPS, ...options});
+    } finally {
+        await page.close();
+    }
 }
 
-const diff = (a, b) => Object.keys({...a, ...b}).filter((k) => a[k] !== b[k]).map((k) => `${k}: ${a[k]}, should be ${b[k]}`);
+const diff = (a, b) => Object.keys({...a, ...b}).filter((k) => a[k] !== b[k]).map((k) => `${k}: ${a[k]}, late ${b[k]}`);
 
 async function check([a, b], code, seed, options = {}) {
     // Frames are throttled in background tabs, so pages that run at once are in separate browsers
@@ -47,8 +56,9 @@ async function check([a, b], code, seed, options = {}) {
     return {
         edited,
         stale: diff(edited.incremental, late.incremental),
-        reenabled: diff(edited.fresh, late.incremental),
-        leftovers: edited.leftovers,
+        reenabled: options.quick ? [] : diff(edited.fresh, late.incremental),
+        off: options.quick ? [] : [...diff(edited.off, late.untouched), ...edited.leftovers],
+        errors: [...edited.errors, ...late.errors],
     };
 }
 
@@ -57,7 +67,7 @@ async function minimize(browsers, code, seed) {
     const withoutPath = (l) => l.slice(l.indexOf('|'));
     const first = (await check(browsers, code, seed, {quick: true})).stale[0];
     if (!first) {
-        return `== seed ${seed}: not stale`;
+        return `== seed ${seed}: nothing is stale (other problems aren't minimized)`;
     }
     const isSame = (stale) => stale.some((l) => withoutPath(l) === withoutPath(first));
     let skip = [];
@@ -75,24 +85,43 @@ async function minimize(browsers, code, seed) {
 
 const code = fs.readFileSync(file, 'utf8');
 const otherCode = other && fs.readFileSync(other, 'utf8');
-let failed = 0;
-await Promise.all(Array.from({length: mode === 'min' ? Math.min(seeds.length, 6) : Number(mode)}, async () => {
+const kinds = {stale: 'stale', reenabled: 'wrong after off and on', off: 'wrong when off', errors: 'errors'};
+const count = Object.fromEntries(Object.keys(kinds).map((kind) => [kind, 0]));
+
+async function report(browsers, seed) {
+    const hasProblems = (result) => Object.keys(kinds).some((kind) => result[kind].length > 0);
+    if (!hasProblems(await check(browsers, code, seed))) {
+        return;
+    }
+    // Not when something was only slow
+    const result = await check(browsers, code, seed, {settle: 2500});
+    if (!hasProblems(result)) {
+        console.log(`seed ${seed}: only slow`);
+        return;
+    }
+    const otherResult = otherCode && await check(browsers, otherCode, seed, {settle: 2500});
+    const getKey = (l) => l.replace(/: .*/s, '');
+    const texts = Object.keys(kinds).filter((kind) => result[kind].length > 0).map((kind) => {
+        count[kind]++;
+        const shared = otherResult && result[kind].filter((l) => otherResult[kind].some((o) => getKey(o) === getKey(l))).length;
+        return `${kinds[kind]} ${result[kind].length}${otherResult ? ` (${shared} also in the other)` : ''}: ${result[kind][0].slice(0, 160)}`;
+    });
+    console.log(`seed ${seed}: ${texts.join('; ')}`);
+}
+
+await Promise.all(Array.from({length: Math.min(workers, total)}, async () => {
     const browsers = await Promise.all([launch(), launch()]);
     let seed;
     while ((seed = seeds.shift()) != null) {
-        if (mode === 'min') {
-            console.log(await minimize(browsers, code, seed));
-            continue;
-        }
-        const {stale, reenabled, leftovers} = await check(browsers, code, seed);
-        if (stale.length + reenabled.length + leftovers.length > 0) {
-            failed++;
-            const inOther = otherCode && (await check(browsers, otherCode, seed)).stale.length > 0;
-            console.log(`seed ${seed}: stale ${stale.length}, wrong after off and on ${reenabled.length}, left when off ${leftovers.length}${otherCode ? `, stale in the other: ${inOther ? 'yes' : 'NO'}` : ''}; ${(stale[0] ?? reenabled[0] ?? '').slice(0, 160)}`);
+        try {
+            await (mode === 'min' ? minimize(browsers, code, seed).then(console.log) : report(browsers, seed));
+        } catch (err) {
+            count.errors++;
+            console.log(`seed ${seed}: ${err.message}`);
         }
     }
     await Promise.all(browsers.map((b) => b.close()));
 }));
 if (mode !== 'min') {
-    console.log(`${failed} seeds with problems`);
+    console.log(`${total} seeds; with problems: ${Object.keys(kinds).map((kind) => `${kinds[kind]} ${count[kind]}`).join(', ')}`);
 }
