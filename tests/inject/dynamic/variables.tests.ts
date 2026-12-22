@@ -1539,4 +1539,24 @@ describe('CSS VARIABLES OVERRIDE', () => {
         createOrUpdateDynamicTheme(newTheme, fixes, false);
         expect(colors).toEqual(getColors());
     });
+
+    it('should use the current theme for a variable whose type becomes known during a full update', () => {
+        const newTheme = {...theme, sepia: 100};
+        container.innerHTML = multiline(
+            '<style>:root { --late-color: #1a2b3c; }</style>',
+            '<h1>Variable used later</h1>',
+        );
+        const h1 = container.querySelector('h1')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        const usage = document.createElement('style');
+        usage.textContent = 'h1 { color: var(--late-color); }';
+        container.append(usage);
+        createOrUpdateDynamicTheme(newTheme, null, false);
+        const {color} = getComputedStyle(h1);
+
+        removeDynamicTheme();
+        createOrUpdateDynamicTheme(newTheme, null, false);
+        expect(color).toBe(getComputedStyle(h1).color);
+    });
 });

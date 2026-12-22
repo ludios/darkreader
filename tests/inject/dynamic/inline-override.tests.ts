@@ -267,7 +267,7 @@ describe('INLINE STYLES', () => {
     });
 
     it('should update inline colors when the theme changes', () => {
-        container.innerHTML = '<span style="color: red; background-color: white;">Text</span>';
+        container.innerHTML = '<span style="color: #333333; background-color: #fafafa;">Text</span>';
         const span = container.querySelector('span')!;
         const themes = [
             {...theme, darkSchemeBackgroundColor: '#331122', darkSchemeTextColor: '#ddeeff'},

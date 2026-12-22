@@ -17,6 +17,7 @@ afterEach(() => {
     removeDynamicTheme();
     container.innerHTML = '';
     removeNode(document.head.querySelector('meta[name="darkreader-lock"]'));
+    removeNode(document.head.querySelector('meta[name="theme-color"]'));
 });
 
 describe('FIXES', () => {
@@ -141,10 +142,10 @@ describe('FIXES', () => {
 
         createOrUpdateDynamicTheme(DEFAULT_THEME, fixes, false);
         expect(getComputedStyle(logo).filter).not.toBe(expected.filter);
+        expect(meta.content).not.toBe(expected.themeColor);
         createOrUpdateDynamicTheme(newTheme, fixes, false);
         await timeout(50);
         expect({filter: getComputedStyle(logo).filter, themeColor: meta.content}).toEqual(expected);
-        meta.remove();
     });
 
     it('should not change a locked page when only colors change', async () => {
@@ -169,7 +170,6 @@ describe('FIXES', () => {
         createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, fixes, false);
         await timeout(50);
         expect(meta.content).toBe('#ffffff');
-        meta.remove();
     });
 
     it('should not apply grayscale to the automatic selection color', () => {
