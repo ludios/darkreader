@@ -30,13 +30,13 @@ function changeMetaThemeColor(meta: HTMLMetaElement, theme: Theme) {
 }
 
 export function changeMetaThemeColorWhenAvailable(theme: Theme): void {
+    // It could still handle an element that was just added, with the previous theme
+    observer?.disconnect();
+    observer = null;
     const meta: HTMLMetaElement = document.querySelector(metaThemeColorSelector)!;
     if (meta) {
         changeMetaThemeColor(meta, theme);
     } else {
-        if (observer) {
-            observer.disconnect();
-        }
         observer = new MutationObserver((mutations) => {
             loop: for (let i = 0; i < mutations.length; i++) {
                 const {addedNodes} = mutations[i];

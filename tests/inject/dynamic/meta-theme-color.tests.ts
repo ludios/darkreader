@@ -73,4 +73,17 @@ describe('META THEME COLOR', () => {
         expect(meta.content).toBe('#00cc00');
         expect(meta.hasAttribute(originalContentAttr)).toBe(false);
     });
+
+    it('should not bring back the previous theme when an element was just added', async () => {
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, null, false);
+        const expected = meta.content;
+        removeDynamicTheme();
+        removeNode(meta);
+
+        createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+        document.head.appendChild(meta);
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, null, false);
+        await timeout(0);
+        expect(meta.content).toBe(expected);
+    });
 });
