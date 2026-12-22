@@ -38,37 +38,45 @@ Codex and Claude reviewed these as f4b849eeeabb..d861ba4f2c1f, 5e4813fe50f4..232
 
 ## Done after the rebase onto 4.9.138 (2026-12-22)
 
-The earlier commits were checked again by reading them and their reviews, by all test suites, and by random edits (`ai-notes/fuzz/`, see the testing note). Nothing in them turned out to be worse than upstream, except seed 22 below, an image that upstream never themes. With 72 seeds, before the fixes of this day: pages that stayed stale after edits, 39 in upstream and 12 in the fork; pages where turning Dark Reader off left something behind, 68 and 0; pages that were wrong after turning it off and on, 12 and 0.
+The earlier commits were checked again by reading them and their reviews, by all test suites, and by random edits (`ai-notes/fuzz/`, see the testing note). No regression against upstream turned up. Number of seeds with problems, of 1–72, in Chrome 159:
 
-Fixed, all of them upstream bugs too:
+| | Upstream ea142c7a5029 | Fork at 57e8dd9c7689, before the fixes below |
+|---|---|---|
+| stale after the edits | 39 | 12 |
+| wrong after turning Dark Reader off and on | 10 | 0 |
+| something left or wrong when turned off | 72 | 0 |
+| uncaught errors | 4 | 0 |
+
+Fixed, all of them bugs that upstream has too:
 
 - d9008cfb5b90: inline colors that no style sheet uses kept the previous theme after a theme change.
 - b3e2424108be (replaces bcd7d3201dfa): a variable whose type becomes known after a theme change got the previous theme.
-- baccf9628f10, 40d641619853: inverted elements and the theme-color didn't follow the sliders of the popup.
-- c97108668dd0, ddb21b717595, 159a5d3f762c: the theme-color, when the page sets it later, adds it late, or has one for each color scheme.
+- baccf9628f10: inverted elements and the theme-color didn't follow the sliders of the popup. (40d641619853 fixes a mistake of this commit: it also changed locked pages.)
+- c97108668dd0, ddb21b717595, 159a5d3f762c, ed3b6e831438: the theme-color, when the page had changed it before an update, adds it late, or has one for each color scheme. A change by the page is only noticed at the next update of the theme.
 - 0f01fe1116e7: SVG logos after a change between dark and light.
-- 614ba7971eb4: the palette was lost when the page removed the `darkreader--variables` style.
+- 614ba7971eb4: when the page removed the `darkreader--variables` style, it was put back without the palette.
 
-The reviews of the first four commits (`~/.ai-code-reviews/*/57e8dd9c7689…..f8e2844e6be4…`) name ids from before their messages were corrected.
+The reviews of the first three (`~/.ai-code-reviews/*/57e8dd9c7689*..f8e2844e6be4*`) name the ids from before their messages were corrected.
 
 ### Still stale after random edits
 
-Seeds of `fuzz.mjs`; 11 of 190 (1–90 and 201–300) are left:
+Of the seeds 1–90 and 201–300, 11 are stale, 3 of them also after turning Dark Reader off and on (239, 243, 294); nothing is left when it is turned off, and there are no errors. "The late page" is the one where Dark Reader is turned on at the end.
 
-- 59, 72 (also 95, 101): upstream's design. The types of a variable only ever grow (`VariablesStore`), so a page that once used a variable as a background keeps that override; the same page loaded fresh doesn't have it.
-- 202, 239, 243, 278, 289, 294: stale in upstream too. The edits that matter all touch variables or inline styles (`fuzz.mjs … SEED min` prints them); not analyzed further.
-- 22, 254 (fork only): an image in an adopted sheet waits until its selector matches in `document`, not in the shadow roots that adopted the sheet (`getSheetScope` returns null for constructed sheets). Upstream leaves these images alone, so its result is just as wrong, but never changes.
-- 233: a host is moved and the theme fully updated in the same task, which drops the pending mutation records. Very rare.
+- 50: an image keeps the previous theme after the shortcut for changes of only the colors (see "For the user to decide"). Upstream too.
+- 59, 72: upstream's design. While Dark Reader is on, the types of a variable only ever grow (`VariablesStore`), so a page that once used a variable as a background keeps that override; the late page doesn't have it.
+- 254, only in the fork: an image in an adopted sheet waits until its selector matches in `document`, not in the shadow roots that adopted the sheet (`getSheetScope` returns null for constructed sheets). Upstream never themes this image, not even in the late page.
+- 233: a host is moved and the theme fully updated in the same task, which drops the pending mutation records. Upstream too; very rare.
+- 239, 243, 278, 289, 294 (the same elements in upstream) and 202 (other elements in upstream): not analyzed.
 
 ## Not done, and why
 
 - 8: see above; nobody tried counting pause attempts per frame.
 - 14 and 17: the initial async declaration that a type change leaves in the rule has the same property as its replacement, so CSSOM keeps only one, and until the replacement resolves the old value keeps the image visible; removing it would make the image flicker. Both values come from the same variable declaration, so they are the same.
-- A reviewer's claim that the sync style's position watcher rebuilds with the theme of the first render (`style-manager.ts`, the `buildOverrides` closure): the closure is stale, but colors and gradients go through palette variables that follow the current theme, so no test showed a difference.
+- A reviewer's claim that the sync style's position watcher rebuilds with the theme of the first render (`style-manager.ts`, the `buildOverrides` closure): the closure is stale, but colors and gradients go through palette variables that follow the current theme, so no test showed a difference. Colors outside of the palette (`rgb(var(--x))`) should show it; not tried.
 
 ## For the user to decide
 
-- **Remove the shortcut for changes of only the colors** (`onlyColorsChanged` in `createOrUpdateDynamicThemeInternal`, `index.ts`)? It updates just the palette when a slider of the popup is released (not while it moves), and what isn't in the palette stays at the previous theme: filtered images, `rgb(var(--x))` colors. After a change from brightness A to B by the shortcut and back to A together with another setting, the caches still match A, so colors are missing in the palette. Always rendering would fix these and drop about 50 lines. Measured in Chrome (shortcut and full update): 2,000 rules 2 and 19 ms; 20,000 rules 2 and 125 ms; 20,000 rules with 300 shadow hosts 5 and 158 ms. Recommended, but it is upstream's optimization.
+- **Remove the shortcut for changes of only the colors** (`onlyColorsChanged` in `createOrUpdateDynamicThemeInternal`, `index.ts`)? With fixes, as the extension always has, such a change only updates the palette, the inversion and the theme-color. The popup makes one when a slider is released, or shortly after scrolling on it. What isn't in the palette stays at the previous theme: filtered images (seed 50), `rgb(var(--x))` colors. After a change from brightness A to B by the shortcut and back to A together with another setting, the caches still match A, so colors are missing in the palette. Always rendering would fix these and drop about 50 lines. Cost of `enable()` plus a forced layout with another brightness, in the API build in Chrome (median of 7; each rule has a text, a background and a border color): 2,000 rules 2 ms with the shortcut and 19 ms without; 20,000 rules 2 and 125 ms; 20,000 rules with 300 shadow hosts 5 and 158 ms. Recommended, but it is upstream's optimization.
 - SVG logos (`inline-style.ts` `analyzeSVGAsImage`): `svg.outerHTML` is HTML serialization, so an inline SVG without an explicit `xmlns`, or with `&nbsp;`, fails to load as an image and is never analyzed (and its other inline colors are skipped). `new XMLSerializer().serializeToString(svg)` fixes both (three reviewers reproduced it), but then many more logos get analyzed and possibly inverted.
 - Firefox color scheme: `browser.browserSettings.overrideContentColorScheme` (needs the `browserSettings` permission) would give the background the "Website appearance" setting directly. Cheaper: a document that once matched the scheme it doesn't declare has shown that its meta has no effect, so its later reports could all be taken.
 
@@ -89,7 +97,7 @@ Seeds of `fuzz.mjs`; 11 of 190 (1–90 and 201–300) are left:
 - A style manager destroyed during a chain of `@import`s still fetches the rest; `cleanDynamicThemeCache()` pauses managers without destroying them, so a pending import can render afterwards; an older, longer import response can replace a newer copy (`corsCopiesTextLengths`).
 - The `onTypeChange` listener in `stylesheet-modifier` calls `rebuildRule` synchronously inside `VariablesStore`'s notification loop, which has no try/catch.
 - Nine upstream test files in `tests/inject/dynamic/` have top-level `beforeEach`/`afterEach`, which run around every spec of the run; other new tests assert `data-darkreader-inline-color` and `.darkreader--sync`, which the Plus build may not produce.
-- From the reviews of 2026-12-22: a changed `ignoreInlineStyle` isn't applied to inline styles that are cached; the cache of inline values mixes backgrounds with and without a mask; the position watcher of a style manager rebuilds colors outside of the palette with the theme of its first render; a new filtered image can revoke a blob URL that an older rule uses; `exportGeneratedCSS` leaves out the values of the palette; palette names round the alpha (.504 and .51 share one); the automatic selection color and an equal page color share one palette entry; a deferred inline background can come back after the page removed it; theme-color elements that the page replaces while Dark Reader is on aren't watched.
+- From the reviews of 2026-12-22: a changed `ignoreInlineStyle` isn't applied to inline styles that are cached; the cache of inline values mixes backgrounds with and without a mask; a new filtered image can revoke a blob URL that an older rule uses; `exportGeneratedCSS` leaves out the values of the palette; the fallbacks of palette variables round the alpha (.504 gives 0.51); the automatic selection color and an equal page color share one palette entry; a deferred inline background can come back after the page removed it; theme-color elements that the page replaces while Dark Reader is on aren't watched.
 - A simplification: `getThemeKey` exists twice, in `inline-style.ts` and `stylesheet-modifier.ts`.
 
 ## How the fixes were checked
