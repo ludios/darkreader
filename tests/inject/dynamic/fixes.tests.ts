@@ -146,4 +146,13 @@ describe('FIXES', () => {
         expect({filter: getComputedStyle(logo).filter, themeColor: meta.content}).toEqual(expected);
         meta.remove();
     });
+
+    it('should not apply grayscale to the automatic selection color', () => {
+        container.innerHTML = '<p>Text</p>';
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, grayscale: 100, selectionColor: 'auto'}, null, false);
+        const selection = getComputedStyle(container.querySelector('p')!, '::selection').backgroundColor;
+        const [r, g, b] = selection.match(/\d+/g)!.map(Number);
+        expect(b).toBeGreaterThan(r);
+        expect(b).toBeGreaterThan(g);
+    });
 });

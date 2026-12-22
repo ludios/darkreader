@@ -1518,21 +1518,25 @@ describe('CSS VARIABLES OVERRIDE', () => {
         }];
         const newTheme = {...theme, sepia: 100};
         container.innerHTML = multiline(
-            '<style class="definition">:root { --late-color: #1a2b3c; }</style>',
-            '<h1>Variable used later</h1>',
+            '<style>:root { --late-color: #1a2b3c; --late-raw-color: 200, 220, 240; }</style>',
+            '<h1>Variables used later</h1>',
         );
         const h1 = container.querySelector('h1')!;
+        const getColors = () => {
+            const {color, backgroundColor} = getComputedStyle(h1);
+            return {color, backgroundColor};
+        };
         createOrUpdateDynamicTheme(theme, fixes, false);
         createOrUpdateDynamicTheme(newTheme, fixes, false);
 
         const usage = document.createElement('style');
-        usage.textContent = 'h1 { color: var(--late-color); }';
+        usage.textContent = 'h1 { color: var(--late-color); background-color: rgb(var(--late-raw-color)); }';
         container.append(usage);
         await timeout(100);
-        const {color} = getComputedStyle(h1);
+        const colors = getColors();
 
         removeDynamicTheme();
         createOrUpdateDynamicTheme(newTheme, fixes, false);
-        expect(color).toBe(getComputedStyle(h1).color);
+        expect(colors).toEqual(getColors());
     });
 });

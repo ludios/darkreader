@@ -45,6 +45,7 @@ export class VariablesStore {
     private notifyingVarFilterTypes = new Set<string>();
     private filterVarWatchers = new Map<string, () => void>();
     private varsChanged = false;
+    private theme: Theme | null = null;
     private onRootVariableDefined: () => void;
 
     clear(): void {
@@ -63,6 +64,12 @@ export class VariablesStore {
         this.varFilterTypes.clear();
         this.notifyingVarFilterTypes.clear();
         this.filterVarWatchers.clear();
+        this.theme = null;
+    }
+
+    // What was rendered with the previous theme still gets updated when the type of a variable changes
+    setTheme(theme: Theme): void {
+        this.theme = theme;
     }
 
     private isVarType(varName: string, typeNum: number) {
@@ -237,6 +244,7 @@ export class VariablesStore {
                     return;
                 }
                 const callback = () => {
+                    theme = this.theme ?? theme;
                     const decs = getDeclarations();
                     onTypeChange(decs);
                 };
@@ -343,6 +351,7 @@ export class VariablesStore {
                         for (const unknownVar of unknownVars.values()) {
                             const callback = () => {
                                 unsubscribe();
+                                theme = this.theme ?? theme;
                                 const newValue = modify();
                                 resolve(newValue);
                             };

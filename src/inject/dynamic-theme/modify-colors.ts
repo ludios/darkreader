@@ -1,7 +1,7 @@
 import {extendThemeCacheKeys, getBackgroundPoles, getTextPoles, modifyBgColorExtended, modifyFgColorExtended, modifyLightSchemeColorExtended} from '@plus/utils/theme';
 import type {Theme} from '../../definitions';
 import {applyColorMatrix, createFilterMatrix} from '../../generators/utils/matrix';
-import {getColorPaletteTheme, getRegisteredColor, registerColor} from '../../inject/dynamic-theme/palette';
+import {getRegisteredColor, registerColor} from '../../inject/dynamic-theme/palette';
 import type {RGBA, HSLA} from '../../utils/color';
 import {parseToHSLWithCache, rgbToHSL, hslToRGB, rgbToString, rgbToHexString} from '../../utils/color';
 import {scale} from '../../utils/math';
@@ -131,9 +131,7 @@ function modifyAndRegisterColor(
     if (registered) {
         return registered;
     }
-    // What was rendered with the previous theme can still ask for colors,
-    // e.g. when the type of a variable changes
-    const value = modifier(rgb, getColorPaletteTheme() ?? theme);
+    const value = modifier(rgb, theme);
     return registerColor(type, rgb, value);
 }
 
