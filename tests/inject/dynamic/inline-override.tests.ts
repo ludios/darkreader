@@ -288,4 +288,31 @@ describe('INLINE STYLES', () => {
             expect({color, backgroundColor}).toEqual(expected[i]);
         });
     });
+
+    it('should update SVG logos when the mode changes', async () => {
+        container.innerHTML = multiline(
+            '<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
+            '    <path fill="#111111" d="M0 0h4v4z"></path>',
+            '</svg>',
+        );
+        const svg = container.querySelector('svg')!;
+        const path = container.querySelector('path')!;
+        const waitForInversion = async () => {
+            for (let i = 0; i < 40 && !svg.hasAttribute('data-darkreader-inline-invert'); i++) {
+                await timeout(50);
+            }
+            expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeTrue();
+        };
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInversion();
+
+        createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+        expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
+        expect(path.hasAttribute('data-darkreader-inline-fill')).toBeTrue();
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInversion();
+        expect(path.hasAttribute('data-darkreader-inline-fill')).toBeFalse();
+    });
 });
