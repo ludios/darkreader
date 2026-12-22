@@ -265,4 +265,27 @@ describe('INLINE STYLES', () => {
         await timeout(100);
         expect(span.hasAttribute('data-darkreader-inline-color')).toBeFalse();
     });
+
+    it('should update inline colors when the theme changes', () => {
+        container.innerHTML = '<span style="color: red; background-color: white;">Text</span>';
+        const span = container.querySelector('span')!;
+        const themes = [
+            {...theme, sepia: 50},
+            {...theme, mode: 0 as const},
+            {...theme, darkSchemeBackgroundColor: '#331122', darkSchemeTextColor: '#ddeeff'},
+        ];
+        const expected = themes.map((t) => {
+            createOrUpdateDynamicTheme(t, null, false);
+            const {color, backgroundColor} = getComputedStyle(span);
+            removeDynamicTheme();
+            return {color, backgroundColor};
+        });
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        themes.forEach((t, i) => {
+            createOrUpdateDynamicTheme(t, null, false);
+            const {color, backgroundColor} = getComputedStyle(span);
+            expect({color, backgroundColor}).toEqual(expected[i]);
+        });
+    });
 });

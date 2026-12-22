@@ -10,6 +10,7 @@ import {logWarn} from '../utils/log';
 
 import {iterateCSSDeclarations} from './css-rules';
 import {getImageDetails} from './image';
+import {themeCacheKeys} from './modify-colors';
 import {getModifiableCSSDeclaration} from './modify-css';
 import type {CSSVariableModifier, ModifiedVarDeclaration} from './variables';
 import {variablesStore} from './variables';
@@ -323,7 +324,6 @@ export function stopWatchingForInlineStyles(): void {
 let inlineStyleCache = new WeakMap<HTMLElement, string>();
 let svgInversionCache = new WeakSet<SVGSVGElement>();
 let svgAnalysisConditionCache = new WeakMap<SVGSVGElement, boolean>();
-const themeProps: Array<keyof Theme> = ['brightness', 'contrast', 'grayscale', 'sepia', 'mode'];
 
 function shouldAnalyzeSVGAsImage(svg: SVGSVGElement) {
     if (svgAnalysisConditionCache.has(svg)) {
@@ -346,10 +346,11 @@ function getThemeKey(theme: Theme): string {
     if (theme === prevTheme) {
         return themeKey;
     }
-    themeKey = '';
-    for (let i = 0; i < themeProps.length; i++) {
-        const prop = themeProps[i];
-        themeKey += `${prop}="${theme[prop]}" `;
+    const key = themeCacheKeys.map((prop) => `${prop}="${theme[prop]}"`).join(' ');
+    if (key !== themeKey) {
+        // The cached values are for the colors of the previous theme
+        inlineStringValueCache.clear();
+        themeKey = key;
     }
     prevTheme = theme;
     return themeKey;
