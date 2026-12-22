@@ -60,4 +60,17 @@ describe('META THEME COLOR', () => {
         expect(meta.content).not.toBe('#ffffff');
         expect(meta.getAttribute(originalContentAttr)).toBe('#ffffff');
     });
+
+    it('should keep a color that the page sets while the theme is on', () => {
+        createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+        meta.content = '#cc0000';
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 90}, null, false);
+        expect(meta.getAttribute(originalContentAttr)).toBe('#cc0000');
+        expect(meta.content).not.toBe('#cc0000');
+
+        meta.content = '#00cc00';
+        removeDynamicTheme();
+        expect(meta.content).toBe('#00cc00');
+        expect(meta.hasAttribute(originalContentAttr)).toBe(false);
+    });
 });
