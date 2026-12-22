@@ -22,7 +22,7 @@ import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopW
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
 import {clearColorModificationCache, modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, themeCacheKeys} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
-import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
+import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet, setColorPaletteTheme} from './palette';
 import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
 import type {FilterSelectorsCollection} from './selectors';
 import type {StyleElement, StyleManager} from './style-manager';
@@ -886,6 +886,7 @@ let prevFixes: Partial<DynamicThemeFix> | null = null;
 export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicThemeFixes: Partial<DynamicThemeFix> | null, iframe: boolean): void {
     theme = themeConfig;
     fixes = dynamicThemeFixes;
+    setColorPaletteTheme(theme);
 
     const colorAffectingKeys: Array<keyof Theme> = [
         'brightness',

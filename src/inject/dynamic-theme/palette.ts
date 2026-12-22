@@ -1,3 +1,4 @@
+import type {Theme} from '../../definitions';
 import {parseColorWithCache, rgbToHexString, type RGBA} from '../../utils/color';
 
 interface RegisteredColor {
@@ -27,6 +28,16 @@ interface ColorPalette {
 let variablesSheet: CSSStyleSheet | null;
 
 const registeredColors = new Map<string, RegisteredColor>();
+
+let paletteTheme: Theme | null = null;
+
+export function setColorPaletteTheme(theme: Theme): void {
+    paletteTheme = theme;
+}
+
+export function getColorPaletteTheme(): Theme | null {
+    return paletteTheme;
+}
 
 function getVariablesRule() {
     if (!variablesSheet) {
@@ -61,6 +72,7 @@ export function registerVariablesSheet(sheet: CSSStyleSheet): void {
 
 export function releaseVariablesSheet(): void {
     variablesSheet = null;
+    paletteTheme = null;
     clearColorPalette();
 }
 
