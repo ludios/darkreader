@@ -9,6 +9,14 @@ Pointers from the 2026-12 work on the review findings; the commands for the stan
 - To run one file, change the `files` pattern in `tests/inject/karma.conf.js`. `console.log` in the code shows up in Karma's output.
 - Jasmine runs the specs in random order, so a spec that leaves something behind breaks others only in some runs. Example: a `style` attribute left on `<body>` makes the specs with `ignoreInlineStyle: ['.']` throw, as `.` isn't a valid selector.
 
+## Finding stale overrides with random edits
+
+`ai-notes/fuzz/fuzz.mjs` makes random edits (style elements, adopted sheets, shadow roots, inline styles, variables, theme changes) in a page with Dark Reader on, and compares the computed styles with the same page where Dark Reader was turned on only at the end. On 2026-12-22 it found three bugs that three rounds of AI reviews had missed.
+
+- `node tasks/cli.js build --api` in a scratch copy, then `node ai-notes/fuzz/fuzz.mjs SCRATCH/darkreader.js 1-100 12 UPSTREAM/darkreader.js` (under a minute, with an upstream copy built the same way to see what is ours); `… fuzz.mjs SCRATCH/darkreader.js 22 min` finds the edits that matter and dumps the styles (up to a minute per seed).
+- It is the API build, so the proxy and Dynamic Mode share one world, and images are only data URLs.
+- Expect some seeds to stay: see "Still stale after random edits" in the handoff note.
+
 ## Tests with the extension installed (`tests/browser`)
 
 These are the only tests where Dynamic Mode (isolated world) and the stylesheet proxy (page's world) are in different worlds, as in the real extension; in Karma and the API build they share one, so Dark Reader's own `adoptedStyleSheets` updates go through the proxy there.
@@ -16,7 +24,8 @@ These are the only tests where Dynamic Mode (isolated world) and the stylesheet 
 - They need a display: `Xvfb :97 -screen 0 1280x1024x24 -nolisten tcp &`, then `DISPLAY=:97`.
 - With pnpm's `node_modules`, `tests/browser/environment.js` can't resolve `jest-environment-node`. In the scratch copy: `mkdir -p tests/browser/node_modules && ln -s MAIN/node_modules/.pnpm/jest-environment-node@*/node_modules/jest-environment-node tests/browser/node_modules/`.
 - Chrome: `node tasks/cli.js build --debug --test --chrome-mv3`, then `DISPLAY=:97 npx jest --config=tests/browser/jest.config.chrome-mv3.mjs --runInBand tests/browser/e2e/shadow-dom.tests.ts` (seconds).
-- Firefox: `node tasks/cli.js build --debug --test --firefox-mv2`, then the same with `jest.config.firefox.mjs` (about 3 minutes for that file with Firefox 162).
+- Firefox: `node tasks/cli.js build --debug --test --firefox-mv2`, then the same with `jest.config.firefox.mjs` (about 3 minutes per file with Firefox 162). Nearly all of that is puppeteer waiting for an answer to `setViewport`, which never comes in Xvfb: with `defaultViewport: null` in the `launch()` of `launchFirefox()` (`environment.js`), the file takes 4 seconds, and all 12 files 35. Only do it in the scratch copy: the devtools page then sometimes gets a command before its editor is rendered (`textarea is null` in `origin.tests.ts`, once in 4 runs).
+- To run Chrome and Firefox at the same time, start each under `bwrap --dev-bind / / --unshare-net --`, as the ports of the test servers are fixed.
 - `backgroundUtils.changeSettings({enabled: false})` and back turns Dark Reader off and on, which removes the proxy and creates a new one.
 - Without the proxy (Firefox): a page with `<meta http-equiv="Content-Security-Policy" content="script-src 'none'">` blocks the proxy's inline script, so Dynamic Mode polls the adopted sheets (`watchUsingRAF`); `pageUtils.evaluateScript` still works. Firefox reports the blocked script as a page error, and `environment.js` (`page.on('pageerror', …)`) then fails the suite with "Test suite failed to run" although all its tests pass, so such a test can't stay in the suite.
 - The page can tell when Dark Reader has put an override back, by the length of `adoptedStyleSheets`, which both worlds share; a test that needs a step to happen within the 1–2 s before a removed root is forgotten can wait on that inside one `evaluateScript`.
