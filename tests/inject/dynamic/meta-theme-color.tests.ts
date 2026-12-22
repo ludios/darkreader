@@ -74,6 +74,24 @@ describe('META THEME COLOR', () => {
         expect(meta.hasAttribute(originalContentAttr)).toBe(false);
     });
 
+    it('should change the elements for each color scheme', () => {
+        meta.media = '(prefers-color-scheme: light)';
+        const other = document.createElement('meta');
+        other.name = 'theme-color';
+        other.media = '(prefers-color-scheme: dark)';
+        other.content = '#eeeeee';
+        document.head.appendChild(other);
+
+        createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+        expect(meta.content).not.toBe('#ffffff');
+        expect(other.content).not.toBe('#eeeeee');
+
+        removeDynamicTheme();
+        expect(meta.content).toBe('#ffffff');
+        expect(other.content).toBe('#eeeeee');
+        removeNode(other);
+    });
+
     it('should not bring back the previous theme when an element was just added', async () => {
         createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, null, false);
         const expected = meta.content;
