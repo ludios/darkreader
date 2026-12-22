@@ -311,7 +311,10 @@ function createStaticStyleOverrides() {
         `   --darkreader-selection-text: ${selectionColors?.foregroundColorSelection ?? 'initial'};`,
         `}`,
     ].join('\n');
-    const variableSheet = staticStyleInjector.inject('variables', variableStyleContent, 'beginning', () => registerVariablesSheet(variableSheet));
+    const variableSheet = staticStyleInjector.inject('variables', variableStyleContent, 'beginning', () => {
+        // A style element gets another sheet when it's inserted again
+        registerVariablesSheet(document.querySelector<HTMLStyleElement>('.darkreader--variables')?.sheet ?? variableSheet);
+    });
     registerVariablesSheet(variableSheet);
     staticStyleInjector.inject('root-vars', '', 'beginning');
 

@@ -315,4 +315,16 @@ describe('INLINE STYLES', () => {
         await waitForInversion();
         expect(path.hasAttribute('data-darkreader-inline-fill')).toBeFalse();
     });
+
+    it('should restore the palette when the page removes the variables style', async () => {
+        container.innerHTML = '<span style="color: #123456;">Text</span>';
+        createOrUpdateDynamicTheme(theme, null, false);
+        const getVariable = () => getComputedStyle(document.documentElement).getPropertyValue('--darkreader-text-123456');
+        const value = getVariable();
+        expect(value).not.toBe('');
+
+        document.querySelector('.darkreader--variables')!.remove();
+        await timeout(100);
+        expect(getVariable()).toBe(value);
+    });
 });
