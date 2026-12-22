@@ -932,6 +932,8 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                 palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
                 palette.text.forEach((color) => modifyForegroundColor(color, theme!));
                 palette.border.forEach((color) => modifyBorderColor(color, theme!));
+                scheduleInversionStyleUpdate();
+                changeMetaThemeColorWhenAvailable(theme);
                 prevTheme = theme;
                 return;
             }

@@ -115,4 +115,35 @@ describe('FIXES', () => {
 
         expect(getComputedStyle(container).backgroundColor).toBe('rgb(255, 192, 203)');
     });
+
+    it('should update inversion and theme-color when only colors change', async () => {
+        const fixes: DynamicThemeFix[] = [{
+            url: ['*'],
+            invert: ['.logo'],
+            css: '',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: [],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        }];
+        const newTheme = {...DEFAULT_THEME, brightness: 50};
+        container.innerHTML = '<i class="logo">Logo</i>';
+        const logo = container.querySelector('.logo')!;
+        const meta = document.createElement('meta');
+        meta.name = 'theme-color';
+        meta.content = '#ffffff';
+        document.head.append(meta);
+
+        createOrUpdateDynamicTheme(newTheme, fixes, false);
+        const expected = {filter: getComputedStyle(logo).filter, themeColor: meta.content};
+        removeDynamicTheme();
+
+        createOrUpdateDynamicTheme(DEFAULT_THEME, fixes, false);
+        expect(getComputedStyle(logo).filter).not.toBe(expected.filter);
+        createOrUpdateDynamicTheme(newTheme, fixes, false);
+        await timeout(50);
+        expect({filter: getComputedStyle(logo).filter, themeColor: meta.content}).toEqual(expected);
+        meta.remove();
+    });
 });
