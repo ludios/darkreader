@@ -92,6 +92,20 @@ describe('META THEME COLOR', () => {
         removeNode(other);
     });
 
+    it('should change the elements for each color scheme when they are added later', async () => {
+        removeNode(meta);
+        createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+        const other = document.createElement('meta');
+        other.name = 'theme-color';
+        other.media = '(prefers-color-scheme: dark)';
+        other.content = '#eeeeee';
+        document.head.append(meta, other);
+        await timeout(0);
+        expect(meta.content).not.toBe('#ffffff');
+        expect(other.content).not.toBe('#eeeeee');
+        removeNode(other);
+    });
+
     it('should not bring back the previous theme when an element was just added', async () => {
         createOrUpdateDynamicTheme({...DEFAULT_THEME, brightness: 50}, null, false);
         const expected = meta.content;

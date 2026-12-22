@@ -39,15 +39,13 @@ export function changeMetaThemeColorWhenAvailable(theme: Theme): void {
         metas.forEach((meta) => changeMetaThemeColor(meta, theme));
     } else {
         observer = new MutationObserver((mutations) => {
-            loop: for (let i = 0; i < mutations.length; i++) {
+            for (let i = 0; i < mutations.length; i++) {
                 const {addedNodes} = mutations[i];
                 for (let j = 0; j < addedNodes.length; j++) {
                     const node = addedNodes[j];
                     if (node instanceof HTMLMetaElement && node.name === metaThemeColorName) {
-                        observer!.disconnect();
-                        observer = null;
-                        changeMetaThemeColor(node, theme);
-                        break loop;
+                        changeMetaThemeColorWhenAvailable(theme);
+                        return;
                     }
                 }
             }
