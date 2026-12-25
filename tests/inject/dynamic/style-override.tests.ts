@@ -525,6 +525,23 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
     });
 
+    it('should render the last rules of a style again when its override was moved', async () => {
+        container.innerHTML = '<style>h1 { color: red; }</style><h1>Moved override</h1>';
+        createOrUpdateDynamicTheme(theme, null, false);
+        const h1 = container.querySelector('h1')!;
+        const style = container.querySelector('style')!;
+        style.textContent = 'h1 { color: green; }';
+        await timeout(50);
+        const {color} = getComputedStyle(h1);
+        expect(color).toBe('rgb(140, 255, 140)');
+
+        if (!__PLUS__) {
+            style.nextElementSibling!.remove();
+        }
+        await timeout(50);
+        expect(getComputedStyle(h1).color).toBe(color);
+    });
+
     it('should define the palette variables that are used in fixes', () => {
         container.innerHTML = '<style>h1 { background: #ffeedd; }</style><h1>Palette</h1><h2>Fix</h2>';
         const css = 'h2 { background: var(--darkreader-background-ffeedd); }';

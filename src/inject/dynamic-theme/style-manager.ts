@@ -389,6 +389,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     let forceRenderStyle = false;
     let renderedSheet: CSSStyleSheet | null = null;
     let overrideSheet: CSSStyleSheet | null = null;
+    // Of the last render
+    let rebuildOverrides: (() => void) | null = null;
 
     function render(theme: Theme, ignoreImageAnalysis: string[]) {
         const rules = getRulesSync();
@@ -438,7 +440,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             } else if (inMode === 'next') {
                 syncStylePositionWatcher = watchForNodePosition(syncStyle!, 'prev-sibling', () => {
                     forceRenderStyle = true;
-                    buildOverrides();
+                    rebuildOverrides!();
                 });
             }
 
@@ -468,6 +470,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             }
         }
 
+        rebuildOverrides = buildOverrides;
         buildOverrides();
     }
 
