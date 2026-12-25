@@ -31,6 +31,10 @@ const TRANSPARENT = -1;
 const SHADES_COUNT = 64;
 const SAME_SHADES_COUNT = 3;
 
+function getMaxLineThickness(imageSize: number) {
+    return Math.max(4, Math.floor(MAX_LINE_THICKNESS * imageSize));
+}
+
 /**
  * Goes through all rows and columns of pixels, and looks at what is on both sides of each stretch of ink.
  * Returns null if there is no ink that would be lost on a dark background: lines, text and shapes of one
@@ -61,7 +65,7 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
         return null;
     }
 
-    const maxLineThickness = Math.max(4, Math.floor(MAX_LINE_THICKNESS * Math.max(width, height)));
+    const maxLineThickness = getMaxLineThickness(Math.max(width, height));
     const lineThicknesses = new Uint32Array(maxLineThickness + 1);
     const shades = new Uint32Array(SHADES_COUNT);
     let stretchesCount = 0;
@@ -154,10 +158,14 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
         return null;
     }
 
+    // The limit for a tall, narrow image is so large that it includes small shapes (e.g. the nodes of a tree)
+    const isNarrow = height > 2 * width;
+    const thinLines = lineThicknesses.subarray(0, (isNarrow ? getMaxLineThickness(width) : maxLineThickness) + 1);
+    const thinLinesCount = thinLines.reduce((sum, count) => sum + count, 0);
     // Shapes are thicker than all lines
-    let medianThickness = linesCount === 0 ? maxLineThickness : 0;
-    for (let count = 0; medianThickness < maxLineThickness && count < linesCount / 2;) {
-        count += lineThicknesses[++medianThickness];
+    let medianThickness = thinLinesCount === 0 ? maxLineThickness : 0;
+    for (let count = 0; count < thinLinesCount / 2;) {
+        count += thinLines[++medianThickness];
     }
 
     return {

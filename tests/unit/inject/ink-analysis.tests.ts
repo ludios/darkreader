@@ -9,14 +9,14 @@ const WHITE: Color = [255, 255, 255];
 const RED: Color = [220, 0, 0];
 const YELLOW: Color = [255, 220, 0];
 
-function createImage() {
-    const data = new Uint8ClampedArray(4 * WIDTH * HEIGHT);
+function createImage(imageWidth = WIDTH, imageHeight = HEIGHT) {
+    const data = new Uint8ClampedArray(4 * imageWidth * imageHeight);
     const image = {
         fill(x: number, y: number, width: number, height: number, color: Color | ((x: number, y: number) => Color)) {
             for (let i = y; i < y + height; i++) {
                 for (let j = x; j < x + width; j++) {
                     const [r, g, b, a = 255] = typeof color === 'function' ? color(j, i) : color;
-                    data.set([r, g, b, a], 4 * (i * WIDTH + j));
+                    data.set([r, g, b, a], 4 * (i * imageWidth + j));
                 }
             }
             return image;
@@ -26,7 +26,7 @@ function createImage() {
             image.fill(x, y, width, height, outline);
             return image.fill(x + thickness, y + thickness, width - 2 * thickness, height - 2 * thickness, fill);
         },
-        analyze: () => analyzeInk(data, WIDTH, HEIGHT),
+        analyze: () => analyzeInk(data, imageWidth, imageHeight),
     };
     return image;
 }
@@ -68,6 +68,17 @@ test('Finds text in boxes', () => {
 test('Finds light labels in black shapes', () => {
     const image = createAxes(BLACK).fill(30, 20, 40, 40, BLACK).fill(45, 30, 3, 2, WHITE);
     expect(image.analyze()?.hasLightNeighbors).toBe(true);
+});
+
+test('Measures lines between small shapes in a narrow image', () => {
+    const image = createImage(40, 400);
+    for (let y = 0; y < 400; y += 80) {
+        image
+            .fill(10, y, 18, 18, (x, i) => Math.hypot(x - 18.5, i - y - 8.5) < 9 ? BLACK : [0, 0, 0, 0])
+            .fill(17, y + 7, 4, 4, WHITE)
+            .fill(18, y + 18, 2, 15, BLACK);
+    }
+    expect(image.analyze()).toEqual({hasLightNeighbors: true, lineThickness: 2 / 40});
 });
 
 test('Ignores images without black colors', () => {
