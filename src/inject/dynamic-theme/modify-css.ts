@@ -362,7 +362,6 @@ function getColorModifier(prop: string, value: string, rule: CSSStyleRule): stri
 
 const imageDetailsCache = new Map<string, ImageDetails>();
 const awaitingForImageLoading = new Map<string, Array<(imageDetails: ImageDetails | null) => void>>();
-let didTryLoadCache = false;
 
 function shouldIgnoreImage(selectorText: string, selectors: string[]) {
     if (!selectorText || selectors.length === 0) {
@@ -528,11 +527,6 @@ export function getBgImageModifier(
         };
 
         const getURLModifier = (urlValue: string) => {
-            if (!didTryLoadCache) {
-                didTryLoadCache = true;
-                readImageDetailsCache(imageDetailsCache);
-            }
-
             let url = getCSSURLValue(urlValue);
             const isURLEmpty = url.length === 0;
             const {parentStyleSheet} = rule;
@@ -564,9 +558,9 @@ export function getBgImageModifier(
                     }
                 }
 
-                let imageDetails: ImageDetails | null = null;
-                if (imageDetailsCache.has(url)) {
-                    imageDetails = imageDetailsCache.get(url)!;
+                let imageDetails = imageDetailsCache.get(url) ?? readImageDetailsCache(url);
+                if (imageDetails) {
+                    imageDetailsCache.set(url, imageDetails);
                 } else {
                     try {
                         if (!isBlobURLCheckResultReady()) {

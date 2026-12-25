@@ -1,7 +1,6 @@
 import type {ImageDetails} from './dynamic-theme/image';
 
 const STORAGE_KEY_WAS_ENABLED_FOR_HOST = '__darkreader__wasEnabledForHost';
-const STORAGE_KEY_IMAGE_DETAILS_LIST = '__darkreader__imageDetails_v2_list';
 const STORAGE_KEY_IMAGE_DETAILS_PREFIX = '__darkreader__imageDetails_v2_';
 const STORAGE_KEY_CSS_FETCH_PREFIX = '__darkreader__cssFetch_';
 
@@ -28,7 +27,6 @@ export function writeEnabledForHost(value: boolean): void {
 
 let imageCacheTimeout: any = 0;
 const imageDetailsCacheQueue = new Map<string, ImageDetails>();
-const cachedImageUrls: string[] = [];
 
 function writeImageDetailsQueue() {
     imageDetailsCacheQueue.forEach((details, url) => {
@@ -36,13 +34,11 @@ function writeImageDetailsQueue() {
             try {
                 const json = JSON.stringify(details);
                 sessionStorage.setItem(`${STORAGE_KEY_IMAGE_DETAILS_PREFIX}${url}`, json);
-                cachedImageUrls.push(url);
             } catch (err) {
             }
         }
     });
     imageDetailsCacheQueue.clear();
-    sessionStorage.setItem(STORAGE_KEY_IMAGE_DETAILS_LIST, JSON.stringify(cachedImageUrls));
 }
 
 export function writeImageDetailsCache(url: string, imageDetails: ImageDetails): void {
@@ -54,22 +50,16 @@ export function writeImageDetailsCache(url: string, imageDetails: ImageDetails):
     imageCacheTimeout = setTimeout(writeImageDetailsQueue, 1000);
 }
 
-export function readImageDetailsCache(targetMap: Map<string, ImageDetails>): void {
+export function readImageDetailsCache(url: string): ImageDetails | null {
+    if (!url.startsWith('https://')) {
+        return null;
+    }
     try {
-        const jsonList = sessionStorage.getItem(STORAGE_KEY_IMAGE_DETAILS_LIST);
-        if (!jsonList) {
-            return;
-        }
-        const list: string[] = JSON.parse(jsonList);
-        list.forEach((url) => {
-            const json = sessionStorage.getItem(`${STORAGE_KEY_IMAGE_DETAILS_PREFIX}${url}`);
-            if (json) {
-                const details = JSON.parse(json);
-                targetMap.set(url, details);
-            }
-        });
+        const json = sessionStorage.getItem(`${STORAGE_KEY_IMAGE_DETAILS_PREFIX}${url}`);
+        return json ? JSON.parse(json) : null;
     } catch (err) {
     }
+    return null;
 }
 
 export function writeCSSFetchCache(url: string, cssText: string): void {
