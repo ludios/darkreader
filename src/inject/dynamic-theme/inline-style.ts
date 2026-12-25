@@ -741,7 +741,8 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
     }
     element.style && inlineStyleColorRegexp.test(cssText) && iterateCSSDeclarations(element.style, (property, value) => {
         // The custom properties of overrides are not the page's variables
-        if (!normalizedPropList[property] && (property.startsWith('--') || value.includes('var('))) {
+        const isPageVariable = property.startsWith('--') && !property.startsWith('--darkreader-');
+        if (isPageVariable || (!property.startsWith('--') && value.includes('var('))) {
             hasVariables = true;
         }
         // Temporarily ignore background images due to the possible performance
@@ -752,7 +753,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
             }
             return;
         }
-        if (overrides.hasOwnProperty(property) || (property.startsWith('--') && !normalizedPropList[property])) {
+        if (overrides.hasOwnProperty(property) || isPageVariable) {
             overrideValue('style', property, property, property, value, value);
         } else if (shorthandOverrides[property] && value.includes('var(')) {
             overrideValue('style', property, property, property, value, value);
