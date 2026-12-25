@@ -154,7 +154,8 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
         return null;
     }
 
-    let medianThickness = 0;
+    // Shapes are thicker than all lines
+    let medianThickness = linesCount === 0 ? maxLineThickness : 0;
     for (let count = 0; medianThickness < maxLineThickness && count < linesCount / 2;) {
         count += lineThicknesses[++medianThickness];
     }
