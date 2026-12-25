@@ -28,7 +28,8 @@ interface ModifySheetOptions {
     theme: Theme;
     ignoreImageAnalysis: string[];
     force: boolean;
-    prepareSheet: () => CSSBuilder;
+    // Returns null when there is no sheet yet
+    prepareSheet: () => CSSBuilder | null;
     // Whether the sheet still is the one that prepareSheet() returned,
     // so that only the overrides of the changed rules have to be replaced
     isSheetPrepared?: (sheet: CSSBuilder) => boolean;
@@ -572,6 +573,9 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         readyUnits = prevUnits.concat(addedUnits, nextUnits);
 
         const sheet = preparedSheet ?? prepareSheet();
+        if (!sheet) {
+            return;
+        }
         const removedCount = canUpdate ? getRulesCount(removedUnits) : 0;
         if (!canUpdate) {
             readySheetOffset = sheet.cssRules.length;

@@ -123,10 +123,10 @@ class HeadStaticStyleInjector extends StaticStyleInjectorBase {
 }
 
 class AwayStaticStyleInjector extends StaticStyleInjectorBase {
-    inject(id: string, text: string) {
+    inject(id: string, text: string, _position: 'beginning' | 'ending', callback?: () => void) {
         const style = createOrUpdateStyle(`darkreader--${id}`, document);
         style.textContent = text;
-        injectStyleAway(style);
+        injectStyleAway(style, callback);
         return style.sheet!;
     }
 }

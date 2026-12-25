@@ -235,7 +235,12 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 element.parentNode!.insertBefore(syncStyle!, element.nextSibling);
             }
         } else if (inMode === 'away') {
-            injectStyleAway(syncStyle!);
+            injectStyleAway(syncStyle!, () => {
+                if (!isDestroyed) {
+                    forceRenderStyle = true;
+                    update();
+                }
+            });
         }
     }
 
@@ -410,7 +415,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             }
         }
 
-        function prepareOverridesSheet(): CSSStyleSheet {
+        function prepareOverridesSheet(): CSSStyleSheet | null {
             if (__PLUS__) {
                 return prepareExtendedOverrideSheet(element);
             }
@@ -444,7 +449,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 });
             }
 
-            overrideSheet = syncStyle!.sheet!;
+            overrideSheet = syncStyle!.sheet;
             return overrideSheet;
         }
 

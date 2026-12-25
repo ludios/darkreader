@@ -16,18 +16,22 @@ export function getStyleInjectionMode() {
     return mode;
 }
 
-const stylesWaitingForBody = new Set<HTMLStyleElement | SVGStyleElement>();
+const stylesWaitingForBody = new Map<HTMLStyleElement | SVGStyleElement, (() => void) | undefined>();
 let bodyObserver: MutationObserver | null = null;
 
-export function injectStyleAway(styleElement: HTMLStyleElement | SVGStyleElement) {
+// Until the document has a body, the style isn't inserted and has no sheet. The callback is called after that.
+export function injectStyleAway(styleElement: HTMLStyleElement | SVGStyleElement, onLateInsertion?: () => void) {
     if (!document.body) {
-        stylesWaitingForBody.add(styleElement);
+        stylesWaitingForBody.set(styleElement, onLateInsertion);
         if (!bodyObserver) {
             bodyObserver = new MutationObserver(() => {
                 if (document.body) {
                     bodyObserver!.disconnect();
                     bodyObserver = null;
-                    stylesWaitingForBody.forEach((el) => injectStyleAway(el));
+                    stylesWaitingForBody.forEach((onLateInsertion, el) => {
+                        injectStyleAway(el);
+                        onLateInsertion?.();
+                    });
                     stylesWaitingForBody.clear();
                 }
             });
