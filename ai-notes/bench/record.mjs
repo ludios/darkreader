@@ -1,8 +1,7 @@
-// Saves a page for benchmarks: a static snapshot (DOM and the texts of all style sheets,
-// without scripts) and all responses, for replaying the page along with its scripts.
+// Saves a page for benchmarks: a static snapshot (DOM and the texts of all style sheets), without
+// scripts and frames. Images and fonts aren't saved, so they fail to load in the recorded page.
 //
 //   node record.mjs CORPUS_DIR SITES.txt    (a line for each site: NAME=URL; recorded sites are skipped)
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
@@ -20,35 +19,28 @@ const browser = await puppeteer.launch({
 
 async function record(name, url) {
     const dir = path.join(corpus, name);
-    if (fs.existsSync(dir)) {
+    if (fs.existsSync(path.join(dir, 'snapshot.html'))) {
         console.log(`${name}: already recorded`);
         return;
     }
-    fs.mkdirSync(path.join(dir, 'bodies'), {recursive: true});
     const context = await browser.createBrowserContext();
     const page = await context.newPage();
     await page.setUserAgent({userAgent: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${version}.0.0.0 Safari/537.36`});
-    const responses = [];
-    const pending = [];
-    page.on('response', (r) => pending.push((async () => {
-        const request = r.request();
-        const entry = {method: request.method(), url: r.url(), status: r.status(), headers: r.headers()};
-        try {
-            const body = await r.buffer();
-            entry.body = crypto.createHash('sha1').update(body).digest('hex');
-            fs.writeFileSync(path.join(dir, 'bodies', entry.body), body);
-        } catch {
-            // Redirects and preflights have no body
-        }
-        responses.push(entry);
-    })()));
     const client = await page.createCDPSession();
     const sheets = new Map();
     client.on('CSS.styleSheetAdded', ({header}) => sheets.set(header.styleSheetId, header));
     client.on('CSS.styleSheetRemoved', ({styleSheetId}) => sheets.delete(styleSheetId));
     await client.send('DOM.enable');
     await client.send('CSS.enable');
-    await page.goto(url, {waitUntil: 'load', timeout: 45000}).catch((err) => console.log(`${name}: ${err.message}`));
+    const response = await page.goto(url, {waitUntil: 'load', timeout: 45000}).catch((err) => {
+        if (err.name !== 'TimeoutError') {
+            throw err;
+        }
+        console.log(`${name}: ${err.message}`);
+    });
+    if (response && !response.ok()) {
+        throw new Error(`status ${response.status()}`);
+    }
     await new Promise((r) => setTimeout(r, 4000));
     // Loads what appears on scrolling
     await page.evaluate(async () => {
@@ -107,7 +99,6 @@ async function record(name, url) {
         const attrs = [...document.documentElement.attributes].map((a) => ` ${a.name}="${a.value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`).join('');
         return {html: `<!DOCTYPE html><html${attrs}>${document.documentElement.getHTML({serializableShadowRoots: true, shadowRoots: roots})}</html>`, adopted};
     });
-    await Promise.allSettled(pending);
     const snapshot = html
         .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
         .replace(/<iframe\b[^>]*>[\s\S]*?<\/iframe>/gi, '')
@@ -120,12 +111,12 @@ async function record(name, url) {
             return `<link rel="stylesheet" href="/sheet-${n}.css"${media ? ` media="${media[1]}"` : ''}>`;
         })
         .replace(/(<style\b[^>]*data-bench-sheet="(\d+)"[^>]*>)[\s\S]*?<\/style>/g, (_, tag, n) => `${tag}${files[n].replaceAll('</style', '<\\/style')}</style>`);
-    fs.writeFileSync(path.join(dir, 'snapshot.html'), snapshot);
+    fs.mkdirSync(dir, {recursive: true});
     fs.writeFileSync(path.join(dir, 'sheets.json'), JSON.stringify(files));
     fs.writeFileSync(path.join(dir, 'adopted.json'), JSON.stringify(adopted));
-    fs.writeFileSync(path.join(dir, 'responses.json'), JSON.stringify({url, responses}));
+    fs.writeFileSync(path.join(dir, 'snapshot.html'), snapshot);
     const count = await page.evaluate(() => document.querySelectorAll('*').length);
-    console.log(`${name}: ${count} elements, ${files.length} sheets, ${(files.join('').length / 1024).toFixed(0)} KB of CSS, ${adopted.roots.length} roots with ${adopted.sheets.length} adopted sheets, ${responses.length} responses, title ${JSON.stringify((await page.title()).slice(0, 60))}`);
+    console.log(`${name}: ${count} elements, ${files.length} sheets, ${(files.join('').length / 1024).toFixed(0)} KB of CSS, ${adopted.roots.length} roots with ${adopted.sheets.length} adopted sheets, title ${JSON.stringify((await page.title()).slice(0, 60))}`);
     await context.close();
 }
 
