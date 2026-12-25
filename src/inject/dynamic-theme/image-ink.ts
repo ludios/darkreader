@@ -207,14 +207,7 @@ const HEADER_SIZE = 4096;
 // Returns null if the image is opaque
 async function loadReadableImage(url: string, width: number, height: number) {
     const {origin} = new URL(url);
-    const isVector = matchesPath(url, svgRegex);
-    if (isVector) {
-        const image = await loadWithCORS(origin, () => loadImage(url, 'anonymous'));
-        if (image) {
-            return image;
-        }
-    }
-    const response = isVector ? null : await loadWithCORS(origin, () => fetch(url, {cache: 'force-cache'}));
+    const response = await loadWithCORS(origin, () => fetch(url, {cache: 'force-cache'}));
     const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
     if (isOpaqueImage(new Uint8Array(await blob.slice(0, HEADER_SIZE).arrayBuffer()))) {
         return null;
@@ -238,19 +231,26 @@ async function loadInk(image: HTMLImageElement, url: string) {
     const {origin, protocol} = new URL(url);
     const isLocal = protocol === 'data:' || protocol === 'blob:';
     const isReadable = origin === location.origin || image.crossOrigin != null;
+    const isVector = matchesPath(url, svgRegex);
     // Drawing the displayed image decodes it again, which would block the page if the image is large
-    const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || matchesPath(url, svgRegex);
-    // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
-    if (isLocal || isFirefox || (isReadable && isFast)) {
-        try {
+    const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || isVector;
+    try {
+        // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
+        if (isLocal || isFirefox || (isReadable && isFast)) {
             const ink = await readInkWhenIdle(image, width, height);
             // Otherwise another image could be loaded while waiting
             if (image.currentSrc === url) {
                 return ink;
             }
-        } catch (err) {
-            logInfo(`Unable to read the displayed image ${url}`, err);
+        } else if (isVector) {
+            const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
+            if (copy) {
+                return await readInkWhenIdle(copy, width, height);
+            }
         }
+    } catch (err) {
+        // If an SVG image contains HTML, Chrome can only read it from a data URL
+        logInfo(`Unable to read the image ${url}`, err);
     }
 
     const readableImage = await waitForOtherImages(() => loadReadableImage(url, width, height));

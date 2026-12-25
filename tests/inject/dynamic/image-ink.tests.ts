@@ -39,6 +39,7 @@ const labeledBox = '<rect fill="#ccddff" x="20" y="10" width="70" height="50" />
 const images = {
     plot: createSVG(axes, '<path d="M20,60 L90,10" stroke="red" stroke-width="4" />'),
     diagram: createSVG(axes, labeledBox),
+    htmlPlot: createSVG(axes, '<foreignObject width="9" height="9"><p xmlns="http://www.w3.org/1999/xhtml">1</p></foreignObject>'),
     lightPlot: createSVG(axes.replace('black', 'white')),
     opaquePlot: createSVG('<rect fill="white" width="100%" height="100%" />', axes),
 };
@@ -150,7 +151,9 @@ describe('IMAGE INK', () => {
 
     it('should handle images from other origins', async () => {
         // An origin is only asked once
-        const readableURL = `${getEchoURL(images.plot, 'image/svg+xml').replace('localhost', '127.0.0.1')}&cors=1`;
+        const [readableURL, htmlURL] = [images.plot, images.htmlPlot].map((svg) => {
+            return `${getEchoURL(svg, 'image/svg+xml').replace('localhost', '127.0.0.1')}&cors=1`;
+        });
         const vectorURL = getEchoURL(images.diagram, 'image/svg+xml');
         const rasterURL = getEchoURL(images.plot, 'image/svg+xml');
 
@@ -166,10 +169,10 @@ describe('IMAGE INK', () => {
         stubBackgroundFetchResponse(vectorURL, svgToDataURL(images.diagram).replace(';', ';charset=utf-8;'));
         stubBackgroundFetchResponse(rasterURL, canvas.toDataURL());
         try {
-            const elements = [readableURL, vectorURL, rasterURL].map((url) => addImage(url));
+            const elements = [readableURL, htmlURL, vectorURL, rasterURL].map((url) => addImage(url));
             createOrUpdateDynamicTheme(theme, null, false);
             await waitForInk(...elements);
-            expect(elements.map((image) => image.getAttribute(INK_ATTR))).toEqual(['all', '5', 'all']);
+            expect(elements.map((image) => image.getAttribute(INK_ATTR))).toEqual(['all', 'all', '5', 'all']);
         } finally {
             resetChromeRuntimeMessageStub();
         }
