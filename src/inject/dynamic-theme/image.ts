@@ -30,8 +30,6 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
     return new Promise<ImageDetails>(async (resolve, reject) => {
         try {
             let dataURL = url.startsWith('data:') ? url : await getDataURL(url);
-            const forceCache = !chrome?.extension?.inIncognitoContext;
-            const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(url, undefined, undefined, forceCache);
             let image: ImageBitmap | HTMLImageElement;
             let useViewBox = false;
             if (dataURL.startsWith('data:image/svg+xml')) {
@@ -76,6 +74,8 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
                 }
                 image = await loadImage(dataURL);
             } else {
+                const forceCache = !chrome?.extension?.inIncognitoContext;
+                const blob = tryConvertDataURLToBlobSync(dataURL) ?? await loadAsBlob(url, undefined, undefined, forceCache);
                 image = await tryCreateImageBitmap(blob) ?? await loadImage(dataURL);
             }
             imageManager.addTask(() => {
@@ -346,11 +346,7 @@ export function getFilteredImageURL({dataURL, width, height, useViewBox, src}: I
         return `data:image/svg+xml;base64,${btoa(svg)}`;
     }
 
-    const bytes = new Uint8Array(svg.length);
-    for (let i = 0; i < svg.length; i++) {
-        bytes[i] = svg.charCodeAt(i);
-    }
-    const blob = new Blob([bytes], {type: 'image/svg+xml'});
+    const blob = new Blob([svg], {type: 'image/svg+xml'});
     const objectURL = URL.createObjectURL(blob);
     if (cached) {
         URL.revokeObjectURL(cached.url);

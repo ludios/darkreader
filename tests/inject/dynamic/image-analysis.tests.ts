@@ -365,6 +365,14 @@ describe('IMAGE ANALYSIS', () => {
         expect(fetchSpy.calls.argsFor(0)[1]!.cache).toBe('force-cache');
     });
 
+    it('should not fetch an SVG that is in the style already', async () => {
+        const fetchSpy = spyOn(window, 'fetch').and.callThrough();
+        const svg = '<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%228%22 height=%228%22><rect width=%228%22 height=%228%22 fill=%22%23222%22/></svg>';
+        const details = await getImageDetails(`data:image/svg+xml;utf8,${svg}`);
+        expect(details.isDark).toBe(true);
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     it('should handle background-image with URL and gradient (revered)', async () => {
         container.innerHTML = multiline(
             '<style>',
