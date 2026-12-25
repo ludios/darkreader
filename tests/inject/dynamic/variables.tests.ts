@@ -1559,4 +1559,33 @@ describe('CSS VARIABLES OVERRIDE', () => {
         createOrUpdateDynamicTheme(newTheme, null, false);
         expect(color).toBe(getComputedStyle(h1).color);
     });
+
+    it('should find that a variable is a background color before it is used as a text color', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { background: linear-gradient(var(--accent), var(--accent)); color: var(--accent); }',
+            '</style>',
+            '<style>',
+            '    :root { --accent: white; }',
+            '</style>',
+            '<h1>Variable of two types</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))');
+    });
+
+    it('should find the types of variables that refer to each other in any order', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --a: red; }',
+            '    :root { --b: var(--a); }',
+            '    :root { --c: var(--b); }',
+            '    :root { --d: var(--c); }',
+            '    h1 { background-color: var(--d); }',
+            '</style>',
+            '<h1>Chain of variables</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(204, 0, 0)');
+    });
 });

@@ -108,43 +108,41 @@ export class VariablesStore {
             return;
         }
 
-        this.varRefs.forEach((refs, v) => {
-            refs.forEach((r) => {
-                if (this.varTypes.has(v)) {
-                    this.resolveVariableType(r, this.varTypes.get(v)!);
+        // The types that are found last can be the types of other variables too
+        while (this.varsChanged) {
+            this.varsChanged = false;
+            this.passTypesToRefs();
+
+            this.unknownColorVars.forEach((v) => {
+                if (this.unknownBgVars.has(v)) {
+                    this.unknownColorVars.delete(v);
+                    this.unknownBgVars.delete(v);
+                    this.resolveVariableType(v, VAR_TYPE_BG_COLOR);
+                } else if (this.isVarType(v, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)) {
+                    this.unknownColorVars.delete(v);
+                } else {
+                    this.undefinedVars.add(v);
                 }
             });
-        });
 
-        this.unknownColorVars.forEach((v) => {
-            if (this.unknownBgVars.has(v)) {
-                this.unknownColorVars.delete(v);
-                this.unknownBgVars.delete(v);
-                this.resolveVariableType(v, VAR_TYPE_BG_COLOR);
-            } else if (this.isVarType(v, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)) {
-                this.unknownColorVars.delete(v);
-            } else {
-                this.undefinedVars.add(v);
-            }
-        });
-
-        this.unknownBgVars.forEach((v) => {
-            const hasColor = this.findVarRef(v, (ref) => {
-                return (
-                    this.unknownColorVars.has(ref) ||
-                    this.isVarType(ref, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)
-                );
-            }) != null;
-            if (hasColor) {
-                this.iterateVarRefs(v, (ref) => {
-                    this.resolveVariableType(ref, VAR_TYPE_BG_COLOR);
-                });
-            } else if (this.isVarType(v, VAR_TYPE_BG_COLOR | VAR_TYPE_BG_IMG)) {
-                this.unknownBgVars.delete(v);
-            } else {
-                this.undefinedVars.add(v);
-            }
-        });
+            this.unknownBgVars.forEach((v) => {
+                const hasColor = this.findVarRef(v, (ref) => {
+                    return (
+                        this.unknownColorVars.has(ref) ||
+                        this.isVarType(ref, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)
+                    );
+                }) != null;
+                if (hasColor) {
+                    this.iterateVarRefs(v, (ref) => {
+                        this.resolveVariableType(ref, VAR_TYPE_BG_COLOR);
+                    });
+                } else if (this.isVarType(v, VAR_TYPE_BG_COLOR | VAR_TYPE_BG_IMG)) {
+                    this.unknownBgVars.delete(v);
+                } else {
+                    this.undefinedVars.add(v);
+                }
+            });
+        }
 
         this.changedTypeVars.forEach((varName) => {
             if (this.typeChangeSubscriptions.has(varName)) {
@@ -532,7 +530,27 @@ export class VariablesStore {
         }
     }
 
+    private passTypesToRefs() {
+        const queue = Array.from(this.varRefs.keys()).filter((v) => this.varTypes.has(v));
+        while (queue.length > 0) {
+            const v = queue.pop()!;
+            const type = this.varTypes.get(v)!;
+            this.varRefs.get(v)?.forEach((ref) => {
+                const prevType = this.varTypes.get(ref);
+                this.resolveVariableType(ref, type);
+                if (this.varTypes.get(ref) !== prevType) {
+                    queue.push(ref);
+                }
+            });
+        }
+    }
+
     private resolveVariableType(varName: string, typeNum: number) {
+        const isColor = (typeNum & (VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)) > 0;
+        if (isColor && this.unknownBgVars.has(varName)) {
+            // It's used by a background as well
+            typeNum |= VAR_TYPE_BG_COLOR;
+        }
         const currentType = this.varTypes.get(varName) || 0;
         const newType = currentType | typeNum;
         this.varTypes.set(varName, newType);
