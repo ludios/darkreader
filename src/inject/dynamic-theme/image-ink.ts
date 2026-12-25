@@ -379,7 +379,9 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
         getInk(image, url).then((ink) => {
             // The theme could be removed while waiting
             if (ink && image.currentSrc === url && observer === visibilityObserver) {
-                image.setAttribute(INK_ATTR, getInkFilterName(ink, rect.width));
+                // The element can be wider than the image ("object-fit: contain")
+                const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
+                image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
                 insertInkFilters(image);
             }
         });

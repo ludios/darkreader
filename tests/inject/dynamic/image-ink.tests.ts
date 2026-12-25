@@ -211,6 +211,14 @@ describe('IMAGE INK', () => {
         }
     });
 
+    it('should measure lines in the image instead of the element', async () => {
+        const elements = [addImage(svgToDataURL(images.diagram)), addImage(svgToDataURL(images.diagram))];
+        elements[1].style.cssText = 'height: 80px; object-fit: contain; width: 300px;';
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(...elements);
+        expect(elements.map((image) => image.getAttribute(INK_ATTR))).toEqual(['5', '5']);
+    });
+
     it('should not change images after the theme is removed', async () => {
         const url = getEchoURL(images.plot, 'image/svg+xml');
         const image = addImage(url);
