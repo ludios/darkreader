@@ -109,7 +109,7 @@ async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
     if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
-        return await loadAsDataURL(url, undefined, undefined, forceCache);
+        return await loadAsDataURL(url, undefined, location.origin, forceCache);
     }
     return await bgFetch({url, responseType: 'data-url', origin: location.origin});
 }

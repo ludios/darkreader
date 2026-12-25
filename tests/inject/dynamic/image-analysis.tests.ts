@@ -355,6 +355,16 @@ describe('IMAGE ANALYSIS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toMatch(/^url\("blob:.*"\)$/);
     });
 
+    it('should use the cached response for images of the same origin', async () => {
+        const url = `${location.origin}/icon.svg`;
+        const fetchSpy = spyOn(window, 'fetch').and.callFake(async () => new Response(images.darkIcon, {headers: {'Content-Type': 'image/svg+xml'}}));
+        const details = await getImageDetails(url);
+        expect(details.isDark).toBe(true);
+        expect(fetchSpy.calls.count()).toBe(1);
+        expect(fetchSpy.calls.argsFor(0)[0]).toBe(url);
+        expect(fetchSpy.calls.argsFor(0)[1]!.cache).toBe('force-cache');
+    });
+
     it('should handle background-image with URL and gradient (revered)', async () => {
         container.innerHTML = multiline(
             '<style>',
