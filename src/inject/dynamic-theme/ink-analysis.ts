@@ -21,7 +21,7 @@ const channelLosses = INK_CHANNELS.map(({amplitude, weight}) => {
 
 const VISIBLE_ALPHA = 26;
 const OPAQUE_ALPHA = 128;
-const INK_BLACKNESS = 72;
+const INK_BLACKNESS = 56;
 const INK_LIGHTENING = 0.9;
 
 const MIN_TRANSPARENT_PART = 0.05;
@@ -75,12 +75,12 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
         const getAlpha = (n: number) => data[4 * (offset + n * step) + 3];
 
         // The nearest pixel can be a mix of both colors, so the next one is better
-        const getSide = (nearest: number, next: number) => {
+        const getSide = (nearest: number, next: number, inkAlpha: number) => {
             if (nearest < 0 || nearest >= length) {
                 return TRANSPARENT;
             }
             const n = next < 0 || next >= length || isInk(next) ? nearest : next;
-            return getAlpha(n) < OPAQUE_ALPHA ? TRANSPARENT : lightness[offset + n * step];
+            return getAlpha(n) < inkAlpha / 2 ? TRANSPARENT : lightness[offset + n * step];
         };
 
         let start = 0;
@@ -98,12 +98,13 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
             }
             const thickness = end - start;
             const maxAlpha = getAlpha(core);
-            const left = getSide(start - 1, start - 2);
-            const right = getSide(end, end + 1);
+            const left = getSide(start - 1, start - 2, maxAlpha);
+            const right = getSide(end, end + 1, maxAlpha);
             start = end;
 
-            // Thin lines are translucent in a downscaled image, but so are wide shadows
-            if (maxAlpha < OPAQUE_ALPHA && (thickness > 3 || maxAlpha < 1.5 * VISIBLE_ALPHA)) {
+            // Thin lines are translucent in a downscaled image, but so are wide shadows and smooth edges
+            const isIsolated = left === TRANSPARENT && right === TRANSPARENT;
+            if (maxAlpha < OPAQUE_ALPHA && (!isIsolated || thickness > 3 || maxAlpha < 1.5 * VISIBLE_ALPHA)) {
                 continue;
             }
 
@@ -117,7 +118,7 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
                     lightSidesCount++;
                 }
             });
-            if (left === TRANSPARENT && right === TRANSPARENT) {
+            if (isIsolated) {
                 isolatedCount++;
                 shades[Math.floor(coreLightness * SHADES_COUNT / 256)]++;
                 if (thickness <= maxLineThickness) {

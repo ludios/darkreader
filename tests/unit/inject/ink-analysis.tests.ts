@@ -40,6 +40,7 @@ function createAxes(color: Color) {
 test('Finds black lines', () => {
     expect(createAxes(BLACK).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
     expect(createAxes([40, 40, 60]).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
+    expect(createAxes([77, 77, 77]).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
     // A downscaled line
     expect(createAxes([0, 0, 0, 100]).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
 });
@@ -65,7 +66,7 @@ test('Finds text in boxes', () => {
 });
 
 test('Finds light labels in black shapes', () => {
-    const image = createAxes(BLACK).fill(30, 20, 40, 40, BLACK).fill(45, 30, 3, 20, WHITE);
+    const image = createAxes(BLACK).fill(30, 20, 40, 40, BLACK).fill(45, 30, 3, 2, WHITE);
     expect(image.analyze()?.hasLightNeighbors).toBe(true);
 });
 
@@ -98,6 +99,16 @@ test('Ignores shadows', () => {
     const image = createImage()
         .fill(10, 10, 80, 60, (x, y) => [0, 0, 0, 5 * Math.min(x - 10, 89 - x, y - 10, 69 - y, 12)])
         .fill(25, 25, 50, 30, WHITE);
+    expect(image.analyze()).toBeNull();
+});
+
+test('Ignores smooth edges', () => {
+    const image = createImage().fill(0, 0, WIDTH, HEIGHT, (x, y) => {
+        const alpha = Math.round(255 * Math.min(1, Math.max(0, (29.5 - Math.hypot(x - 50, y - 40)) / 2)));
+        // Colors of translucent pixels are inexact, here they are too dark
+        const [r, g, b] = [0, 83, 135].map((channel) => alpha && Math.floor(Math.floor(channel * alpha / 255) * 255 / alpha));
+        return [r, g, b, alpha];
+    });
     expect(image.analyze()).toBeNull();
 });
 
