@@ -214,62 +214,26 @@ export function replaceCSSFontFace($css: string): string {
     return $css.replace(fontFaceRegex, '');
 }
 
-const styleRules = new WeakSet<CSSRule>();
-const importRules = new WeakSet<CSSRule>();
-const mediaRules = new WeakSet<CSSRule>();
-const supportsRules = new WeakSet<CSSRule>();
-const layerRules = new WeakSet<CSSRule>();
-const containerRules = new WeakSet<CSSRule>();
-
+// Unlike other properties, the type is cheap to read, and unlike `instanceof`,
+// it also works on Firefox for rules from the page's world. Newer rules don't have one.
 export function isStyleRule(rule: CSSRule | null): rule is CSSStyleRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
-        return true;
-    }
-    // Duck typing is faster than instanceof
-    // https://jsben.ch/B0eLa
-    if ((rule as CSSStyleRule).selectorText) {
-        styleRules.add(rule);
-        return true;
-    }
-    return false;
+    return rule?.type === 1;
 }
 
 export function isImportRule(rule: CSSRule | null): rule is CSSImportRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
-        return false;
-    }
-    if (importRules.has(rule)) {
-        return true;
-    }
-    if ((rule as CSSImportRule).href) {
-        importRules.add(rule);
-        return true;
-    }
-    return false;
+    return rule?.type === 3;
 }
 
 export function isMediaRule(rule: CSSRule | null): rule is CSSMediaRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
-        return false;
-    }
-    if (mediaRules.has(rule)) {
-        return true;
-    }
-    if ((rule as CSSMediaRule).media) {
-        mediaRules.add(rule);
-        return true;
-    }
-    return false;
+    return rule?.type === 4;
 }
+
+export function isSupportsRule(rule: CSSRule | null): rule is CSSSupportsRule {
+    return rule?.type === 12;
+}
+
+const layerRules = new WeakSet<CSSRule>();
+const containerRules = new WeakSet<CSSRule>();
 
 // On Firefox, the rules of adopted style sheets come from the page's world,
 // so they are not instances of the classes of the content script's world
@@ -277,28 +241,8 @@ const isPageWorldRule: (rule: CSSRule, className: string) => boolean = isFirefox
     (rule, className) => !(rule instanceof CSSRule) && Object.prototype.toString.call(rule) === `[object ${className}]` :
     () => false;
 
-export function isSupportsRule(rule: CSSRule | null): rule is CSSSupportsRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
-        return false;
-    }
-    if (supportsRules.has(rule)) {
-        return true;
-    }
-    if (rule instanceof CSSSupportsRule || isPageWorldRule(rule, 'CSSSupportsRule')) {
-        supportsRules.add(rule);
-        return true;
-    }
-    return false;
-}
-
 export function isLayerRule(rule: CSSRule | null): rule is CSSLayerBlockRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
+    if (!rule || rule.type !== 0) {
         return false;
     }
     if (layerRules.has(rule)) {
@@ -312,10 +256,7 @@ export function isLayerRule(rule: CSSRule | null): rule is CSSLayerBlockRule {
 }
 
 export function isContainerRule(rule: CSSRule | null): rule is CSSContainerRule {
-    if (!rule) {
-        return false;
-    }
-    if (styleRules.has(rule)) {
+    if (!rule || rule.type !== 0) {
         return false;
     }
     if (containerRules.has(rule)) {
