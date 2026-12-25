@@ -14,6 +14,14 @@ Chrome 159, API build, recorded copies of 27 sites (those in `bench/sites.txt` w
 
 So the time that Dark Reader adds fell by 47% and 46% against the fork before. 8.5 s of upstream's page load is reddit alone, which the earlier commits of the fork fixed. No site got slower: a few looked so by some ms with 5 samples, but not with 25. The fixes after the reviews (up to cca68c6d6750) didn't change the times.
 
+Another run on the same pages, with the fork at a34bcd23fe90, is the source of the numbers in the README:
+
+| | Without Dark Reader | Upstream 4.9.138 | Fork at a34bcd23fe90 |
+|---|---|---|---|
+| page load | 2,512 | 18,398 | 6,524 |
+| of that, reddit | 217 | 7,794 | 422 |
+| turning on in loaded pages | 160 | 10,268 | 5,054 |
+
 - One new inline color per frame (e.g. an animation): 0.2–1.9 ms per frame instead of 4–15 ms, about what the page takes without Dark Reader. A new variable in `:root` makes the browser calculate the styles of every element again; see `shouldDefineVariable()` in `palette.ts`.
 - `insertRule()` into a sheet with 2,000 rules: 3.6 ms instead of 9 ms. What is left is reading the text of all rules, which is how a change is noticed.
 - No timing was done in Firefox, and none with the extension installed.

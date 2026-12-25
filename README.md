@@ -3,45 +3,50 @@ A personal fork of [Dark Reader](https://github.com/darkreader/darkreader) with 
 <table>
     <tr><th width="50%">Dark Reader 4.9.138</th><th width="50%">This fork</th></tr>
     <tr>
-        <td><img src="README.red-black-tree-before.png" alt="Trees whose black lines and triangles are barely visible on the dark page"></td>
-        <td><img src="README.red-black-tree-after.png" alt="The same trees with light lines and triangles, and a light ring around each black node"></td>
+        <td align="center"><img width="223" src="docs/red-black-tree-before.png" alt="Trees whose black lines and triangles are barely visible on the dark page"></td>
+        <td align="center"><img width="223" src="docs/red-black-tree-after.png" alt="The same trees with light lines and triangles, and light rings around the labeled black nodes"></td>
     </tr>
     <tr>
-        <td><img src="README.flow-chart-before.png" alt="A flow chart whose black arrows are barely visible on the dark page"></td>
-        <td><img src="README.flow-chart-after.png" alt="The same flow chart with light arrows. The text in its light blue boxes is still black"></td>
+        <td><img src="docs/flow-chart-before.png" alt="A flow chart whose black arrows are barely visible on the dark page"></td>
+        <td><img src="docs/flow-chart-after.png" alt="The same flow chart with light arrows. The text in its light blue boxes is still black"></td>
     </tr>
     <tr>
-        <td><img src="README.logos-before.png" alt="Logos whose black text is barely visible on the dark page"></td>
-        <td><img src="README.logos-after.png" alt="The same logos with light text. The other colors are almost the same"></td>
+        <td><img src="docs/logos-before.png" alt="Logos whose black text is barely visible on the dark page"></td>
+        <td><img src="docs/logos-after.png" alt="The same logos with light text. A dark blue letter is light blue"></td>
     </tr>
 </table>
 
-Pages: [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree), [Parsing Protobuf at 2+GB/s](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html), [SVG logos of companies](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_companies).
+From [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree) (trees by Nomen4Omen, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), [Parsing Protobuf at 2+GB/s](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html) by Josh Haberman, and [SVG logos of companies](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_companies) (the page of each file has its license).
 
 Images:
 
-- Black lines and text in transparent images become light. Black text in a light box stays black, and other colors hardly change.
+- In Dynamic mode (the default), black lines and text in transparent images become light, and dark colors such as navy become lighter. Black text in a light box usually stays black.
 - This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds or diagrams that have their own white background.
-- No more light boxes behind diagrams on Wikipedia.
-- Removed 85 site rules that inverted images. Some hid logos or turned photos into negatives, and the others are no longer needed.
+- No more light boxes behind diagrams with black lines on Wikipedia.
+- Removed more than 80 `INVERT` rules. Some hid logos or turned photos into negatives, and the others changed colors and are no longer needed.
 
 Speed:
 
-- While 27 popular pages load in Chrome, Dark Reader adds 4.0 s of CPU time in total, instead of 15.9 s. Reddit alone went from 7.6 s to 0.2 s. (Measured with saved copies of the pages, without their scripts.)
+- While 27 popular pages load in Chrome, Dark Reader adds 4.0 s of CPU time in total, instead of 15.9 s. Reddit alone went from 7.6 s to 0.2 s. (Measured with saved copies of the pages, without their scripts and images, so the new analysis of images isn't included.)
 - Pages that animate inline colors, or insert CSS rules one by one, need less CPU time too.
 - Dark Reader no longer keeps web components in memory after a page removes them.
 
 Bug fixes:
 
 - Firefox Nightly: with "Use system color scheme" on, opening a light-only page such as nytimes.com no longer turns Dark Reader off in every tab ([#16231](https://github.com/darkreader/darkreader/issues/16231)).
-- Web components stay dark when they set their adopted style sheets again. In Firefox, `@supports`, `@layer` and `@container` rules in these sheets are no longer skipped.
+- Web components stay dark when they set their adopted style sheets again. In Firefox, `@supports`, `@layer` and `@container` blocks in these sheets are no longer skipped.
 - An SVG logo with, for example, a Chinese title no longer stops Dark Reader from changing the rest of the page.
 - Turning Dark Reader off while a page is loading no longer leaves parts of it dark.
 - Switching between dark and light mode also updates SVG logos.
-- The brightness, contrast, sepia and grayscale sliders also change inverted images and the browser's theme color, as soon as you release them.
-- Colors stay correct when a page deletes or reorders its CSS rules, or loads its CSS variables late.
+- The brightness, contrast, sepia and grayscale sliders also change images that site fixes invert, and the theme color of the page, as soon as you release them.
+- Fewer wrong colors after a page deletes or reorders its CSS rules, or loads its CSS variables late.
 
-This fork isn't in any extension store, so you have to [build it](#building-for-use). Leave the advanced setting "Synchronize sites fixes" off (the default), as it replaces this fork's site fixes with upstream's.
+This fork isn't in any extension store. To install it, run `npm install` and `npm run build` with Node.js 22 or later, then:
+
+- Chrome: turn on developer mode in `chrome://extensions`, click "Load unpacked", and choose `build/release/chrome-mv3`.
+- Firefox: click "Load Temporary Add-on" in `about:debugging`, and choose `build/release/firefox/manifest.json`. It's gone after a restart. To keep it, install `build/release/darkreader-firefox.xpi` in Nightly or Developer Edition with `xpinstall.signatures.required` set to `false` in `about:config`, and turn off automatic updates for it, or Firefox can replace it with the original.
+
+Leave the advanced setting "Synchronize sites fixes" off (the default), as it replaces this fork's site fixes with upstream's.
 
 The rest of this README, with its store links, is from the original Dark Reader.
 
