@@ -41,6 +41,8 @@ export class VariablesStore {
     private changedTypeVars = new Set<string>();
     private typeChangeSubscriptions = new Map<string, Set<() => void>>();
     private unstableVarValues = new Map<string, string>();
+    // Elements often define different values, so inline styles only provide the missing ones for style sheets
+    private sheetVarValues = new Map<string, string>();
     private insertedVarValues = new Map<string, string | undefined>();
     private insertedValuesSubscriptions = new Set<() => void>();
     private varFilterTypes = new Map<string, FilterType>();
@@ -65,6 +67,7 @@ export class VariablesStore {
         this.changedTypeVars.clear();
         this.typeChangeSubscriptions.clear();
         this.unstableVarValues.clear();
+        this.sheetVarValues.clear();
         this.insertedVarValues.clear();
         this.insertedValuesSubscriptions.clear();
         this.varFilterTypes.clear();
@@ -105,14 +108,13 @@ export class VariablesStore {
         ) {
             return;
         }
-        const hasNewRules = this.rulesQueue.size > 0;
         this.changedTypeVars.clear();
         this.varsChanged = false;
         this.collectRootVariables();
         this.collectVariablesAndVarDep();
         this.collectRootVarDependents();
         if (!this.varsChanged) {
-            this.notifyAboutInsertedValues(hasNewRules);
+            this.notifyAboutInsertedValues();
             return;
         }
 
@@ -162,7 +164,7 @@ export class VariablesStore {
             }
         });
         this.changedTypeVars.clear();
-        this.notifyAboutInsertedValues(hasNewRules);
+        this.notifyAboutInsertedValues();
     }
 
     getModifierForVariable(options: {
@@ -190,7 +192,7 @@ export class VariablesStore {
                     let modifiedValue: string;
                     if (isVarDependant(sourceValue)) {
                         if (isConstructedColorVar(sourceValue)) {
-                            let value = insertVarValues(sourceValue, this.unstableVarValues);
+                            let value = insertVarValues(sourceValue, rule.selectorText ? this.sheetVarValues : this.unstableVarValues);
                             if (!value) {
                                 value = typeNum === VAR_TYPE_BG_COLOR ? '#ffffff' : '#000000';
                             }
@@ -288,7 +290,7 @@ export class VariablesStore {
             const isBg = property.startsWith('background');
             const isText = isTextColorProperty(property);
             return (theme) => {
-                let value = insertVarValues(sourceValue, this.unstableVarValues);
+                let value = insertVarValues(sourceValue, rule?.selectorText ? this.sheetVarValues : this.unstableVarValues);
                 if (!value) {
                     value = isBg ? '#ffffff' : '#000000';
                 }
@@ -411,7 +413,7 @@ export class VariablesStore {
     subscribeForInsertedValues(sourceValue: string, callback: (theme: Theme) => void): () => void {
         const varValues = {
             get: (name: string) => {
-                const value = this.unstableVarValues.get(name);
+                const value = this.sheetVarValues.get(name);
                 this.insertedVarValues.set(name, value);
                 return value;
             },
@@ -428,11 +430,8 @@ export class VariablesStore {
         return () => this.insertedValuesSubscriptions.delete(listener);
     }
 
-    private notifyAboutInsertedValues(hasNewRules: boolean) {
-        const changed = Array.from(this.insertedVarValues).some(([name, value]) => {
-            // Elements often define different values, so inline styles only provide the missing ones
-            return (hasNewRules || value === undefined) && this.unstableVarValues.get(name) !== value;
-        });
+    private notifyAboutInsertedValues() {
+        const changed = Array.from(this.insertedVarValues).some(([name, value]) => this.sheetVarValues.get(name) !== value);
         if (changed) {
             this.insertedVarValues.clear();
             this.insertedValuesSubscriptions.forEach((listener) => listener());
@@ -489,9 +488,10 @@ export class VariablesStore {
     }
 
     private collectVariablesAndVarDep() {
+        let isInline = false;
         const inspectDeclaration = (property: string, value: string) => {
             if (isVariable(property)) {
-                this.inspectVariable(property, value);
+                this.inspectVariable(property, value, isInline);
             }
             if (isVarDependant(value)) {
                 this.inspectVarDependant(property, value);
@@ -507,6 +507,7 @@ export class VariablesStore {
         this.inlineStyleQueue.forEach((style) => {
             const cssText = style.cssText;
             if (mayHaveVariables(cssText)) {
+                isInline = style !== document.documentElement.style;
                 iterateCSSDeclarations(style, inspectDeclaration, cssText);
             }
         });
@@ -536,8 +537,11 @@ export class VariablesStore {
         });
     }
 
-    private inspectVariable(varName: string, value: string) {
+    private inspectVariable(varName: string, value: string, isInline = false) {
         this.unstableVarValues.set(varName, value);
+        if (!isInline || !this.sheetVarValues.has(varName)) {
+            this.sheetVarValues.set(varName, value);
+        }
 
         const hasVar = isVarDependant(value);
         if (hasVar && isConstructedColorVar(value)) {

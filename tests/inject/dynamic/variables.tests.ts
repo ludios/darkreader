@@ -1675,5 +1675,27 @@ describe('CSS VARIABLES OVERRIDE', () => {
         container.append(other);
         await timeout(50);
         expect(getComputedStyle(span).backgroundColor).toBe('rgb(160, 0, 0)');
+
+        const style = document.createElement('style');
+        style.textContent = 'h1 { --unrelated: 1; }';
+        container.append(style);
+        await timeout(50);
+        expect(getComputedStyle(span).backgroundColor).toBe('rgb(160, 0, 0)');
+    });
+
+    it('should update constructed colors when the inline style of the root changes', async () => {
+        const root = document.documentElement;
+        root.style.setProperty('--r', '200');
+        container.innerHTML = '<style>h1 { background: rgb(var(--r), 0, 0); }</style><h1>Constructed color</h1>';
+        const h1 = container.querySelector('h1')!;
+        try {
+            createOrUpdateDynamicTheme(theme, null, false);
+            expect(getComputedStyle(h1).backgroundColor).toBe('rgb(160, 0, 0)');
+            root.style.setProperty('--r', '100');
+            await timeout(50);
+            expect(getComputedStyle(h1).backgroundColor).toBe('rgb(80, 0, 0)');
+        } finally {
+            root.removeAttribute('style');
+        }
     });
 });
