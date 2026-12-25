@@ -177,7 +177,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
     let readyTypeChangesCount = 0;
 
     function cleanUnits(units: ReadyUnit[]) {
-        units.forEach(({cleaners}) => cleaners.forEach((clear) => clear()));
+        units.forEach(({cleaners, styleRules}) => {
+            cleaners.forEach((clear) => clear());
+            // An image can still be loading
+            styleRules.forEach((rule) => rule.target = undefined);
+        });
     }
 
     let prevFilterKey: string | null = null;
@@ -561,12 +565,13 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         const removedUnits = readyUnits.slice(start, prevEnd);
         const nextUnits = readyUnits.slice(prevEnd);
 
+        const preparedSheet = canUpdate ? readySheet : null;
+        readySheet = null;
         cleanUnits(removedUnits);
         const addedUnits = sourceUnits.slice(start, end).map(createUnit);
         readyUnits = prevUnits.concat(addedUnits, nextUnits);
 
-        const sheet = canUpdate ? readySheet! : prepareSheet();
-        readySheet = null;
+        const sheet = preparedSheet ?? prepareSheet();
         const removedCount = canUpdate ? getRulesCount(removedUnits) : 0;
         if (!canUpdate) {
             readySheetOffset = sheet.cssRules.length;
