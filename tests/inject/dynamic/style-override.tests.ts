@@ -449,4 +449,29 @@ describe('STYLE ELEMENTS', () => {
         expect(iterated).toContain('text-decoration');
         expect(skipped).toEqual([]);
     });
+
+    it('should render a style again after a big change only when the style was moved', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { background: gray; }',
+            '</style>',
+            '<h1>Style with new siblings</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const style = container.querySelector('style')!;
+        const {sheet} = style.nextElementSibling as HTMLStyleElement;
+        const rule = sheet!.cssRules[0];
+
+        const elements = Array.from({length: 1200}, () => document.createElement('div'));
+        container.prepend(...elements);
+        await timeout(50);
+        const override = style.nextElementSibling as HTMLStyleElement;
+        expect(override.sheet).toBe(sheet);
+        expect(override.sheet!.cssRules[0]).toBe(rule);
+
+        container.prepend(style, ...elements);
+        await timeout(50);
+        expect((style.nextElementSibling as HTMLStyleElement).sheet!.cssRules.length).toBe(1);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
+    });
 });

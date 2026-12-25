@@ -387,6 +387,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     }
 
     let forceRenderStyle = false;
+    let renderedSheet: CSSStyleSheet | null = null;
+    let overrideSheet: CSSStyleSheet | null = null;
 
     function render(theme: Theme, ignoreImageAnalysis: string[]) {
         const rules = getRulesSync();
@@ -394,6 +396,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             return;
         }
 
+        renderedSheet = element.sheet;
         cancelAsyncOperations = false;
 
         function removeCSSRulesFromSheet(sheet: CSSStyleSheet) {
@@ -439,7 +442,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
                 });
             }
 
-            return syncStyle!.sheet!;
+            overrideSheet = syncStyle!.sheet!;
+            return overrideSheet;
         }
 
         function buildOverrides() {
@@ -530,8 +534,18 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     const maxMoveCount = 10;
     let moveCount = 0;
 
+    // A style gets another sheet when it's inserted again. The styles that only
+    // got another sibling (e.g. their override, or while the page loads) keep it.
+    function wasMoved() {
+        return (
+            element.sheet !== renderedSheet ||
+            syncStyle!.sheet !== overrideSheet ||
+            (inMode === 'next' && element.nextSibling !== syncStyle)
+        );
+    }
+
     function restore() {
-        if (!syncStyle) {
+        if (!syncStyle || !wasMoved()) {
             return;
         }
 
