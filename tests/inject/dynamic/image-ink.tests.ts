@@ -1,0 +1,227 @@
+import '../support/polyfills';
+import {DEFAULT_THEME} from '../../../src/defaults';
+import type {DynamicThemeFix} from '../../../src/definitions';
+import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
+import {getEchoURL} from '../support/echo-client';
+import {multiline, timeout} from '../support/test-utils';
+
+const theme = {
+    ...DEFAULT_THEME,
+    darkSchemeBackgroundColor: 'black',
+    darkSchemeTextColor: 'white',
+};
+
+const INK_ATTR = 'data-darkreader-ink';
+let container: HTMLElement;
+
+beforeEach(() => {
+    container = document.body;
+    container.innerHTML = '';
+});
+
+afterEach(() => {
+    removeDynamicTheme();
+    container.innerHTML = '';
+});
+
+function createSVG(...content: string[]) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" width="100" height="80">${content.join('')}</svg>`;
+}
+
+function svgToDataURL(svg: string) {
+    return `data:image/svg+xml;base64,${btoa(svg)}`;
+}
+
+const axes = '<path d="M10,0 v70 h90" fill="none" stroke="black" stroke-width="4" />';
+const labeledBox = '<rect fill="#ccddff" x="20" y="10" width="70" height="50" /><path d="M30,20 v30 m10,0 v-30 m10,0 v30 m10,0 v-30" stroke="black" stroke-width="4" />';
+
+const images = {
+    plot: createSVG(axes, '<path d="M20,60 L90,10" stroke="red" stroke-width="4" />'),
+    diagram: createSVG(axes, labeledBox),
+    lightPlot: createSVG(axes.replace('black', 'white')),
+    opaquePlot: createSVG('<rect fill="white" width="100%" height="100%" />', axes),
+};
+
+function addImage(src: string, parent: ParentNode = container) {
+    const image = new Image();
+    image.src = src;
+    parent.append(image);
+    return image;
+}
+
+async function waitFor(condition: () => boolean) {
+    for (let i = 0; i < 200; i++) {
+        if (condition()) {
+            return;
+        }
+        await timeout(10);
+    }
+    throw new Error(`Timeout waiting for ${condition}`);
+}
+
+async function waitForInk(...elements: Element[]) {
+    await waitFor(() => elements.every((element) => element.hasAttribute(INK_ATTR)));
+}
+
+// Images are analyzed in the order of their appearance
+async function waitForPreviousImages(parent: ParentNode = container) {
+    const image = addImage(svgToDataURL(createSVG(axes, `<!-- ${Math.random()} -->`)), parent);
+    await waitForInk(image);
+    image.remove();
+}
+
+function getFilteredPixels(image: HTMLImageElement, ...points: Array<[x: number, y: number]>) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 100;
+    canvas.height = 80;
+    const context = canvas.getContext('2d')!;
+    context.filter = getComputedStyle(image).filter;
+    context.drawImage(image, 0, 0);
+    return points.map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data));
+}
+
+describe('IMAGE INK', () => {
+    it('should make black lines light and keep other colors', async () => {
+        const image = addImage(svgToDataURL(images.plot));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+        expect(getFilteredPixels(image, [10, 30], [55, 35], [90, 60])).toEqual([
+            [255, 255, 255, 255],
+            [255, 38, 38, 255],
+            [0, 0, 0, 0],
+        ]);
+    });
+
+    it('should keep black text inside of light shapes', async () => {
+        const image = addImage(svgToDataURL(images.diagram));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+        const [line, text, box] = getFilteredPixels(image, [10, 30], [50, 35], [25, 35]);
+        expect(line).toEqual([255, 255, 255, 255]);
+        expect(text).toEqual([0, 0, 0, 255]);
+        expect(box).toEqual([204, 221, 255, 255]);
+    });
+
+    it('should not change other images', async () => {
+        const light = addImage(svgToDataURL(images.lightPlot));
+        const opaque = addImage(svgToDataURL(images.opaquePlot));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForPreviousImages();
+        expect(light.hasAttribute(INK_ATTR)).toBe(false);
+        expect(opaque.hasAttribute(INK_ATTR)).toBe(false);
+    });
+
+    it('should not change images that have filters, or are over other images or light colors', async () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '    .filter { filter: invert(1); }',
+            '    .light { background: white; }',
+            '    .board { position: relative; }',
+            '    .board img + img { left: 50px; position: absolute; top: 50px; width: 25px; }',
+            '</style>',
+            `<img class="filter" src="${svgToDataURL(images.plot)}">`,
+            `<div class="filter"><img src="${svgToDataURL(images.plot)}"></div>`,
+            `<div class="light"><img src="${svgToDataURL(images.plot)}"></div>`,
+            `<div class="board"><img src="${svgToDataURL(images.opaquePlot)}" width="200"><img src="${svgToDataURL(images.plot)}"></div>`,
+            `<img class="fix" src="${svgToDataURL(images.plot)}">`,
+            `<img class="ignored" src="${svgToDataURL(images.plot)}">`,
+        );
+        const fixes = {
+            url: ['*'],
+            invert: ['.fix'],
+            css: '.light { background: white !important; }',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: ['a^=b', '.ignored'],
+        } as unknown as DynamicThemeFix;
+        createOrUpdateDynamicTheme(theme, [fixes], false);
+        await waitForPreviousImages();
+        expect(container.querySelector(`[${INK_ATTR}]`)).toBeNull();
+    });
+
+    it('should handle images from other origins', async () => {
+        const readableURL = `${getEchoURL(images.plot, 'image/svg+xml')}&cors=1`;
+        const vectorURL = getEchoURL(images.diagram, 'image/svg+xml');
+        const rasterURL = getEchoURL(images.plot, 'image/svg+xml');
+
+        const plot = addImage(svgToDataURL(images.plot));
+        await waitFor(() => plot.complete);
+        const canvas = document.createElement('canvas');
+        canvas.width = 100;
+        canvas.height = 80;
+        canvas.getContext('2d')!.drawImage(plot, 0, 0);
+        plot.remove();
+
+        stubChromeRuntimeMessage();
+        stubBackgroundFetchResponse(vectorURL, svgToDataURL(images.diagram));
+        stubBackgroundFetchResponse(rasterURL, canvas.toDataURL());
+        try {
+            const elements = [readableURL, vectorURL, rasterURL].map((url) => addImage(url));
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForInk(...elements);
+            expect(elements.map((image) => image.getAttribute(INK_ATTR))).toEqual(['all', '5', 'all']);
+        } finally {
+            resetChromeRuntimeMessageStub();
+        }
+    });
+
+    it('should handle added and changed images', async () => {
+        createOrUpdateDynamicTheme(theme, null, false);
+        const image = addImage(svgToDataURL(images.plot));
+        await waitForInk(image);
+        expect(image.getAttribute(INK_ATTR)).toBe('all');
+
+        image.src = svgToDataURL(images.lightPlot);
+        await waitFor(() => !image.hasAttribute(INK_ATTR));
+        await waitForPreviousImages();
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+
+        // Loaded before it's added
+        const detached = new Image();
+        detached.src = svgToDataURL(images.diagram);
+        await waitFor(() => detached.complete);
+        await timeout(50);
+        container.append(detached);
+        await waitForInk(detached);
+        expect(getComputedStyle(detached).filter).toContain('#darkreader-ink-');
+    });
+
+    it('should handle images inside of shadow roots', async () => {
+        const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+        const image = addImage(svgToDataURL(images.plot), shadowRoot);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+        expect(getComputedStyle(image).filter).toContain('#darkreader-ink-all');
+        expect(shadowRoot.querySelector('#darkreader-ink-all')).not.toBeNull();
+
+        container.append(image);
+        await waitFor(() => document.querySelector('#darkreader-ink-all') != null);
+        expect(getComputedStyle(image).filter).toContain('#darkreader-ink-all');
+
+        shadowRoot.append(image);
+        removeDynamicTheme();
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+        expect(shadowRoot.querySelector('#darkreader-ink-all')).toBeNull();
+        expect(document.querySelector('#darkreader-ink-all')).toBeNull();
+    });
+
+    it('should react to theme updates', async () => {
+        const image = addImage(svgToDataURL(images.plot));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+        createOrUpdateDynamicTheme({...theme, darkSchemeTextColor: '#cccccc'}, null, false);
+        const [line] = getFilteredPixels(image, [10, 30]);
+        expect(line).toEqual([204, 204, 204, 255]);
+
+        createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+        expect(document.querySelector('#darkreader-ink-all')).toBeNull();
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+
+        removeDynamicTheme();
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+        expect(getComputedStyle(image).filter).toBe('none');
+    });
+});

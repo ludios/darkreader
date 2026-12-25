@@ -28,6 +28,9 @@ export async function createEchoServer(/** @type {number} */port) {
         const contentType = searchParams.get('type') || 'text/plain';
         res.statusCode = 200;
         res.setHeader('Content-Type', contentType);
+        if (searchParams.has('cors')) {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+        }
         res.end(content, 'utf8');
     }
 

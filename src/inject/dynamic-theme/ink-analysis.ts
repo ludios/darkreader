@@ -1,0 +1,181 @@
+// Ink is what is black or nearly black in an image. The blackness of a color is 1 for black, and falls
+// to 0 at #575757, or sooner for saturated colors, as these can be seen on a dark background as they are.
+// blackness = 1 - sum(weight * min(1, amplitude * channel ^ 2))
+export const INK_CHANNELS = [
+    {amplitude: 4, weight: 0.85},
+    {amplitude: 4, weight: 0.85},
+    {amplitude: 2.8, weight: 0.6},
+];
+
+export interface InkDetails {
+    // Ink is next to light colors (e.g. text in a box, or a label in a black circle),
+    // and the difference would be lost if all ink became light
+    hasLightNeighbors: boolean;
+    // Relative to the width of the image
+    lineThickness: number;
+}
+
+const channelLosses = INK_CHANNELS.map(({amplitude, weight}) => {
+    return Float32Array.from({length: 256}, (_, value) => weight * Math.min(1, amplitude * (value / 255) ** 2));
+});
+
+const VISIBLE_ALPHA = 26;
+const OPAQUE_ALPHA = 128;
+const INK_BLACKNESS = 56;
+const INK_LIGHTENING = 0.9;
+
+const MIN_TRANSPARENT_PART = 0.05;
+const MAX_LINE_THICKNESS = 0.05;
+const TRANSPARENT = -1;
+
+const SHADES_COUNT = 64;
+const SAME_SHADES_COUNT = 3;
+
+/**
+ * Goes through all rows and columns of pixels, and looks at what is on both sides of each stretch of ink.
+ * Returns null if there is no ink that would be lost on a dark background: lines, text and shapes of one
+ * color are changed, while photos, shadows and drawings that have black parts between other colors are not.
+ */
+export function analyzeInk(data: Uint8ClampedArray, width: number, height: number): InkDetails | null {
+    const pixelsCount = width * height;
+    const lightness = new Uint8Array(pixelsCount);
+    const blackness = new Uint8Array(pixelsCount);
+    const [redLosses, greenLosses, blueLosses] = channelLosses;
+    let transparentPixelsCount = 0;
+    let inkPixelsCount = 0;
+    for (let i = 0, d = 0; i < pixelsCount; i++, d += 4) {
+        if (data[d + 3] < VISIBLE_ALPHA) {
+            transparentPixelsCount++;
+            continue;
+        }
+        const r = data[d];
+        const g = data[d + 1];
+        const b = data[d + 2];
+        lightness[i] = 0.3 * r + 0.59 * g + 0.11 * b;
+        blackness[i] = 255 * Math.max(0, 1 - redLosses[r] - greenLosses[g] - blueLosses[b]);
+        if (blackness[i] >= INK_BLACKNESS) {
+            inkPixelsCount++;
+        }
+    }
+    if (inkPixelsCount === 0 || transparentPixelsCount < MIN_TRANSPARENT_PART * pixelsCount) {
+        return null;
+    }
+
+    const maxLineThickness = Math.max(4, Math.floor(MAX_LINE_THICKNESS * Math.max(width, height)));
+    const lineThicknesses = new Uint32Array(maxLineThickness + 1);
+    const shades = new Uint32Array(SHADES_COUNT);
+    let stretchesCount = 0;
+    let isolatedCount = 0;
+    let linesCount = 0;
+    let transparentSidesCount = 0;
+    let lightSidesCount = 0;
+
+    const scanLine = (offset: number, step: number, length: number) => {
+        const isInk = (n: number) => blackness[offset + n * step] >= INK_BLACKNESS;
+        const getAlpha = (n: number) => data[4 * (offset + n * step) + 3];
+
+        // The nearest pixel can be a mix of both colors, so the next one is better
+        const getSide = (nearest: number, next: number) => {
+            if (nearest < 0 || nearest >= length) {
+                return TRANSPARENT;
+            }
+            const n = next < 0 || next >= length || isInk(next) ? nearest : next;
+            return getAlpha(n) < OPAQUE_ALPHA ? TRANSPARENT : lightness[offset + n * step];
+        };
+
+        let start = 0;
+        while (start < length) {
+            if (!isInk(start)) {
+                start++;
+                continue;
+            }
+            let end = start;
+            let core = start;
+            for (; end < length && isInk(end); end++) {
+                if (getAlpha(end) > getAlpha(core)) {
+                    core = end;
+                }
+            }
+            const thickness = end - start;
+            const maxAlpha = getAlpha(core);
+            const left = getSide(start - 1, start - 2);
+            const right = getSide(end, end + 1);
+            start = end;
+
+            // Thin lines are translucent in a downscaled image, but so are wide shadows
+            if (maxAlpha < OPAQUE_ALPHA && (thickness > 3 || maxAlpha < 1.5 * VISIBLE_ALPHA)) {
+                continue;
+            }
+
+            stretchesCount++;
+            const coreLightness = lightness[offset + core * step];
+            const changedLightness = Math.min(255, coreLightness + INK_LIGHTENING * blackness[offset + core * step]);
+            [left, right].forEach((side) => {
+                if (side === TRANSPARENT) {
+                    transparentSidesCount++;
+                } else if (Math.abs(changedLightness - side) < (side - coreLightness) / 2) {
+                    lightSidesCount++;
+                }
+            });
+            if (left === TRANSPARENT && right === TRANSPARENT) {
+                isolatedCount++;
+                shades[Math.floor(coreLightness * SHADES_COUNT / 256)]++;
+                if (thickness <= maxLineThickness) {
+                    linesCount++;
+                    lineThicknesses[thickness]++;
+                }
+            }
+        }
+    };
+
+    for (let y = 0; y < height; y++) {
+        scanLine(y * width, 1, width);
+    }
+    for (let x = 0; x < width; x++) {
+        scanLine(x, width, height);
+    }
+
+    if (stretchesCount < Math.max(8, 0.06 * (width + height))) {
+        return null;
+    }
+
+    let sameShadeCount = 0;
+    for (let i = 0; i <= SHADES_COUNT - SAME_SHADES_COUNT; i++) {
+        sameShadeCount = Math.max(sameShadeCount, shades[i] + shades[i + 1] + shades[i + 2]);
+    }
+    const linesPart = linesCount / stretchesCount;
+    const isolatedPart = isolatedCount / stretchesCount;
+    const isOneShade = sameShadeCount > 0.9 * isolatedCount;
+    const isShaded = sameShadeCount < 0.5 * isolatedCount;
+    const hasLines = linesPart >= (isShaded ? 0.5 : 0.15) || (isOneShade && linesCount > 0.25 * (width + height));
+    const hasShapes = isOneShade && isolatedPart >= 0.35;
+    if (!hasLines && !hasShapes) {
+        return null;
+    }
+
+    let medianThickness = 0;
+    for (let count = 0; medianThickness < maxLineThickness && count < linesCount / 2;) {
+        count += lineThicknesses[++medianThickness];
+    }
+
+    return {
+        hasLightNeighbors: lightSidesCount > 0.03 * transparentSidesCount,
+        lineThickness: medianThickness / width,
+    };
+}
+
+/**
+ * Recognizes images without an alpha channel by the first bytes of a file, so that they don't have to be decoded.
+ */
+export function isOpaqueImage(header: Uint8Array): boolean {
+    const text = String.fromCharCode(...header);
+    if (text.startsWith('\x89PNG')) {
+        const colorType = header[25];
+        return colorType === 0 || colorType === 2;
+    }
+    if (text.startsWith('RIFF') && text.startsWith('WEBPVP8', 8)) {
+        const hasAlphaFlag = Boolean(header[20] & 0x10);
+        return text[15] === ' ' || (text[15] === 'X' && !hasAlphaFlag);
+    }
+    return text.startsWith('\xFF\xD8\xFF');
+}

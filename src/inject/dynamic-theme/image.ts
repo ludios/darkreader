@@ -105,7 +105,7 @@ export async function getImageDetails(url: string): Promise<ImageDetails> {
     });
 }
 
-async function getDataURL(url: string): Promise<string> {
+export async function getDataURL(url: string): Promise<string> {
     const parsedURL = new URL(url);
     if (parsedURL.origin === location.origin) {
         const forceCache = !chrome?.extension?.inIncognitoContext;
@@ -126,9 +126,10 @@ async function tryCreateImageBitmap(blob: Blob) {
 const INCOMPLETE_DOC_LOADING_IMAGE_LIMIT = 256;
 let loadingImagesCount = 0;
 
-async function loadImage(url: string): Promise<HTMLImageElement> {
+export async function loadImage(url: string, crossOrigin: string | null = null): Promise<HTMLImageElement> {
     return new Promise<HTMLImageElement>((resolve, reject) => {
         const image = new Image();
+        image.crossOrigin = crossOrigin;
         image.onload = () => resolve(image);
         image.onerror = () => reject(`Unable to load image ${url}`);
         if (++loadingImagesCount <= INCOMPLETE_DOC_LOADING_IMAGE_LIMIT || isReadyStateComplete()) {
@@ -379,7 +380,7 @@ function escapeXML(str: string): string {
 
 const dataURLBlobURLs = new Map<number, string>();
 
-function tryConvertDataURLToBlobSync(dataURL: string): Blob | null {
+export function tryConvertDataURLToBlobSync(dataURL: string): Blob | null {
     const colonIndex = dataURL.indexOf(':');
     const semicolonIndex = dataURL.indexOf(';', colonIndex + 1);
     const commaIndex = dataURL.indexOf(',', semicolonIndex + 1);

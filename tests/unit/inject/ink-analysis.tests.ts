@@ -1,0 +1,118 @@
+import {analyzeInk, isOpaqueImage} from '../../../src/inject/dynamic-theme/ink-analysis';
+
+type Color = [r: number, g: number, b: number, a?: number];
+
+const WIDTH = 100;
+const HEIGHT = 80;
+const BLACK: Color = [0, 0, 0];
+const WHITE: Color = [255, 255, 255];
+const RED: Color = [220, 0, 0];
+const YELLOW: Color = [255, 220, 0];
+
+function createImage() {
+    const data = new Uint8ClampedArray(4 * WIDTH * HEIGHT);
+    const image = {
+        fill(x: number, y: number, width: number, height: number, color: Color | ((x: number, y: number) => Color)) {
+            for (let i = y; i < y + height; i++) {
+                for (let j = x; j < x + width; j++) {
+                    const [r, g, b, a = 255] = typeof color === 'function' ? color(j, i) : color;
+                    data.set([r, g, b, a], 4 * (i * WIDTH + j));
+                }
+            }
+            return image;
+        },
+        // The outline is inside the box
+        box(x: number, y: number, width: number, height: number, thickness: number, outline: Color, fill: Color) {
+            image.fill(x, y, width, height, outline);
+            return image.fill(x + thickness, y + thickness, width - 2 * thickness, height - 2 * thickness, fill);
+        },
+        analyze: () => analyzeInk(data, WIDTH, HEIGHT),
+    };
+    return image;
+}
+
+function createAxes(color: Color) {
+    return createImage()
+        .fill(10, 5, 2, 70, color)
+        .fill(5, 70, 90, 2, color);
+}
+
+test('Finds black lines', () => {
+    expect(createAxes(BLACK).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
+    expect(createAxes([40, 40, 60]).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
+    // A downscaled line
+    expect(createAxes([0, 0, 0, 100]).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
+});
+
+test('Finds black lines between other colors', () => {
+    const image = createAxes(BLACK);
+    for (let i = 0; i < 10; i++) {
+        image.fill(15 + 8 * i, 60 - 5 * i, 6, 6, RED);
+    }
+    expect(image.analyze()).toEqual({hasLightNeighbors: false, lineThickness: 2 / WIDTH});
+});
+
+test('Finds black shapes', () => {
+    expect(createImage().fill(30, 20, 40, 40, BLACK).analyze()?.hasLightNeighbors).toBe(false);
+});
+
+test('Finds text in boxes', () => {
+    const image = createAxes(BLACK).fill(30, 20, 50, 30, YELLOW);
+    for (let i = 0; i < 6; i++) {
+        image.fill(35 + 7 * i, 30, 2, 10, BLACK);
+    }
+    expect(image.analyze()?.hasLightNeighbors).toBe(true);
+});
+
+test('Finds light labels in black shapes', () => {
+    const image = createAxes(BLACK).fill(30, 20, 40, 40, BLACK).fill(45, 30, 3, 20, WHITE);
+    expect(image.analyze()?.hasLightNeighbors).toBe(true);
+});
+
+test('Ignores images without black colors', () => {
+    expect(createAxes(WHITE).analyze()).toBeNull();
+    expect(createAxes(RED).analyze()).toBeNull();
+    expect(createAxes([110, 110, 110]).analyze()).toBeNull();
+    expect(createImage().analyze()).toBeNull();
+});
+
+test('Ignores images without transparent parts', () => {
+    expect(createImage().fill(0, 0, WIDTH, HEIGHT, WHITE).fill(10, 5, 2, 70, BLACK).analyze()).toBeNull();
+    expect(createImage().fill(0, 0, WIDTH, HEIGHT, BLACK).analyze()).toBeNull();
+});
+
+test('Ignores signs that have a black outline', () => {
+    const image = createImage().box(10, 10, 80, 60, 6, BLACK, YELLOW).fill(45, 20, 8, 40, BLACK);
+    expect(image.analyze()).toBeNull();
+});
+
+test('Ignores dark photos', () => {
+    const image = createImage().fill(20, 10, 60, 60, (x, y) => {
+        const shade = (x * 13 + y * 29) % 80;
+        return [shade, shade, shade];
+    });
+    expect(image.analyze()).toBeNull();
+});
+
+test('Ignores shadows', () => {
+    const image = createImage()
+        .fill(10, 10, 80, 60, (x, y) => [0, 0, 0, 5 * Math.min(x - 10, 89 - x, y - 10, 69 - y, 12)])
+        .fill(25, 25, 50, 30, WHITE);
+    expect(image.analyze()).toBeNull();
+});
+
+test('Recognizes opaque images by their headers', () => {
+    const png = (colorType: number) => Buffer.concat([Buffer.from('\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08', 'latin1'), Buffer.from([colorType, 0, 0, 0])]);
+    const webp = (format: string, flags: number) => Buffer.concat([Buffer.from(`RIFF\0\0\0\0WEBP${format}\0\0\0\0`, 'latin1'), Buffer.from([flags, 0, 0, 0])]);
+    expect(isOpaqueImage(png(0))).toBe(true);
+    expect(isOpaqueImage(png(2))).toBe(true);
+    expect(isOpaqueImage(png(3))).toBe(false);
+    expect(isOpaqueImage(png(6))).toBe(false);
+    expect(isOpaqueImage(webp('VP8 ', 0))).toBe(true);
+    expect(isOpaqueImage(webp('VP8L', 0))).toBe(false);
+    expect(isOpaqueImage(webp('VP8X', 0x20))).toBe(true);
+    expect(isOpaqueImage(webp('VP8X', 0x30))).toBe(false);
+    expect(isOpaqueImage(Buffer.from('\xFF\xD8\xFF\xE0', 'latin1'))).toBe(true);
+    expect(isOpaqueImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe(false);
+    expect(isOpaqueImage(Buffer.from([]))).toBe(false);
+});

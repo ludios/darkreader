@@ -17,6 +17,7 @@ import type {AdoptedStyleSheetManager} from './adopted-style-manger';
 import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adopted-style-manger';
 import {cacheColorRulesDuring} from './css-rules';
 import {combineFixes, findRelevantFix} from './fixes';
+import {removeImageInk, removeImageInkInRoot, stopWatchingForImages, updateImageInkTheme, watchForImages} from './image-ink';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, stopWatchingForInlineStylesInShadowRoot, INLINE_STYLE_SELECTOR} from './inline-style';
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
@@ -398,6 +399,7 @@ function forgetShadowRoot(root: ShadowRoot) {
         adoptedStyleManagers.delete(root);
     }
     removeShadowStaticStyleOverrides(root);
+    removeImageInkInRoot(root);
     discoveredShadowRoots.delete(root);
     shadowRootsWithOverrides.delete(root);
 }
@@ -434,6 +436,7 @@ function scheduleShadowRootsCleanup() {
 
 function createShadowStaticStyleOverrides(root: ShadowRoot) {
     discoveredShadowRoots.add(root);
+    watchForImages(root);
     if (__PLUS__) {
         reuseStaticStyleOverrides(root);
         return;
@@ -512,6 +515,9 @@ function createDynamicStyleOverrides() {
         cleanFallbackStyle();
     }
     newManagers.forEach((manager) => manager.watch());
+
+    updateImageInkTheme(theme!, ignoredImageAnalysisSelectors);
+    watchForImages(document);
 
     const inlineStyleElements = toArray(document.querySelectorAll(INLINE_STYLE_SELECTOR)) as HTMLElement[];
     iterateShadowHosts(document.documentElement, (host) => {
@@ -940,6 +946,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                 // Not when the page is locked or has no head yet
                 if (staticStyleInjector) {
                     scheduleInversionStyleUpdate();
+                    updateImageInkTheme(theme, ignoredImageAnalysisSelectors);
                     changeMetaThemeColorWhenAvailable(theme);
                 }
                 prevTheme = theme;
@@ -1111,6 +1118,7 @@ function setupDocumentPiPFontFix(): void {
 export function removeDynamicTheme(): void {
     document.documentElement.removeAttribute(`data-darkreader-mode`);
     document.documentElement.removeAttribute(`data-darkreader-scheme`);
+    removeImageInk();
     cleanDynamicThemeCache();
     removeNode(document.querySelector('.darkreader--fallback'));
     if (document.head) {
@@ -1162,6 +1170,7 @@ export function cleanDynamicThemeCache(): void {
     cleanFilterSelectors();
     removeDocumentVisibilityListener();
     stopWatchingForUpdates();
+    stopWatchingForImages();
     cleanModificationCache();
     clearColorCache();
     releaseVariablesSheet();
