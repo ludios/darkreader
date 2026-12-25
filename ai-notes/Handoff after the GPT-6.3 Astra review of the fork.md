@@ -60,20 +60,20 @@ The reviews of the first three (`~/.ai-code-reviews/*/57e8dd9c7689*..f8e2844e6be
 
 ### Still stale after random edits
 
-Of the seeds 1–90 and 201–300, 11 are stale, 3 of them also after turning Dark Reader off and on (239, 243, 294); nothing is left when it is turned off, and there are no errors. "The late page" is the one where Dark Reader is turned on at the end.
+On 2026-12-22, of the seeds 1–90 and 201–300, 11 were stale, 3 of them also after turning Dark Reader off and on (239, 243, 294); nothing was left when it was turned off, and there were no errors. On 2026-12-25 (cca68c6d6750), of the seeds 1–250, 16 are stale, 5 of them also after turning it off and on, without errors; the fork before that day has all of these too. "The late page" is the one where Dark Reader is turned on at the end.
 
 - 50: an image keeps the previous theme after the shortcut for changes of only the colors (see "For the user to decide"). Upstream too.
 - 59, 72: upstream's design. While Dark Reader is on, the types of a variable only ever grow (`VariablesStore`), so a page that once used a variable as a background keeps that override; the late page doesn't have it.
 - 254, only in the fork: an image in an adopted sheet waits until its selector matches in `document`, not in the shadow roots that adopted the sheet (`getSheetScope` returns null for constructed sheets). Upstream never themes this image, not even in the late page.
 - 233: a host is moved and the theme fully updated in the same task, which drops the pending mutation records. Upstream too; very rare.
-- Since the work on speed (2026-12-25), 72 and 137 are fixed, and 268 is reported because the late page is wrong there: it resolves variables that are defined twice in another order. 166 throws an error (`cssRules` of null), as it did before that work.
+- Since the work on speed (2026-12-25), 72 and 137 are fixed, and 268 is reported because the late page is wrong there: it resolves variables that are defined twice in another order.
 - 239, 243, 278, 289, 294 (the same elements in upstream) and 202 (other elements in upstream): not analyzed.
 
 ## Not done, and why
 
 - 8: see above; nobody tried counting pause attempts per frame.
 - 14 and 17: the initial async declaration that a type change leaves in the rule has the same property as its replacement, so CSSOM keeps only one, and until the replacement resolves the old value keeps the image visible; removing it would make the image flicker. Both values come from the same variable declaration, so they are the same.
-- A reviewer's claim that the sync style's position watcher rebuilds with the theme of the first render (`style-manager.ts`, the `buildOverrides` closure): the closure is stale, but colors and gradients go through palette variables that follow the current theme, so no test showed a difference. Colors outside of the palette (`rgb(var(--x))`) should show it; not tried.
+- A reviewer's claim that the sync style's position watcher rebuilds with the theme of the first render: true, and with that render's rules too, which does show. Fixed in 5daccb104e83.
 
 ## For the user to decide
 
@@ -83,6 +83,7 @@ Of the seeds 1–90 and 201–300, 11 are stale, 3 of them also after turning Da
 
 ## Open, from the reviews (older problems, unverified unless noted)
 
+- Constructed colors (`rgb(var(--r), …)`) take the last definition of a variable in any style sheet, whichever selector it has, and since 09d3ca4e9e91 rendered rules follow it too. Tailwind 3 is the common case: `--tw-bg-opacity` is defined by many classes. Taking the definition of the same rule first isn't right either (`.bg-black.bg-opacity-50`); keeping the variable in the override would be. The values of a removed style sheet stay.
 - Proxy, cost: every change of an adopted sheet dispatches an event to each live owner, also to detached ones that Dark Reader never handled or has forgotten (think of a pool of detached components sharing a sheet that gets `insertRule()` often); three reviewers suggest reporting only to the nodes that a manager registered. In the same world as the proxy (API build), a render sets the list once per source, and the proxy compares every intermediate list.
 - `handleArrayChange` resets `renderedSources` also for a change of the list that the proxy reported, which says nothing about the sheets' contents, so a page that sets the same sheets again costs a pass over that node's sheets each time.
 - Without the proxy (Firefox, CSP), the polling doesn't see the page setting the same sheets again (the overrides aren't counted), nor a rule replaced by another.
