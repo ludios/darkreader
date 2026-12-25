@@ -1,3 +1,52 @@
+A personal fork of [Dark Reader](https://github.com/darkreader/darkreader). Diagrams stay readable, and page loads take less CPU time.
+
+<table>
+    <tr><th width="50%">Dark Reader 4.9.138</th><th width="50%">This fork</th></tr>
+    <tr>
+        <td><img src="README.red-black-tree-before.png" alt="Trees whose black lines and triangles are barely visible on the dark page"></td>
+        <td><img src="README.red-black-tree-after.png" alt="The same trees with light lines and triangles, and a light ring around each black node"></td>
+    </tr>
+    <tr>
+        <td><img src="README.flow-chart-before.png" alt="A flow chart whose black arrows are barely visible on the dark page"></td>
+        <td><img src="README.flow-chart-after.png" alt="The same flow chart with light arrows. The text in its light blue boxes is still black"></td>
+    </tr>
+    <tr>
+        <td><img src="README.logos-before.png" alt="Logos whose black text is barely visible on the dark page"></td>
+        <td><img src="README.logos-after.png" alt="The same logos with light text. The other colors are almost the same"></td>
+    </tr>
+</table>
+
+Pages: [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree), [Parsing Protobuf at 2+GB/s](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html), [SVG logos of companies](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_companies).
+
+Images:
+
+- Black lines and text in transparent images become light. Black text in a light box stays black, and other colors hardly change.
+- This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds or diagrams that have their own white background.
+- No more light boxes behind diagrams on Wikipedia.
+- Removed 85 site rules that inverted images. Some hid logos or turned photos into negatives, and the others are no longer needed.
+
+Speed:
+
+- While 27 popular pages load in Chrome, Dark Reader adds 4.0 s of CPU time in total, instead of 15.9 s. Reddit alone went from 7.6 s to 0.2 s. (Measured with saved copies of the pages, without their scripts.)
+- Pages that animate inline colors, or insert CSS rules one by one, need less CPU time too.
+- Dark Reader no longer keeps web components in memory after a page removes them.
+
+Bug fixes:
+
+- Firefox Nightly: with "Use system color scheme" on, opening a light-only page such as nytimes.com no longer turns Dark Reader off in every tab ([#16231](https://github.com/darkreader/darkreader/issues/16231)).
+- Web components stay dark when they set their adopted style sheets again. In Firefox, `@supports`, `@layer` and `@container` rules in these sheets are no longer skipped.
+- An SVG logo with, for example, a Chinese title no longer stops Dark Reader from changing the rest of the page.
+- Turning Dark Reader off while a page is loading no longer leaves parts of it dark.
+- Switching between dark and light mode also updates SVG logos.
+- The brightness, contrast, sepia and grayscale sliders also change inverted images and the browser's theme color, as soon as you release them.
+- Colors stay correct when a page deletes or reorders its CSS rules, or loads its CSS variables late.
+
+This fork isn't in any extension store, so you have to [build it](#building-for-use). Leave the advanced setting "Synchronize sites fixes" off (the default), as it replaces this fork's site fixes with upstream's.
+
+The rest of this README, with its store links, is from the original Dark Reader.
+
+---
+
 <p align="center"><a href="https://darkreader.org" target="_blank" rel="noreferrer noopener"><img width="250" alt="Dark Reader's mascot" src="https://raw.githubusercontent.com/darkreader/darkreader.github.io/master/images/darkreader-mascot.svg"></a></p>
 <p align="center">Dark Reader <strong>analyzes</strong> web pages and aims to <strong>reduce eyestrain</strong> while browsing the web.</p>
 <br/>
