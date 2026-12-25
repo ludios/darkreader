@@ -71,22 +71,13 @@ export function getDomain(url: string): string {
 function processSiteFixesConfigBlock(text: string, offsets: Array<[number, number]>, recordStart: number, recordEnd: number, urls: Array<readonly string[]>) {
     // TODO: more formal definition of URLs and delimiters
     const block = text.substring(recordStart, recordEnd);
-    const lines = block.split('\n');
-    const commandIndices: number[] = [];
-    lines.forEach((ln, i) => {
-        if (ln.match(/^[A-Z]+(\s[A-Z]+){0,2}$/)) {
-            commandIndices.push(i);
-        }
-    });
-
-    if (commandIndices.length === 0) {
+    const firstCommandIndex = block.search(/^[A-Z]+(\s[A-Z]+){0,2}$/m);
+    if (firstCommandIndex < 0) {
         return;
     }
 
     offsets.push([recordStart, recordEnd - recordStart]);
-
-    const urls_ = parseArray(lines.slice(0, commandIndices[0]).join('\n'));
-    urls.push(urls_);
+    urls.push(parseArray(block.substring(0, firstCommandIndex)));
 }
 
 function extractURLsFromSiteFixesConfig(text: string): {urls: string[][]; offsets: Array<[number, number]>} {
@@ -111,14 +102,12 @@ function extractURLsFromSiteFixesConfig(text: string): {urls: string[][]; offset
 
 export function indexSitesFixesConfig(text: string): SiteFixesIndex {
     const {urls, offsets: offsetsGrouped} = extractURLsFromSiteFixesConfig(text);
-    const offsetMap = new Map<string, [number, number]>();
     const templates: string[] = [];
     const offsets: Array<[number, number]> = [];
     urls.forEach((block, i) => {
         block.forEach((u) => {
             templates.push(u);
             offsets.push(offsetsGrouped[i]);
-            offsetMap.set(u, offsetsGrouped[i]);
         });
     });
     const indexedList = indexURLTemplateList(templates, (_, i) => {
