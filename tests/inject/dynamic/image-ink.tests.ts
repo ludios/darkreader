@@ -231,11 +231,19 @@ describe('IMAGE INK', () => {
 
     it('should react to theme updates', async () => {
         const image = addImage(svgToDataURL(images.plot));
-        createOrUpdateDynamicTheme(theme, null, false);
+        const fixes = {url: ['*'], invert: [], css: '', ignoreInlineStyle: [], ignoreImageAnalysis: []} as unknown as DynamicThemeFix;
+        createOrUpdateDynamicTheme(theme, [fixes], false);
         await waitForInk(image);
-        createOrUpdateDynamicTheme({...theme, darkSchemeTextColor: '#cccccc'}, null, false);
+        createOrUpdateDynamicTheme({...theme, darkSchemeTextColor: '#cccccc'}, [fixes], false);
         const [line] = getFilteredPixels(image, [10, 30]);
         expect(line).toEqual([204, 204, 204, 255]);
+
+        createOrUpdateDynamicTheme(theme, [{...fixes, ignoreImageAnalysis: ['img:first-child']}], false);
+        await waitForPreviousImages();
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+
+        createOrUpdateDynamicTheme(theme, [fixes], false);
+        await waitForInk(image);
 
         createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
         expect(image.hasAttribute(INK_ATTR)).toBe(false);

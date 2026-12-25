@@ -437,12 +437,12 @@ export function watchForImages(root: Document | ShadowRoot): void {
 }
 
 export function updateImageInkTheme(theme: Theme, ignoredImageSelectors: string[]): void {
+    // The images are found again by watchForImages()
+    if (theme.mode !== 1 || String(ignoredImageSelectors) !== String(ignoredSelectors)) {
+        removeImageInk();
+    }
     currentTheme = theme;
     ignoredSelectors = ignoredImageSelectors;
-    if (theme.mode !== 1) {
-        removeImageInk();
-        return;
-    }
     watchedRoots.forEach(({filters}) => filters?.replaceChildren(...createInkFilters(theme)));
 }
 
@@ -465,6 +465,7 @@ export function removeImageInkInRoot(root: Document | ShadowRoot): void {
 
 export function stopWatchingForImages(): void {
     watchedRoots.forEach((_, root) => stopWatchingRoot(root));
+    watchedRoots.clear();
     visibilityObserver?.disconnect();
     visibilityObserver = null;
     watchedURLs = new WeakMap();
