@@ -156,16 +156,19 @@ describe('IMAGE INK', () => {
         container.innerHTML = multiline(
             '<style>',
             '    #page .logo img { filter: none; }',
-            '    #page .original { filter: none !important; }',
+            '    .original { filter: none !important; }',
             '</style>',
             '<div id="page"><a class="logo"></a></div>',
         );
         const image = addImage(svgToDataURL(images.plot), container.querySelector('.logo')!);
+        const inline = addImage(svgToDataURL(images.plot));
+        inline.style.filter = 'none';
         const original = addImage(svgToDataURL(images.diagram), container.querySelector('.logo')!);
         original.classList.add('original');
         createOrUpdateDynamicTheme(theme, null, false);
-        await waitForInk(image, original);
+        await waitForInk(image, inline, original);
         expect(getComputedStyle(image).filter).toContain('#darkreader-ink-');
+        expect(getComputedStyle(inline).filter).toContain('#darkreader-ink-');
         expect(getComputedStyle(original).filter).toBe('none');
     });
 
