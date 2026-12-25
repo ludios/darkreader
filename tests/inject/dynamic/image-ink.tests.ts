@@ -119,7 +119,7 @@ describe('IMAGE INK', () => {
             '    .filter { filter: invert(1); }',
             '    .light { background: white; }',
             '    .board { position: relative; }',
-            '    .board img + img { left: 50px; position: absolute; top: 50px; width: 25px; }',
+            '    .board img + img { background: white; left: 50px; position: absolute; top: 50px; width: 25px; }',
             '</style>',
             `<img class="filter" src="${svgToDataURL(images.plot)}">`,
             `<div class="filter"><img src="${svgToDataURL(images.plot)}"></div>`,

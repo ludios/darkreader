@@ -296,7 +296,8 @@ function getSurroundings(element: Element | null, cache: Map<Element, Surroundin
         }
         const color = parseColorWithCache(backgroundColor);
         if (color && (color.a ?? 1) > 0.5) {
-            surface = element;
+            // The background of an image is removed together with its black
+            surface = element.localName === 'img' ? surface : element;
             isDark = getSRGBLightness(color.r, color.g, color.b) < MAX_DARK_LIGHTNESS;
         }
         if (backgroundSize === 'cover' && backgroundImage.includes('url(')) {
