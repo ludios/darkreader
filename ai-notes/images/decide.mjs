@@ -1,0 +1,75 @@
+// Runs analyzeInk() of the working tree on the corpus. Prints how many images would be changed, how many of
+// them are inverted by a site fix, and what differs from the previous run; writes CORPUS_DIR/decisions.json.
+//
+//   node decide.mjs CORPUS_DIR    (about 20 seconds for 3000 images)
+import fs from 'node:fs';
+import {stripTypeScriptTypes} from 'node:module';
+import path from 'node:path';
+
+import {launch, readJSON, serve} from './common.mjs';
+
+const [corpus] = process.argv.slice(2);
+const images = readJSON(corpus, 'images.json');
+const decisionsFile = path.join(corpus, 'decisions.json');
+const previous = new Map(fs.existsSync(decisionsFile) ? readJSON(decisionsFile).map(({file, decision}) => [file, decision]) : []);
+
+const source = fs.readFileSync(path.join(import.meta.dirname, '../../src/inject/dynamic-theme/ink-analysis.ts'), 'utf8');
+const script = `${stripTypeScriptTypes(source).replaceAll('export ', '')}
+window.analyze = async (url) => {
+    const image = new Image();
+    image.src = url;
+    await new Promise((resolve) => image.onload = image.onerror = resolve);
+    const {naturalWidth, naturalHeight} = image;
+    if (!naturalWidth || !naturalHeight) {
+        return null;
+    }
+    // As in loadInk() and readInk()
+    const scale = Math.min(1, Math.sqrt(512 * 256 / (naturalWidth * naturalHeight)));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(naturalHeight * scale));
+    const context = canvas.getContext('2d', {willReadFrequently: true});
+    context.imageSmoothingQuality = 'medium';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
+    const start = performance.now();
+    const ink = analyzeInk(data, canvas.width, canvas.height);
+    return {ink, naturalWidth, naturalHeight, duration: performance.now() - start};
+};`;
+
+const base = await serve(corpus);
+const results = [];
+const PARTS = 6;
+await Promise.all(Array.from({length: PARTS}, async (_, part) => {
+    const browser = await launch();
+    const page = await browser.newPage();
+    await page.goto(base);
+    await page.addScriptTag({content: script});
+    for (let i = part; i < images.length; i += PARTS) {
+        const result = await Promise.race([
+            page.evaluate((url) => window.analyze(url), base + images[i].file).catch((err) => console.log(images[i].file, err.message)),
+            new Promise((resolve) => setTimeout(resolve, 5000)),
+        ]);
+        if (result) {
+            const {ink, ...rest} = result;
+            const decision = ink ? (ink.hasLightNeighbors ? 'near transparency' : 'all') : 'none';
+            results.push({...images[i], ...rest, lineThickness: ink?.lineThickness, decision});
+        }
+    }
+    browser.process().kill();
+}));
+results.sort((a, b) => a.file.localeCompare(b.file));
+fs.writeFileSync(decisionsFile, JSON.stringify(results));
+
+for (const decision of ['none', 'all', 'near transparency']) {
+    const found = results.filter((result) => result.decision === decision);
+    console.log(`${decision}: ${found.length}, inverted by a site fix: ${found.filter(({isInverted}) => isInverted).length}`);
+}
+const durations = results.map(({duration}) => duration).sort((a, b) => a - b);
+console.log(`analysis: median ${durations[durations.length >> 1].toFixed(2)} ms, 95% ${durations[Math.floor(durations.length * 0.95)].toFixed(2)} ms`);
+if (previous.size > 0) {
+    const changed = results.filter(({file, decision}) => previous.get(file) !== decision);
+    console.log(`changed since the previous run: ${changed.length}`);
+    changed.slice(0, 50).forEach(({file, decision}) => console.log(`    ${file}: ${previous.get(file)} -> ${decision}`));
+}
+process.exit(0);
