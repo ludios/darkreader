@@ -457,7 +457,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     }
 
                     onTypeChange.addListener((newDecs) => {
-                        if (isAsyncCancelled() || currentRenderId !== renderId) {
+                        // Without a type there are no declarations, and the placeholder stays
+                        if (isAsyncCancelled() || currentRenderId !== renderId || newDecs.length === 0) {
                             return;
                         }
                         const readyVarDecs = newDecs.map((mod) => {

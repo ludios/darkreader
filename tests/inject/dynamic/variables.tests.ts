@@ -1608,6 +1608,27 @@ describe('CSS VARIABLES OVERRIDE', () => {
         style.remove();
     });
 
+    it('should keep other declarations when a constructed color without a type changes', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { --unused: rgb(var(--r), 0, 0); --late: white; color: red; }',
+            '</style>',
+            '<h1>Unused variable</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const h1 = container.querySelector('h1')!;
+        const {color} = getComputedStyle(h1);
+        expect(color).not.toBe('rgb(255, 0, 0)');
+        for (const css of [':root { --r: 200; }', 'h1 { background-color: var(--late); }']) {
+            const style = document.createElement('style');
+            style.textContent = css;
+            container.append(style);
+            await timeout(50);
+        }
+        expect(getComputedStyle(h1).color).toBe(color);
+        expect(getComputedStyle(h1).backgroundColor).toBe('rgb(0, 0, 0)');
+    });
+
     it('should update constructed colors when their variables become known', async () => {
         const wrapper = document.createElement('div');
         wrapper.innerHTML = multiline(
