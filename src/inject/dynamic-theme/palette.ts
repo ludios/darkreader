@@ -52,9 +52,9 @@ function shouldDefineVariable(variable: string) {
     return areFallbacksOutdated || variablesInFixes.has(variable);
 }
 
-export function registerVariablesSheet(sheet: CSSStyleSheet, fixesCSS = ''): void {
+export function registerVariablesSheet(sheet: CSSStyleSheet, fixesCSS?: string): void {
     variablesSheet = sheet;
-    variablesInFixes = new Set(fixesCSS.match(/--darkreader-(background|text|border)-[\da-f]+/g));
+    variablesInFixes = new Set(fixesCSS?.match(/--darkreader-(background|text|border)-[\da-f]+/g));
     const rule = getVariablesRule();
     if (!rule) {
         return;
