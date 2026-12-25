@@ -90,7 +90,8 @@ function createInkFilters(theme: Theme) {
 }
 
 // Firefox doesn't display an image if its filter doesn't exist or isn't rendered. So the rules are together
-// with the filters in one element, which is never hidden, and can't be in the head.
+// with the filters in one element, which is never hidden, and can't be in the head. It isn't in the body
+// either, as a page can replace that, or save its content (e.g. a text editor).
 function createInkFiltersContainer(theme: Theme) {
     const svg = createSVGElement('svg', {'class': 'darkreader darkreader--ink', 'aria-hidden': 'true'}) as SVGSVGElement;
     const styles = {display: 'block', position: 'absolute', width: '0', height: '0', visibility: 'visible'};
@@ -119,7 +120,7 @@ function insertInkFilters(image: HTMLImageElement) {
         watched.filters = createInkFiltersContainer(currentTheme!);
     }
     if (!root.contains(watched.filters)) {
-        (root instanceof Document ? root.body : root).append(watched.filters);
+        (root instanceof Document ? root.documentElement : root).append(watched.filters);
     }
 }
 

@@ -185,6 +185,7 @@ describe('IMAGE INK', () => {
         container.append(detached);
         await waitForInk(detached);
         expect(getComputedStyle(detached).filter).toContain('#darkreader-ink-');
+        expect(container.querySelector('.darkreader--ink')).toBeNull();
     });
 
     it('should handle images inside of shadow roots', async () => {
