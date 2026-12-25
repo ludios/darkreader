@@ -353,6 +353,46 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(document.querySelector('h1')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should replace only the overrides of the rules that changed', async () => {
+        container.innerHTML = multiline(
+            '<style class="testcase-style">',
+            '    h1 { color: pink; }',
+            '    @media screen { h2 { color: pink; } }',
+            '    @supports (color: red) { h3 { color: pink; } h4 { color: pink; } }',
+            '    h5 { --h5-bg: white; }',
+            '</style>',
+            '<h1>H1</h1><h2>H2</h2><h3>H3</h3><h4>H4</h4><h5>H5</h5>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const {sheet} = container.querySelector<HTMLStyleElement>('.testcase-style')!;
+        const override = (container.querySelector('.testcase-style')!.nextSibling as HTMLStyleElement).sheet!;
+        const getColor = (selector: string) => getComputedStyle(container.querySelector(selector)!).color;
+        const [h1, h2, h3, h4, h5] = Array.from(override.cssRules);
+        expect(h5).toBeDefined();
+
+        sheet!.insertRule('@supports (color: red) { h1 { color: red; } h5 { color: red; } }', 1);
+        await timeout(0);
+        expect(Array.from(override.cssRules).filter((_, i) => i < 1 || i > 2)).toEqual([h1, h2, h3, h4, h5]);
+        expect(getColor('h1')).toBe('rgb(255, 26, 26)');
+        expect(getColor('h5')).toBe('rgb(255, 26, 26)');
+
+        (sheet!.cssRules[2] as CSSMediaRule).deleteRule(0);
+        (sheet!.cssRules[2] as CSSMediaRule).insertRule('h2 { color: red; }');
+        sheet!.deleteRule(1);
+        await timeout(0);
+        expect(override.cssRules.length).toBe(5);
+        expect(override.cssRules[0]).toBe(h1);
+        expect(Array.from(override.cssRules).slice(2)).toEqual([h3, h4, h5]);
+        expect(getColor('h1')).toBe('rgb(255, 198, 208)');
+        expect(getColor('h2')).toBe('rgb(255, 26, 26)');
+
+        // The variable gets a type, which changes the last rule
+        container.append(Object.assign(document.createElement('style'), {textContent: 'h5 { background: var(--h5-bg); }'}));
+        await timeout(50);
+        expect(override.cssRules.length).toBe(5);
+        expect(getComputedStyle(container.querySelector('h5')!).backgroundColor).toBe('rgb(0, 0, 0)');
+    });
+
     it('should update colors on theme change without fixes', async () => {
         container.innerHTML = multiline(
             '<style>',

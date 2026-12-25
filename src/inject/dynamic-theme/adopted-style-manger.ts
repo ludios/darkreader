@@ -194,6 +194,7 @@ export function createAdoptedStyleSheetOverride(node: Document | ShadowRoot): Ad
                 // The modifier only rebuilds the override when rules, theme or ignored images have changed
                 modifier.modifySheet({
                     prepareSheet,
+                    isSheetPrepared: (sheet) => sheet === override,
                     sourceCSSRules: sheet.cssRules,
                     theme,
                     ignoreImageAnalysis,

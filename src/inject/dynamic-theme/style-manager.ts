@@ -451,6 +451,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             forceRenderStyle = false;
             sheetModifier.modifySheet({
                 prepareSheet: prepareOverridesSheet,
+                // A style element gets another sheet when it's inserted again
+                isSheetPrepared: (sheet) => syncStyle?.sheet === sheet,
                 sourceCSSRules: rules!,
                 theme,
                 ignoreImageAnalysis,

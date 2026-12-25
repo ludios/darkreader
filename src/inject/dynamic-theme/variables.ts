@@ -47,6 +47,8 @@ export class VariablesStore {
     private notifyingVarFilterTypes = new Set<string>();
     private filterVarWatchers = new Map<string, () => void>();
     private varsChanged = false;
+    // Tells whether something that depends on the types can be outdated
+    typeChangesCount = 0;
     private theme: Theme | null = null;
     private onRootVariableDefined: () => void;
 
@@ -598,6 +600,7 @@ export class VariablesStore {
         if (newType !== currentType || this.undefinedVars.has(varName)) {
             this.changedTypeVars.add(varName);
             this.undefinedVars.delete(varName);
+            this.typeChangesCount++;
         }
         if (
             newType !== currentType ||

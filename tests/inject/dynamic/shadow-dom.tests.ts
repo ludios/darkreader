@@ -510,4 +510,22 @@ describe('SHADOW DOM', () => {
         expect(getComputedStyle(inline).color).toBe('rgb(255, 192, 203)');
         expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 192, 203)');
     });
+
+    it('should update all rules of an adopted sheet along with a new one after a variable got another type', async () => {
+        container.innerHTML = '<style>:root { --mixed: linear-gradient(white, red); }</style><div></div>';
+        const root = container.querySelector('div')!.attachShadow({mode: 'open'});
+        root.innerHTML = '<p>Adopted</p>';
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync('p { box-shadow: 0 0 1px var(--mixed); }');
+        root.adoptedStyleSheets = [sheet];
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(50);
+
+        sheet.insertRule('p { color: red; }', 1);
+        await timeout(50);
+        const override = root.adoptedStyleSheets[1];
+        expect(override.cssRules.length).toBe(3);
+        expect((override.cssRules[1] as CSSStyleRule).style.boxShadow).toBe('0 0 1px var(--darkreader-bg--mixed)');
+        expect(getComputedStyle(root.querySelector('p')!).color).toBe('rgb(255, 26, 26)');
+    });
 });

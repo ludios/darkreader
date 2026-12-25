@@ -29,6 +29,9 @@ interface ModifySheetOptions {
     ignoreImageAnalysis: string[];
     force: boolean;
     prepareSheet: () => CSSBuilder;
+    // Whether the sheet still is the one that prepareSheet() returned,
+    // so that only the overrides of the changed rules have to be replaced
+    isSheetPrepared?: (sheet: CSSBuilder) => boolean;
     isAsyncCancelled: () => boolean;
 }
 
@@ -45,6 +48,58 @@ export interface CSSBuilder {
         readonly length: number;
         [index: number]: CSSBuilder | object;
     };
+}
+
+interface ReadyGroup {
+    isGroup: true;
+    rule: CSSRule | null;
+    rules: Array<ReadyGroup | ReadyStyleRule>;
+}
+
+interface ReadyStyleRule {
+    isGroup: false;
+    selector: string;
+    declarations: ReadyDeclaration[];
+    // Reading the inserted rule is slow, so only the rules that can change later keep it
+    canBeRebuilt?: boolean;
+    target?: CSSBuilder;
+    index?: number;
+    cssRule?: CSSBuilder | object;
+}
+
+interface ReadyDeclaration {
+    property: string;
+    value: string | Array<{property: string; value: string}> | null;
+    important: boolean;
+    sourceValue: string;
+}
+
+// The style rules of a top-level rule that have modifications
+interface SourceUnit {
+    topRule: CSSRule;
+    rules: ModifiableCSSRule[];
+}
+
+// Their overrides follow each other in the sheet, so they can be replaced without building the rest again
+interface ReadyUnit extends SourceUnit {
+    group: ReadyGroup;
+    styleRules: ReadyStyleRule[];
+    cleaners: Array<() => void>;
+    // The number of the top-level rules in the sheet
+    count: number;
+}
+
+function isSameUnit(a: SourceUnit, b: SourceUnit) {
+    return (
+        a.topRule === b.topRule &&
+        a.rules.length === b.rules.length &&
+        // The declarations are cached by the texts of the rule and its parents
+        a.rules.every((rule, i) => rule.declarations === b.rules[i].declarations && rule.parentRule === b.rules[i].parentRule)
+    );
+}
+
+function getRulesCount(units: ReadyUnit[]) {
+    return units.reduce((sum, {count}) => sum + count, 0);
 }
 
 export function createStyleSheetModifier(): StyleSheetModifier {
@@ -115,7 +170,16 @@ export function createStyleSheetModifier(): StyleSheetModifier {
     // Rules without modifications are cached too
     const rulesModCache = new Map<string, ModifiableCSSDeclaration[]>();
     let prevRuleKeys: string[] = [];
-    const renderCleaners = new Set<() => void>();
+    let readyUnits: ReadyUnit[] = [];
+    // Not set after a build that threw
+    let readySheet: CSSBuilder | null = null;
+    let readySheetOffset = 0;
+    let readyTypeChangesCount = 0;
+
+    function cleanUnits(units: ReadyUnit[]) {
+        units.forEach(({cleaners}) => cleaners.forEach((clear) => clear()));
+    }
+
     let prevFilterKey: string | null = null;
     let prevImageAnalysisKey: string | null = null;
     let hasNonLoadedLink = false;
@@ -126,7 +190,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
     function modifySheet(options: ModifySheetOptions) {
         const rules = options.sourceCSSRules;
-        const {theme, ignoreImageAnalysis, force, prepareSheet, isAsyncCancelled} = options;
+        const {theme, ignoreImageAnalysis, force, prepareSheet, isSheetPrepared, isAsyncCancelled} = options;
 
         // The modifications of images depend on the selectors to ignore
         const imageAnalysisKey = JSON.stringify(ignoreImageAnalysis);
@@ -144,7 +208,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             wasRebuilt = true;
         }
 
-        const modRules: ModifiableCSSRule[] = [];
+        const sourceUnits: SourceUnit[] = [];
         const ruleKeys: string[] = [];
         cssTextLookupsCount = 0;
         // A pass that threw has left its keys
@@ -177,7 +241,14 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             // The parent comes from the current rule, as the rule that the declarations
             // were cached for may be gone or may be another rule of the same text
             if (modDecs.length > 0) {
-                modRules.push({selector: rule.selectorText, declarations: modDecs, parentRule: parentRule!});
+                let topRule: CSSRule = rule;
+                while (topRule.parentRule) {
+                    topRule = topRule.parentRule;
+                }
+                if (sourceUnits.length === 0 || sourceUnits[sourceUnits.length - 1].topRule !== topRule) {
+                    sourceUnits.push({topRule, rules: []});
+                }
+                sourceUnits[sourceUnits.length - 1].rules.push({selector: rule.selectorText, declarations: modDecs, parentRule: parentRule!});
             }
         }, () => {
             hasNonLoadedLink = true;
@@ -201,32 +272,20 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             return;
         }
 
-        renderId++;
+        const canUpdate = (
+            !force &&
+            !themeChanged &&
+            // The overrides of other rules can depend on the types of variables
+            readyTypeChangesCount === variablesStore.typeChangesCount &&
+            readySheet != null &&
+            isSheetPrepared?.(readySheet) &&
+            // The page may have changed the sheet
+            readySheet.cssRules.length === readySheetOffset + getRulesCount(readyUnits)
+        );
+        if (!canUpdate) {
+            renderId++;
+        }
         const currentRenderId = renderId;
-
-        interface ReadyGroup {
-            isGroup: true;
-            rule: CSSRule | null;
-            rules: Array<ReadyGroup | ReadyStyleRule>;
-        }
-
-        interface ReadyStyleRule {
-            isGroup: false;
-            selector: string;
-            declarations: ReadyDeclaration[];
-            // Reading the inserted rule is slow, so only the rules that can change later keep it
-            canBeRebuilt?: boolean;
-            target?: CSSBuilder;
-            index?: number;
-            cssRule?: CSSBuilder | object;
-        }
-
-        interface ReadyDeclaration {
-            property: string;
-            value: string | Array<{property: string; value: string}> | null;
-            important: boolean;
-            sourceValue: string;
-        }
 
         function setRule(target: CSSBuilder, index: number, rule: ReadyStyleRule) {
             const {selector, declarations} = rule;
@@ -314,195 +373,229 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             rulesWithChangedTypes.add(rule);
         }
 
-        const rootReadyGroup: ReadyGroup = {rule: null, rules: [], isGroup: true};
-        const groupRefs = new WeakMap<CSSRule, ReadyGroup>();
+        function createUnit({topRule, rules}: SourceUnit): ReadyUnit {
+            const rootReadyGroup: ReadyGroup = {rule: null, rules: [], isGroup: true};
+            const groupRefs = new WeakMap<CSSRule, ReadyGroup>();
+            const unit: ReadyUnit = {topRule, rules, group: rootReadyGroup, styleRules: [], cleaners: [], count: 0};
 
-        function getGroup(rule: CSSRule): ReadyGroup {
-            if (rule == null) {
-                return rootReadyGroup;
-            }
-
-            if (groupRefs.has(rule)) {
-                return groupRefs.get(rule)!;
-            }
-
-            const group: ReadyGroup = {rule, rules: [], isGroup: true};
-            groupRefs.set(rule, group);
-
-            const parentGroup = getGroup(rule.parentRule!);
-            parentGroup.rules.push(group);
-
-            return group;
-        }
-
-        renderCleaners.forEach((clear) => clear());
-        renderCleaners.clear();
-
-        modRules.forEach(({selector, declarations, parentRule}) => {
-            const group = getGroup(parentRule);
-            const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
-            const readyDeclarations = readyStyleRule.declarations;
-            group.rules.push(readyStyleRule);
-
-            function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
-                const asyncDeclaration: ReadyDeclaration = {property, value: null, important, sourceValue};
-                readyDeclarations.push(asyncDeclaration);
-                readyStyleRule.canBeRebuilt = true;
-                renderCleaners.add(() => cancelAsyncModification(modified));
-                modified.then((asyncValue) => {
-                    if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
-                        return;
-                    }
-                    asyncDeclaration.value = asyncValue;
-                    queueRuleRebuild(readyStyleRule);
-                });
-            }
-
-            function handleVarDeclarations(property: string, modified: ReturnType<CSSVariableModifier>, important: boolean, sourceValue: string) {
-                const {declarations: varDecs, onTypeChange} = modified;
-                readyStyleRule.canBeRebuilt = true;
-                const varKey = ++varDeclarationCounter;
-                const initialIndex = readyDeclarations.length;
-                let oldDecs: ReadyDeclaration[] = [];
-                if (varDecs.length === 0) {
-                    const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue};
-                    readyDeclarations.push(tempDec);
-                    oldDecs = [tempDec];
+            function getGroup(rule: CSSRule): ReadyGroup {
+                if (rule == null) {
+                    return rootReadyGroup;
                 }
-                varDecs.forEach((mod) => {
-                    if (mod.value instanceof Promise) {
-                        handleAsyncDeclaration(mod.property, mod.value, important, sourceValue);
-                    } else {
-                        const readyDec = {property: mod.property, value: mod.value, important, sourceValue};
-                        readyDeclarations.push(readyDec);
-                        oldDecs.push(readyDec);
-                    }
-                });
-                if (oldDecs.length === 0) {
-                    // Only async values: keep the position for the declarations of a later type change
-                    const placeholderDec = {property, value: null, important, sourceValue};
-                    readyDeclarations.push(placeholderDec);
-                    oldDecs = [placeholderDec];
+
+                if (groupRefs.has(rule)) {
+                    return groupRefs.get(rule)!;
                 }
-                // E.g. a background image, when the variable also gets another type later
-                function handleTypeChangeAsyncValue(readyDec: ReadyDeclaration, modified: Promise<string | null>) {
-                    const isCurrent = () => !isAsyncCancelled() && currentRenderId === renderId && oldDecs.includes(readyDec);
-                    renderCleaners.add(() => cancelAsyncModification(modified));
+
+                const group: ReadyGroup = {rule, rules: [], isGroup: true};
+                groupRefs.set(rule, group);
+
+                const parentGroup = getGroup(rule.parentRule!);
+                parentGroup.rules.push(group);
+
+                return group;
+            }
+
+            rules.forEach(({selector, declarations, parentRule}) => {
+                const group = getGroup(parentRule);
+                const readyStyleRule: ReadyStyleRule = {selector, declarations: [], isGroup: false};
+                const readyDeclarations = readyStyleRule.declarations;
+                group.rules.push(readyStyleRule);
+                unit.styleRules.push(readyStyleRule);
+
+                function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
+                    const asyncDeclaration: ReadyDeclaration = {property, value: null, important, sourceValue};
+                    readyDeclarations.push(asyncDeclaration);
+                    readyStyleRule.canBeRebuilt = true;
+                    unit.cleaners.push(() => cancelAsyncModification(modified));
                     modified.then((asyncValue) => {
-                        if (!asyncValue || !isCurrent()) {
+                        if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
                             return;
                         }
-                        readyDec.value = asyncValue;
+                        asyncDeclaration.value = asyncValue;
                         queueRuleRebuild(readyStyleRule);
                     });
                 }
 
-                onTypeChange.addListener((newDecs) => {
-                    if (isAsyncCancelled() || currentRenderId !== renderId) {
-                        return;
+                function handleVarDeclarations(property: string, modified: ReturnType<CSSVariableModifier>, important: boolean, sourceValue: string) {
+                    const {declarations: varDecs, onTypeChange} = modified;
+                    readyStyleRule.canBeRebuilt = true;
+                    const varKey = ++varDeclarationCounter;
+                    const initialIndex = readyDeclarations.length;
+                    let oldDecs: ReadyDeclaration[] = [];
+                    if (varDecs.length === 0) {
+                        const tempDec = {property: `--darkreader-placeholder-${varKey}`, value: 'none', important: false, sourceValue};
+                        readyDeclarations.push(tempDec);
+                        oldDecs = [tempDec];
                     }
-                    const readyVarDecs = newDecs.map((mod) => {
-                        const readyDec: ReadyDeclaration = {property: mod.property, value: null, important, sourceValue};
+                    varDecs.forEach((mod) => {
                         if (mod.value instanceof Promise) {
-                            handleTypeChangeAsyncValue(readyDec, mod.value);
+                            handleAsyncDeclaration(mod.property, mod.value, important, sourceValue);
                         } else {
-                            readyDec.value = mod.value;
+                            const readyDec = {property: mod.property, value: mod.value, important, sourceValue};
+                            readyDeclarations.push(readyDec);
+                            oldDecs.push(readyDec);
                         }
-                        return readyDec;
                     });
-                    // TODO: Don't search for index, store some way or use Linked List.
-                    const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
-                    readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
-                    oldDecs = readyVarDecs;
-                    queueTypeChangeRebuild(readyStyleRule);
-                });
-                renderCleaners.add(() => onTypeChange.removeListeners());
-            }
+                    if (oldDecs.length === 0) {
+                        // Only async values: keep the position for the declarations of a later type change
+                        const placeholderDec = {property, value: null, important, sourceValue};
+                        readyDeclarations.push(placeholderDec);
+                        oldDecs = [placeholderDec];
+                    }
+                    // E.g. a background image, when the variable also gets another type later
+                    function handleTypeChangeAsyncValue(readyDec: ReadyDeclaration, modified: Promise<string | null>) {
+                        const isCurrent = () => !isAsyncCancelled() && currentRenderId === renderId && oldDecs.includes(readyDec);
+                        unit.cleaners.push(() => cancelAsyncModification(modified));
+                        modified.then((asyncValue) => {
+                            if (!asyncValue || !isCurrent()) {
+                                return;
+                            }
+                            readyDec.value = asyncValue;
+                            queueRuleRebuild(readyStyleRule);
+                        });
+                    }
 
-            declarations.forEach(({property, value, important, sourceValue}) => {
-                if (typeof value === 'function') {
-                    const modified = value(theme);
-                    if (modified instanceof Promise) {
-                        handleAsyncDeclaration(property, modified, important, sourceValue);
-                    } else if (property.startsWith('--')) {
-                        handleVarDeclarations(property, modified as any, important, sourceValue);
-                    } else {
-                        const readyDec = {property, value: modified as string, important, sourceValue};
-                        readyDeclarations.push(readyDec);
-                        if (hasInsertedVarValues(sourceValue)) {
-                            readyStyleRule.canBeRebuilt = true;
-                            renderCleaners.add(variablesStore.subscribeForInsertedValues(sourceValue, (theme) => {
-                                readyDec.value = value(theme) as string;
-                                queueTypeChangeRebuild(readyStyleRule);
-                            }));
+                    onTypeChange.addListener((newDecs) => {
+                        if (isAsyncCancelled() || currentRenderId !== renderId) {
+                            return;
                         }
-                    }
-                } else {
-                    readyDeclarations.push({property, value, important, sourceValue});
+                        const readyVarDecs = newDecs.map((mod) => {
+                            const readyDec: ReadyDeclaration = {property: mod.property, value: null, important, sourceValue};
+                            if (mod.value instanceof Promise) {
+                                handleTypeChangeAsyncValue(readyDec, mod.value);
+                            } else {
+                                readyDec.value = mod.value;
+                            }
+                            return readyDec;
+                        });
+                        // TODO: Don't search for index, store some way or use Linked List.
+                        const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
+                        readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
+                        oldDecs = readyVarDecs;
+                        queueTypeChangeRebuild(readyStyleRule);
+                    });
+                    unit.cleaners.push(() => onTypeChange.removeListeners());
                 }
-            });
-        });
 
-        const sheet = prepareSheet();
-
-        function buildStyleSheet() {
-            function createTarget(group: ReadyGroup, parent: CSSBuilder): CSSBuilder {
-                const {rule} = group;
-                if (isStyleRule(rule)) {
-                    const {selectorText} = rule;
-                    const index = parent.cssRules.length;
-                    parent.insertRule(`${selectorText} {}`, index);
-                    return parent.cssRules[index] as CSSBuilder;
-                }
-                if (isMediaRule(rule)) {
-                    const {media} = rule;
-                    const index = parent.cssRules.length;
-                    parent.insertRule(`@media ${media.mediaText} {}`, index);
-                    return parent.cssRules[index] as CSSBuilder;
-                }
-                if (isLayerRule(rule)) {
-                    const {name} = rule;
-                    const index = parent.cssRules.length;
-                    parent.insertRule(`@layer ${name} {}`, index);
-                    return parent.cssRules[index] as CSSBuilder;
-                }
-                if (isContainerRule(rule)) {
-                    // With a list of conditions, containerName and containerQuery are empty
-                    const {conditionText} = rule;
-                    const index = parent.cssRules.length;
-                    parent.insertRule(`@container ${conditionText} {}`, index);
-                    return parent.cssRules[index] as CSSBuilder;
-                }
-                return parent;
-            }
-
-            function iterateReadyRules(
-                group: ReadyGroup,
-                target: CSSBuilder,
-                styleIterator: (s: ReadyStyleRule, t: CSSBuilder) => void,
-            ) {
-                group.rules.forEach((r) => {
-                    if (r.isGroup) {
-                        const t = createTarget(r, target);
-                        iterateReadyRules(r, t, styleIterator);
+                declarations.forEach(({property, value, important, sourceValue}) => {
+                    if (typeof value === 'function') {
+                        const modified = value(theme);
+                        if (modified instanceof Promise) {
+                            handleAsyncDeclaration(property, modified, important, sourceValue);
+                        } else if (property.startsWith('--')) {
+                            handleVarDeclarations(property, modified as any, important, sourceValue);
+                        } else {
+                            const readyDec = {property, value: modified as string, important, sourceValue};
+                            readyDeclarations.push(readyDec);
+                            if (hasInsertedVarValues(sourceValue)) {
+                                readyStyleRule.canBeRebuilt = true;
+                                unit.cleaners.push(variablesStore.subscribeForInsertedValues(sourceValue, (theme) => {
+                                    readyDec.value = value(theme) as string;
+                                    queueTypeChangeRebuild(readyStyleRule);
+                                }));
+                            }
+                        }
                     } else {
-                        styleIterator(r as ReadyStyleRule, target);
+                        readyDeclarations.push({property, value, important, sourceValue});
                     }
                 });
-            }
-
-            iterateReadyRules(rootReadyGroup, sheet, (rule, target) => {
-                setRule(target, target.cssRules.length, rule);
             });
+
+            return unit;
         }
 
-        buildStyleSheet();
+        function createTarget(group: ReadyGroup, parent: CSSBuilder, index: number): CSSBuilder {
+            const {rule} = group;
+            let ruleText: string;
+            if (isStyleRule(rule)) {
+                ruleText = `${rule.selectorText} {}`;
+            } else if (isMediaRule(rule)) {
+                ruleText = `@media ${rule.media.mediaText} {}`;
+            } else if (isLayerRule(rule)) {
+                ruleText = `@layer ${rule.name} {}`;
+            } else if (isContainerRule(rule)) {
+                // With a list of conditions, containerName and containerQuery are empty
+                ruleText = `@container ${rule.conditionText} {}`;
+            } else {
+                return parent;
+            }
+            parent.insertRule(ruleText, index);
+            return parent.cssRules[index] as CSSBuilder;
+        }
+
+        // Returns the index after the inserted rules
+        function insertReadyRules(group: ReadyGroup, target: CSSBuilder, index: number): number {
+            group.rules.forEach((r) => {
+                if (r.isGroup) {
+                    const groupTarget = createTarget(r, target, index);
+                    if (groupTarget === target) {
+                        index = insertReadyRules(r, target, index);
+                    } else {
+                        insertReadyRules(r, groupTarget, 0);
+                        index++;
+                    }
+                } else {
+                    setRule(target, index, r as ReadyStyleRule);
+                    index++;
+                }
+            });
+            return index;
+        }
+
+        // The units between the first and the last one that changed are replaced
+        let start = 0;
+        let prevEnd = readyUnits.length;
+        let end = sourceUnits.length;
+        if (canUpdate) {
+            while (start < prevEnd && start < end && isSameUnit(readyUnits[start], sourceUnits[start])) {
+                start++;
+            }
+            while (prevEnd > start && end > start && isSameUnit(readyUnits[prevEnd - 1], sourceUnits[end - 1])) {
+                prevEnd--;
+                end--;
+            }
+        }
+        const prevUnits = readyUnits.slice(0, start);
+        const removedUnits = readyUnits.slice(start, prevEnd);
+        const nextUnits = readyUnits.slice(prevEnd);
+
+        cleanUnits(removedUnits);
+        const addedUnits = sourceUnits.slice(start, end).map(createUnit);
+        readyUnits = prevUnits.concat(addedUnits, nextUnits);
+
+        const sheet = canUpdate ? readySheet! : prepareSheet();
+        readySheet = null;
+        const removedCount = canUpdate ? getRulesCount(removedUnits) : 0;
+        if (!canUpdate) {
+            readySheetOffset = sheet.cssRules.length;
+        }
+        let index = readySheetOffset + getRulesCount(prevUnits);
+        for (let i = 0; i < removedCount; i++) {
+            sheet.deleteRule(index);
+        }
+        addedUnits.forEach((unit) => {
+            const nextIndex = insertReadyRules(unit.group, sheet, index);
+            unit.count = nextIndex - index;
+            index = nextIndex;
+        });
+        const shift = getRulesCount(addedUnits) - removedCount;
+        if (shift !== 0) {
+            nextUnits.forEach(({styleRules}) => styleRules.forEach((rule) => {
+                if (rule.target === sheet) {
+                    rule.index! += shift;
+                }
+            }));
+        }
+        readySheet = sheet;
+        readyTypeChangesCount = variablesStore.typeChangesCount;
     }
 
     function destroy() {
         renderId++;
-        renderCleaners.forEach((clear) => clear());
-        renderCleaners.clear();
+        cleanUnits(readyUnits);
+        readyUnits = [];
+        readySheet = null;
     }
 
     return {modifySheet, shouldRebuildStyle, destroy};
