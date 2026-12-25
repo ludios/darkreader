@@ -499,7 +499,7 @@ export class VariablesStore {
         };
         this.rulesQueue.forEach((rules) => {
             iterateColorRules(rules, (colorRule) => {
-                if (mayHaveVariables(colorRule.cssText)) {
+                if (mayHaveVariables(colorRule.declarationsText)) {
                     iterateColorRuleDeclarations(colorRule, inspectDeclaration);
                 }
             });

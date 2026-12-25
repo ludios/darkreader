@@ -61,6 +61,7 @@ interface Declaration {
 export interface ColorRule {
     rule: CSSStyleRule;
     cssText: string;
+    declarationsText: string;
     declarations: Declaration[] | null;
 }
 
@@ -91,8 +92,10 @@ function collectColorRules(rules: CSSRuleList | CSSRule[]): ColorRules {
     iterateCSSRules(rules, (rule) => {
         // The text of a rule includes its nested rules
         const cssText = rule.cssRules?.length > 0 ? `${rule.selectorText} { ${rule.style.cssText} }` : rule.cssText;
-        if (colorRuleRegex.test(cssText)) {
-            result.rules.push({rule, cssText, declarations: null});
+        // Selectors often have such names too, e.g. `.button--primary`
+        const declarationsText = cssText.slice(cssText.indexOf('{'));
+        if (colorRuleRegex.test(declarationsText)) {
+            result.rules.push({rule, cssText, declarationsText, declarations: null});
         }
     }, () => {
         result.hasImportErrors = true;
@@ -122,7 +125,7 @@ export function iterateColorRules(
 export function iterateColorRuleDeclarations(colorRule: ColorRule, iterate: (property: string, value: string) => void): void {
     if (!colorRule.declarations) {
         const declarations: Declaration[] = [];
-        iterateCSSDeclarations(colorRule.rule.style, (property, value) => declarations.push({property, value}), colorRule.cssText);
+        iterateCSSDeclarations(colorRule.rule.style, (property, value) => declarations.push({property, value}), colorRule.declarationsText);
         colorRule.declarations = declarations;
     }
     colorRule.declarations.forEach(({property, value}) => iterate(property, value));
