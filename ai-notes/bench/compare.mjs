@@ -15,6 +15,9 @@ import {adoptSheets, getStartScript, readSites, serveSites} from './corpus.mjs';
 const [corpus, fileA, fileB, mode = 'late', list = 'all', roundsArg = '1'] = process.argv.slice(2);
 const rounds = Number(roundsArg);
 const LINES = Number(process.env.LINES ?? 6);
+if (!['late', 'start', 'theme'].includes(mode) || !(rounds > 0)) {
+    throw new Error('Expected late, start or theme, then the sites and a number of rounds');
+}
 const codes = [fileA, fileB].map((f) => fs.readFileSync(f, 'utf8'));
 const pages = readSites(corpus, list === 'all' ? null : list.split(','));
 const queue = [...pages.keys()];
@@ -22,14 +25,14 @@ const {launch, close} = await serveSites(pages);
 
 function dump() {
     const lines = [];
-    // Blob URLs are random
-    const clean = (s) => s.replace(/blob:[^")]+/g, 'blob:');
+    // Blob URLs are random, and placeholders are numbered in the order of rendering
+    const clean = (s) => s.replace(/blob:[^")]+/g, 'blob:').replace(/placeholder-\d+/g, 'placeholder');
     const dumpRules = (name, rules) => [...rules].forEach((r) => lines.push(`${name}\t${clean(r.cssText)}`));
     const props = ['color', 'background-color', 'background-image', 'border-top-color', 'border-left-color', 'outline-color', 'box-shadow', 'fill', 'stroke', 'filter', 'text-decoration-color'];
     const visit = (root, name) => {
         [...root.querySelectorAll('.darkreader--sync')].forEach((s, i) => dumpRules(`${name} sync ${i}`, s.sheet?.cssRules ?? []));
         [...root.adoptedStyleSheets].forEach((s, i) => s.cssRules[0]?.selectorText?.startsWith('#__darkreader') && dumpRules(`${name} adopted ${i}`, s.cssRules));
-        ['invert', 'root-vars', 'inline', 'override', 'user-agent'].forEach((c) => {
+        ['invert', 'root-vars', 'inline', 'override', 'user-agent', 'variables', 'text', 'fallback'].forEach((c) => {
             const s = root.querySelector(`.darkreader--${c}`);
             s && lines.push(`${name} ${c}\t${clean(s.textContent)}`) && dumpRules(`${name} ${c}`, s.sheet?.cssRules ?? []);
         });
@@ -70,6 +73,9 @@ async function run(browser, code, site) {
         document.head.append(style);
     });
     await new Promise((r) => setTimeout(r, 300));
+    if (!await page.evaluate(() => document.querySelector('.darkreader--user-agent'))) {
+        throw new Error(`${site} is not themed`);
+    }
     const lines = await page.evaluate(dump);
     await context.close();
     return lines;
@@ -98,8 +104,8 @@ await Promise.all(Array.from({length: Number(process.env.WORKERS ?? 8)}, async (
         if (onlyA.length || onlyB.length || !sameOrder || (rounds === 1 && a.length !== b.length)) {
             failed++;
             console.log(`${site}: ${a.length} | ${b.length} lines, ${onlyA.length} only in A, ${onlyB.length} only in B${sameOrder ? '' : ', order differs'}`);
-            // Declarations that differ, by the selector (placeholders are numbered in the order of rendering)
-            const declarations = (l) => (l ?? '').replace(/placeholder-\d+/g, 'placeholder').split(/; | \{ /);
+            // Declarations that differ, by the selector
+            const declarations = (l) => (l ?? '').split(/; | \{ /);
             for (let i = 0; i < Math.min(LINES, Math.max(onlyA.length, onlyB.length)); i++) {
                 const [da, db] = [declarations(onlyA[i]), declarations(onlyB[i])];
                 console.log(`   ${(da[0] || db[0]).slice(0, 110)}`);
@@ -114,3 +120,4 @@ await Promise.all(Array.from({length: Number(process.env.WORKERS ?? 8)}, async (
 }));
 close();
 console.log(failed ? `${failed} pages differ` : 'all pages are the same');
+process.exitCode = failed ? 1 : 0;

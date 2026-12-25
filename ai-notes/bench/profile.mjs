@@ -4,7 +4,7 @@
 //   node profile.mjs CORPUS_DIR darkreader.js SITE[,SITE...]|all [TOP] [start]     (start: profiles the page load)
 import fs from 'node:fs';
 
-import {getStartScript, readSites, serveSites} from './corpus.mjs';
+import {adoptSheets, getStartScript, readSites, serveSites} from './corpus.mjs';
 
 const [corpus, file, siteList, top = '14', mode] = process.argv.slice(2);
 const code = fs.readFileSync(file, 'utf8');
@@ -23,6 +23,7 @@ async function profile(site) {
         await page.evaluateOnNewDocument(getStartScript(code));
     } else {
         await page.goto(`http://${site}.test/`, {waitUntil: 'load'});
+        await page.evaluate(adoptSheets, pages.get(site).adopted);
         await client.send('Runtime.enable');
         const {scriptId} = await client.send('Runtime.compileScript', {expression: `${code}; DarkReader.setFetchMethod(window.fetch); 0`, sourceURL: 'dr.js', persistScript: true});
         await client.send('Runtime.runScript', {scriptId});
@@ -40,6 +41,9 @@ async function profile(site) {
         DarkReader.enable();
         return performance.now() - t0;
     });
+    if (mode === 'start') {
+        await page.evaluate(adoptSheets, pages.get(site).adopted);
+    }
     await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
     const {profile} = await client.send('Profiler.stop');
     await client.send('Tracing.end');

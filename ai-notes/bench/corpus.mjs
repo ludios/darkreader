@@ -6,8 +6,12 @@ import puppeteer from 'puppeteer-core';
 
 export function readSites(corpus, names) {
     const read = (site, f) => fs.readFileSync(path.join(corpus, site, f), 'utf8');
-    return new Map(fs.readdirSync(corpus)
-        .filter((site) => fs.existsSync(path.join(corpus, site, 'snapshot.html')) && (!names || names.includes(site)))
+    const recorded = fs.readdirSync(corpus).filter((site) => fs.existsSync(path.join(corpus, site, 'snapshot.html')));
+    const unknown = names?.filter((name) => !recorded.includes(name)) ?? [];
+    if (recorded.length === 0 || unknown.length > 0) {
+        throw new Error(`Not recorded in ${corpus}: ${unknown.join(', ') || 'any site'}`);
+    }
+    return new Map((names ?? recorded)
         .map((site) => [site, {html: read(site, 'snapshot.html'), sheets: JSON.parse(read(site, 'sheets.json')), adopted: read(site, 'adopted.json')}]));
 }
 

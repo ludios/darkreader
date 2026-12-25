@@ -19,7 +19,7 @@ const run = async (seed, late) => {
     await page.addScriptTag({content: code});
     const result = await page.evaluate(async (seed, late) => {
         let state = seed * 7919 + 1;
-        const random = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+        const random = () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 2 ** 32;
         const int = (n) => Math.floor(random() * n);
         const pick = (list) => list[int(list.length)];
         const colors = ['red', '#123456', 'rgb(250, 250, 250)', 'white', 'var(--v1)', 'var(--v2, #abc)', '#00000080'];
@@ -132,7 +132,7 @@ await Promise.all(Array.from({length: 6}, async () => {
             failures++;
             const a = edited.overrides.split('\n');
             const b = late.overrides.split('\n');
-            const i = a.findIndex((line, n) => line !== b[n]);
+            const i = [...a, null].findIndex((line, n) => line !== b[n]);
             console.log(`seed ${seed}: overrides differ at line ${i} of ${a.length}/${b.length}\n  edited: ${a[i]}\n  late:   ${b[i]}`);
         }
     }

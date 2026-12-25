@@ -99,6 +99,12 @@ await Promise.all(Array.from({length: workers}, async () => {
 }));
 close();
 
+for (const [site, samples] of results) {
+    if (samples.some((s) => s.length === 0)) {
+        console.log(`${site}: left out, as a variant has no samples`);
+        results.delete(site);
+    }
+}
 const keys = [...(mode === 'late' ? ['enable'] : []), ...Object.keys(METRICS)];
 const getTotals = (pick) => keys.map((key) => variants.map((_, i) => [...results.values()].reduce((sum, samples) => sum + quartile(pick(samples[i]).map((r) => r[key] ?? 0)), 0)));
 const f = (n) => n.toFixed(n < 100 ? 1 : 0).padStart(6);
