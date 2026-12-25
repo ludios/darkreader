@@ -272,7 +272,7 @@ function deepWatchForInlineStyles(
     });
     attrObserver.observe(root, {
         attributes: true,
-        attributeFilter: INLINE_STYLE_ATTRS.concat(overridesList.map(({dataAttr}) => dataAttr)),
+        attributeFilter: INLINE_STYLE_ATTRS,
         subtree: true,
     });
     attrObservers.set(root, {
