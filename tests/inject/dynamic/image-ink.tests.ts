@@ -125,18 +125,27 @@ describe('IMAGE INK', () => {
             `<div class="light"><img src="${svgToDataURL(images.plot)}"></div>`,
             `<div class="board"><img src="${svgToDataURL(images.opaquePlot)}" width="200"><img src="${svgToDataURL(images.plot)}"></div>`,
             `<img class="fix" src="${svgToDataURL(images.plot)}">`,
-            `<img class="ignored" src="${svgToDataURL(images.plot)}">`,
         );
         const fixes = {
             url: ['*'],
             invert: ['.fix'],
             css: '.light { background: white !important; }',
             ignoreInlineStyle: [],
-            ignoreImageAnalysis: ['a^=b', '.ignored'],
+            ignoreImageAnalysis: [],
         } as unknown as DynamicThemeFix;
         createOrUpdateDynamicTheme(theme, [fixes], false);
         await waitForPreviousImages();
         expect(container.querySelector(`[${INK_ATTR}]`)).toBeNull();
+    });
+
+    it('should remove the background of a changed image', async () => {
+        const image = addImage(svgToDataURL(images.plot));
+        image.style.background = `url("${svgToDataURL(createSVG('<rect fill="white" width="50" height="40" />'))}")`;
+        // Only for the backgrounds of elements
+        const fixes = {url: ['*'], invert: [], css: '', ignoreInlineStyle: ['img'], ignoreImageAnalysis: ['*']} as unknown as DynamicThemeFix;
+        createOrUpdateDynamicTheme(theme, [fixes], false);
+        await waitForInk(image);
+        expect(getComputedStyle(image).backgroundImage).toBe('none');
     });
 
     it('should handle images from other origins', async () => {
@@ -237,13 +246,6 @@ describe('IMAGE INK', () => {
         createOrUpdateDynamicTheme({...theme, darkSchemeTextColor: '#cccccc'}, [fixes], false);
         const [line] = getFilteredPixels(image, [10, 30]);
         expect(line).toEqual([204, 204, 204, 255]);
-
-        createOrUpdateDynamicTheme(theme, [{...fixes, ignoreImageAnalysis: ['img:first-child']}], false);
-        await waitForPreviousImages();
-        expect(image.hasAttribute(INK_ATTR)).toBe(false);
-
-        createOrUpdateDynamicTheme(theme, [fixes], false);
-        await waitForInk(image);
 
         createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
         expect(image.hasAttribute(INK_ATTR)).toBe(false);

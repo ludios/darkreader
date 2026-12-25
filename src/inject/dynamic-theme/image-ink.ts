@@ -75,9 +75,9 @@ function createInkFilters(theme: Theme) {
     const names = [ALL_INK, ...INK_BLURS.map(String)];
     const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
     style.textContent = [
-        // The filter would take a background and a shadow for ink
+        // The filter would take a shadow for ink. A background is often a light checkerboard
         `[${INK_ATTR}] {`,
-        '    background-color: transparent !important;',
+        '    background: none !important;',
         '    box-shadow: none !important;',
         '}',
         ...names.map((name) => `[${INK_ATTR}="${name}"] { filter: url("#darkreader-ink-${name}"); }`),
@@ -101,7 +101,6 @@ function createInkFiltersContainer(theme: Theme) {
 }
 
 let currentTheme: Theme | null = null;
-let ignoredSelectors: string[] = [];
 
 interface WatchedRoot {
     filters: SVGSVGElement | null;
@@ -322,17 +321,8 @@ function isInsideBackdrop({left, top, width, height}: DOMRect, backdrops: DOMRec
 }
 
 function shouldIgnoreImage(image: HTMLImageElement) {
-    if (matchesPath(image.currentSrc, jpegRegex)) {
-        return true;
-    }
-    return ignoredSelectors.some((selector) => {
-        try {
-            return image.matches(selector);
-        } catch (err) {
-            // Some selectors are only meant for the text of CSS rules
-            return false;
-        }
-    });
+    // An image that has a filter is changed by the page or by a site fix
+    return !image.currentSrc || matchesPath(image.currentSrc, jpegRegex) || getComputedStyle(image).filter !== 'none';
 }
 
 function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageWidth: number) {
@@ -350,8 +340,7 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
         observer.unobserve(target);
         const image = target as HTMLImageElement;
         const url = image.currentSrc;
-        // An image that has a filter is changed by the page or by a site fix
-        if (!url || shouldIgnoreImage(image) || getComputedStyle(image).filter !== 'none') {
+        if (shouldIgnoreImage(image)) {
             return;
         }
 
@@ -436,13 +425,11 @@ export function watchForImages(root: Document | ShadowRoot): void {
     watchImagesInside(root);
 }
 
-export function updateImageInkTheme(theme: Theme, ignoredImageSelectors: string[]): void {
-    // The images are found again by watchForImages()
-    if (theme.mode !== 1 || String(ignoredImageSelectors) !== String(ignoredSelectors)) {
+export function updateImageInkTheme(theme: Theme): void {
+    currentTheme = theme;
+    if (theme.mode !== 1) {
         removeImageInk();
     }
-    currentTheme = theme;
-    ignoredSelectors = ignoredImageSelectors;
     watchedRoots.forEach(({filters}) => filters?.replaceChildren(...createInkFilters(theme)));
 }
 

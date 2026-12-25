@@ -516,7 +516,7 @@ function createDynamicStyleOverrides() {
     }
     newManagers.forEach((manager) => manager.watch());
 
-    updateImageInkTheme(theme!, ignoredImageAnalysisSelectors);
+    updateImageInkTheme(theme!);
     watchForImages(document);
 
     const inlineStyleElements = toArray(document.querySelectorAll(INLINE_STYLE_SELECTOR)) as HTMLElement[];
@@ -946,7 +946,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                 // Not when the page is locked or has no head yet
                 if (staticStyleInjector) {
                     scheduleInversionStyleUpdate();
-                    updateImageInkTheme(theme, ignoredImageAnalysisSelectors);
+                    updateImageInkTheme(theme);
                     changeMetaThemeColorWhenAvailable(theme);
                 }
                 prevTheme = theme;

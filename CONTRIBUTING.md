@@ -190,7 +190,7 @@ The use of `*` wildcard is discouraged; it can only be used as the last resort.
 | **INVERT** | Inverts specified elements. | **Dynamic Mode**: INVERT only for dark images that are invisible on dark backgrounds. |
 | **CSS** | Adds custom CSS to a web page. | `!important` keyword should be specified for each CSS property to prevent overrides by other stylesheets.<br>**Dynamic mode** supports `${COLOR}` template, where `COLOR` is a color value before the inversion. <br>*Example*: `${white}` will become `${black}` in dark mode. |
 | **IGNORE&nbsp;INLINE&nbsp;STYLE** | Prevents inline style analysis of matched elements. | *Example*: `<p style="color: red">` element's style attribute will not be changed. |
-| **IGNORE&nbsp;IMAGE&nbsp;ANALYSIS** | Prevents background images and `<img>` elements from being analyzed for matched selectors. | Black lines and text in transparent images become light, unless the image matches.  |
+| **IGNORE&nbsp;IMAGE&nbsp;ANALYSIS** | Prevents background images from being analyzed for matched selectors. |  |
 
 ## Dynamic variables
 
