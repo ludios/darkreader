@@ -82,7 +82,7 @@ function getFilteredPixels(image: HTMLImageElement, ...points: Array<[x: number,
 }
 
 describe('IMAGE INK', () => {
-    it('should make black lines light and keep other colors', async () => {
+    it('should make black lines light and hardly change other colors', async () => {
         const image = addImage(svgToDataURL(images.plot));
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForInk(image);

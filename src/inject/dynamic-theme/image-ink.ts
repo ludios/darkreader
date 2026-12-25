@@ -12,7 +12,7 @@ import type {InkDetails} from './ink-analysis';
 import {modifyForegroundColor} from './modify-colors';
 
 // Black lines and text on a transparent background (diagrams, formulas, logos, icons) can't be seen
-// on a dark page. The filters below make them light and leave the other colors as they are.
+// on a dark page. The filters below make them light and hardly change other colors.
 
 const INK_ATTR = 'data-darkreader-ink';
 const ALL_INK = 'all';

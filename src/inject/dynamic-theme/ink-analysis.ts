@@ -1,5 +1,5 @@
-// Ink is what is black or nearly black in an image. The blackness of a color is 1 for black, and falls
-// to 0 at #575757, or sooner for saturated colors, as these can be seen on a dark background as they are.
+// Ink is what is black or nearly black in an image. The blackness of a color is 1 for black, falls to 0
+// at #575757, and is low for saturated colors (0.15 for red, 0.4 for blue), as these can be seen better.
 // blackness = 1 - sum(weight * min(1, amplitude * channel ^ 2))
 export const INK_CHANNELS = [
     {amplitude: 4, weight: 0.85},
