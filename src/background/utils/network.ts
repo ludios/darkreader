@@ -240,7 +240,9 @@ export function createFileLoader(): FileLoader {
             return {data};
         }
 
-        if (origin && hasTooManyFailures(origin)) {
+        // Many failed images shouldn't block styles
+        const failureKey = `${responseType} ${origin}`;
+        if (origin && hasTooManyFailures(failureKey)) {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
 
@@ -256,7 +258,7 @@ export function createFileLoader(): FileLoader {
         } catch (error: any) {
             limiter.failed(key, error);
             if (origin) {
-                countRequestFailure(origin);
+                countRequestFailure(failureKey);
             }
             return {error};
         }

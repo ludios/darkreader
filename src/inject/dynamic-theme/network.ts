@@ -24,7 +24,9 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
         throw new Error('Cross-origin limit reached');
     }
     if (__FIREFOX_MV2__) {
-        if (hasTooManyFailures(request.origin)) {
+        // Many failed images shouldn't block styles
+        const failureKey = `${request.responseType} ${request.origin}`;
+        if (hasTooManyFailures(failureKey)) {
             throw new Error(`Too many failed requests for ${request.origin}`);
         }
         const forceCache = !chrome?.extension?.inIncognitoContext;
@@ -34,7 +36,7 @@ export async function bgFetch(request: FetchRequest): Promise<string> {
             }
             return await loadAsText(request.url, request.mimeType, request.origin, forceCache);
         } catch (err) {
-            countRequestFailure(request.origin);
+            countRequestFailure(failureKey);
             throw err;
         }
     }
