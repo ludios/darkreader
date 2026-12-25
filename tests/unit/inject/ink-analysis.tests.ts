@@ -54,7 +54,7 @@ test('Finds black lines between other colors', () => {
 });
 
 test('Finds black shapes', () => {
-    expect(createImage().fill(30, 20, 40, 40, BLACK).analyze()?.hasLightNeighbors).toBe(false);
+    expect(createImage().fill(30, 20, 40, 40, BLACK).analyze()).toEqual({hasLightNeighbors: false, lineThickness: 5 / WIDTH});
 });
 
 test('Finds text in boxes', () => {
