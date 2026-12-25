@@ -354,6 +354,25 @@ describe('INLINE STYLES', () => {
         });
     });
 
+    it('should prefer the fill of an inline style over the attribute', async () => {
+        container.innerHTML = [
+            '<svg width="100" height="100"><rect width="100" height="100" fill="white" style="fill: red" /></svg>',
+            '<svg width="100" height="100"><rect width="100" height="100" fill="white" /></svg>',
+        ].join('');
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(50);
+        const [withStyle, withoutStyle] = Array.from(container.querySelectorAll('rect'));
+        const {fill} = getComputedStyle(withStyle);
+        expect(fill).not.toBe('rgb(0, 0, 0)');
+        expect(getComputedStyle(withoutStyle).fill).toBe('rgb(0, 0, 0)');
+
+        withStyle.setAttribute('fill', 'yellow');
+        withoutStyle.style.fill = 'red';
+        await timeout(50);
+        expect(getComputedStyle(withStyle).fill).toBe(fill);
+        expect(getComputedStyle(withoutStyle).fill).toBe(fill);
+    });
+
     it('should override each property that has a color', () => {
         const styles = [
             'background: red', 'background-color: red',

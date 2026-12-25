@@ -422,7 +422,9 @@ function isSVGRootSmall(root: SVGSVGElement): boolean {
     return isSmall;
 }
 
-const svgFillQueue = new Map<SVGElement, (isBg: boolean) => void>();
+type SVGFillProp = 'background-color' | 'color';
+
+const svgFillQueue = new Map<SVGElement, (fillProp: SVGFillProp) => void>();
 
 // The first measurement after a change calculates the styles and the layout of the page again,
 // so all the elements are measured before any of them is changed
@@ -434,18 +436,20 @@ function handleSVGFillQueue() {
         if (!root) {
             return null;
         }
-        let isBg = false;
+        let fillProp: SVGFillProp = 'color';
         if (!isSVGRootSmall(root)) {
             const {width, height} = element.getBoundingClientRect();
-            isBg = width > SMALL_SVG_THRESHOLD || height > SMALL_SVG_THRESHOLD;
+            if (width > SMALL_SVG_THRESHOLD || height > SMALL_SVG_THRESHOLD) {
+                fillProp = 'background-color';
+            }
         }
-        return () => override(isBg);
+        return () => override(fillProp);
     });
     measured.forEach((override) => override?.());
     variablesStore.matchVariablesAndDependents();
 }
 
-function queueSVGFillOverride(element: SVGElement, override: (isBg: boolean) => void) {
+function queueSVGFillOverride(element: SVGElement, override: (fillProp: SVGFillProp) => void) {
     if (svgFillQueue.size === 0) {
         // getBoundingClientRect forces a layout change. And when it happens and
         // the DOM is not in the `complete` readystate, it will cause the layout to be drawn
@@ -500,7 +504,7 @@ function resetInlineStyleLoopDetection() {
     parentTeardownCounts = new WeakMap();
 }
 
-export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreInlineSelectors: string[], ignoreImageSelectors: string[]): void {
+export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreInlineSelectors: string[], ignoreImageSelectors: string[], svgFillProp?: SVGFillProp): void {
     if (parentHadTeardown(element)) {
         return;
     }
@@ -512,9 +516,10 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
 
     let cssText = getInlineCSSText(element);
     const cacheKey = getInlineStyleCacheKey(element, theme, cssText);
-    if (cacheKey === inlineStyleCache.get(element)) {
+    if (!svgFillProp && cacheKey === inlineStyleCache.get(element)) {
         return;
     }
+    svgFillQueue.delete(element as Element as SVGElement);
 
     const unsetProps = new Set(Object.keys(overrides));
     let isStyleChanged = false;
@@ -705,18 +710,15 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
         if (element.hasAttribute('fill')) {
             const value = element.getAttribute('fill')!;
             if (value !== 'none' && value !== 'currentColor') {
-                if (!(element instanceof SVGTextElement)) {
-                    unsetProps.delete('fill');
-                    queueSVGFillOverride(element, (isBg) => {
-                        unsetProps.add('fill');
-                        overrideValue('fill', '', 'fill', isBg ? 'background-color' : 'color', value, value);
-                        if (unsetProps.has('fill')) {
-                            element.removeAttribute(overrides['fill'].dataAttr);
-                        }
-                        inlineStyleCache.set(element, getInlineStyleCacheKey(element, theme));
-                    });
+                const fillProp = element instanceof SVGTextElement ? 'color' : svgFillProp;
+                if (fillProp) {
+                    overrideValue('fill', '', 'fill', fillProp, value, value);
                 } else {
-                    overrideValue('fill', '', 'fill', 'color', value, value);
+                    // The whole element is handled again, as its inline style has priority over the attribute
+                    unsetProps.delete('fill');
+                    queueSVGFillOverride(element, (fillProp) => {
+                        overrideInlineStyle(element, theme, ignoreInlineSelectors, ignoreImageSelectors, fillProp);
+                    });
                 }
             }
         }
