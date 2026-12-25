@@ -1,4 +1,4 @@
-A personal fork of [Dark Reader](https://github.com/darkreader/darkreader). Diagrams stay readable, and page loads take less CPU time.
+A personal fork of [Dark Reader](https://github.com/darkreader/darkreader) with performance improvements and fixes to make diagrams stay readable.
 
 <table>
     <tr><th width="50%">Dark Reader 4.9.138</th><th width="50%">This fork</th></tr>
