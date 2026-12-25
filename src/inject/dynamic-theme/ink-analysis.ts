@@ -26,6 +26,7 @@ const INK_LIGHTENING = 0.9;
 
 const MIN_TRANSPARENT_PART = 0.05;
 const MAX_LINE_THICKNESS = 0.05;
+const MIN_THIN_LINES_PART = 0.25;
 const TRANSPARENT = -1;
 
 const SHADES_COUNT = 64;
@@ -158,14 +159,13 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
         return null;
     }
 
-    // The limit for a tall, narrow image is so large that it includes small shapes (e.g. the nodes of a tree)
-    const isNarrow = height > 2 * width;
-    const thinLines = lineThicknesses.subarray(0, (isNarrow ? getMaxLineThickness(width) : maxLineThickness) + 1);
-    const thinLinesCount = thinLines.reduce((sum, count) => sum + count, 0);
+    // The height of a tall image makes the limit so large that small shapes (e.g. the nodes of a tree) count as lines
+    const thinLinesCount = lineThicknesses.subarray(0, getMaxLineThickness(width) + 1).reduce((sum, count) => sum + count, 0);
+    const measuredCount = thinLinesCount > MIN_THIN_LINES_PART * linesCount ? thinLinesCount : linesCount;
     // Shapes are thicker than all lines
-    let medianThickness = thinLinesCount === 0 ? maxLineThickness : 0;
-    for (let count = 0; count < thinLinesCount / 2;) {
-        count += thinLines[++medianThickness];
+    let medianThickness = linesCount === 0 ? maxLineThickness : 0;
+    for (let count = 0; medianThickness < maxLineThickness && count < measuredCount / 2;) {
+        count += lineThicknesses[++medianThickness];
     }
 
     return {

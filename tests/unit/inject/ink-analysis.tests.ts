@@ -81,6 +81,14 @@ test('Measures lines between small shapes in a narrow image', () => {
     expect(image.analyze()).toEqual({hasLightNeighbors: true, lineThickness: 2 / 40});
 });
 
+test('Measures thick lines in a narrow image', () => {
+    const image = createImage(40, 400)
+        .fill(16, 10, 8, 380, BLACK)
+        .fill(16, 200, 8, 20, WHITE)
+        .fill(2, 2, 2, 3, BLACK);
+    expect(image.analyze()).toEqual({hasLightNeighbors: true, lineThickness: 8 / 40});
+});
+
 test('Ignores images without black colors', () => {
     expect(createAxes(WHITE).analyze()).toBeNull();
     expect(createAxes(RED).analyze()).toBeNull();
