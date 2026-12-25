@@ -21,7 +21,7 @@ const channelLosses = INK_CHANNELS.map(({amplitude, weight}) => {
 
 const VISIBLE_ALPHA = 26;
 const OPAQUE_ALPHA = 128;
-const INK_BLACKNESS = 56;
+const INK_BLACKNESS = 72;
 const INK_LIGHTENING = 0.9;
 
 const MIN_TRANSPARENT_PART = 0.05;
@@ -159,7 +159,7 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
     }
 
     return {
-        hasLightNeighbors: lightSidesCount > 0.03 * transparentSidesCount,
+        hasLightNeighbors: lightSidesCount > 0.02 * transparentSidesCount,
         lineThickness: medianThickness / width,
     };
 }
