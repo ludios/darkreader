@@ -11,7 +11,9 @@ declare global {
 
 async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined): Promise<Response> {
     const sameOrigin = origin && url.startsWith(`${origin}/`);
-    const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : 'force-cache';
+    // The page has loaded its style sheets just before, while a cached image can be outdated
+    const sameOriginCache = mimeType === 'text/css' ? 'force-cache' : 'default';
+    const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : sameOriginCache;
     const credentials = sameOrigin ? undefined : 'omit';
     const redirect = mimeType === 'text/css' ? (sameOrigin ? 'manual' : undefined) : 'error';
     // const targetAddressSpace = __TEST__ || sameOrigin ? undefined : 'public';
