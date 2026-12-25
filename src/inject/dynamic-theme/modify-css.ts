@@ -89,6 +89,7 @@ export function getModifiableCSSDeclaration(
     variablesStore: VariablesStore,
     ignoreImageSelectors: string[],
     isCancelled: () => boolean,
+    canBeImportant = true,
 ): ModifiableCSSDeclaration | null {
     let modifier: ModifiableCSSDeclaration['value'] | null = null;
     if (property.startsWith('--')) {
@@ -138,7 +139,7 @@ export function getModifiableCSSDeclaration(
         return null;
     }
 
-    return {property, value: modifier, important: getPriority(rule.style, property), sourceValue: value};
+    return {property, value: modifier, important: canBeImportant && getPriority(rule.style, property), sourceValue: value};
 }
 
 function joinSelectors(...selectors: string[]) {

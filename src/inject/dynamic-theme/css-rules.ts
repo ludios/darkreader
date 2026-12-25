@@ -49,34 +49,83 @@ export function iterateCSSRules(
     });
 }
 
-let ruleCSSTextCache: WeakMap<CSSStyleDeclaration, string> | null = null;
+// Most rules have no colors, images or variables, and their text tells that much faster than their
+// declarations. The names include the shorthands of such properties, e.g. of `list-style-image`.
+const colorRuleRegex = /--|: ;|all:|background|border|caret|color|decoration|emphasis|fill|image|list-style|outline|rule|shadow|stroke/;
+
+interface Declaration {
+    property: string;
+    value: string;
+}
+
+export interface ColorRule {
+    rule: CSSStyleRule;
+    cssText: string;
+    declarations: Declaration[] | null;
+}
+
+interface ColorRules {
+    rules: ColorRule[];
+    hasImportErrors: boolean;
+}
+
+let colorRulesCache: Map<CSSRuleList | CSSRule[], ColorRules> | null = null;
 
 // Dark Reader doesn't change page style rules, so while processing them synchronously
-// their text can be serialized once for both collecting variables and modifying the sheet
-export function cacheRulesCSSTextDuring(callback: () => void): void {
-    if (ruleCSSTextCache) {
+// they can be read once for both collecting variables and modifying the sheet
+export function cacheColorRulesDuring(callback: () => void): void {
+    if (colorRulesCache) {
         callback();
         return;
     }
-    ruleCSSTextCache = new WeakMap();
+    colorRulesCache = new Map();
     try {
         callback();
     } finally {
-        ruleCSSTextCache = null;
+        colorRulesCache = null;
     }
 }
 
-export function getRuleCSSText(rule: CSSStyleRule): string {
-    const style = rule.style;
-    if (!ruleCSSTextCache) {
-        return style.cssText;
+function collectColorRules(rules: CSSRuleList | CSSRule[]): ColorRules {
+    const result: ColorRules = {rules: [], hasImportErrors: false};
+    iterateCSSRules(rules, (rule) => {
+        // The text of a rule includes its nested rules
+        const cssText = rule.cssRules?.length > 0 ? `${rule.selectorText} { ${rule.style.cssText} }` : rule.cssText;
+        if (colorRuleRegex.test(cssText)) {
+            result.rules.push({rule, cssText, declarations: null});
+        }
+    }, () => {
+        result.hasImportErrors = true;
+    });
+    return result;
+}
+
+/**
+ * Iterates the style rules that can have colors, images or variables
+ */
+export function iterateColorRules(
+    rules: CSSRuleList | CSSRule[],
+    iterate: (colorRule: ColorRule) => void,
+    onImportError?: () => void,
+): void {
+    let colorRules = colorRulesCache?.get(rules);
+    if (!colorRules) {
+        colorRules = collectColorRules(rules);
+        colorRulesCache?.set(rules, colorRules);
     }
-    let cssText = ruleCSSTextCache.get(style);
-    if (cssText === undefined) {
-        cssText = style.cssText;
-        ruleCSSTextCache.set(style, cssText);
+    colorRules.rules.forEach(iterate);
+    if (colorRules.hasImportErrors) {
+        onImportError?.();
     }
-    return cssText;
+}
+
+export function iterateColorRuleDeclarations(colorRule: ColorRule, iterate: (property: string, value: string) => void): void {
+    if (!colorRule.declarations) {
+        const declarations: Declaration[] = [];
+        iterateCSSDeclarations(colorRule.rule.style, (property, value) => declarations.push({property, value}), colorRule.cssText);
+        colorRule.declarations = declarations;
+    }
+    colorRule.declarations.forEach(({property, value}) => iterate(property, value));
 }
 
 export const ignoredMedia = [
@@ -110,12 +159,22 @@ const shorthandVarDepPropRegexps = isSafari ? shorthandVarDependantProperties.ma
     return [prop, regexp] as [string, RegExp];
 }) : null;
 
+// The properties that Dark Reader modifies
+const modifiedPropRegex = /^--|color|shadow|^(fill|stroke|list-style-image|background-(clip|image|position|repeat|size))$/;
+// The properties that it can also modify when they depend on variables
+const varDependantPropRegex = /^--|background|border|color|fill|image|outline|shadow|stroke/;
+
+/**
+ * Iterates the declarations that can have colors, images or variables
+ */
 export function iterateCSSDeclarations(style: CSSStyleDeclaration, iterate: (property: string, value: string) => void, cssText = style.cssText): void {
-    if (cssText.includes('var(')) {
+    const hasVar = cssText.includes('var(');
+    if (hasVar) {
         if (isSafari) {
             // Safari doesn't show shorthand properties' values
+            const declarationsText = style.cssText;
             shorthandVarDepPropRegexps!.forEach(([prop, regexp]) => {
-                const match = cssText.match(regexp);
+                const match = declarationsText.match(regexp);
                 if (match && match[1]) {
                     const val = match[1].trim();
                     iterate(prop, val);
@@ -123,6 +182,10 @@ export function iterateCSSDeclarations(style: CSSStyleDeclaration, iterate: (pro
             });
         } else {
             shorthandVarDependantProperties.forEach((prop) => {
+                // The value of a shorthand only has a variable when the text has the shorthand
+                if (!cssText.includes(`${prop}:`)) {
+                    return;
+                }
                 const val = style.getPropertyValue(prop);
                 if (val && val.includes('var(')) {
                     iterate(prop, val);
@@ -143,7 +206,11 @@ export function iterateCSSDeclarations(style: CSSStyleDeclaration, iterate: (pro
         handleEmptyShorthand('border', style, iterate);
     }
 
+    const propRegex = hasVar ? varDependantPropRegex : modifiedPropRegex;
     forEach(style, (property) => {
+        if (!propRegex.test(property)) {
+            return;
+        }
         const value = style.getPropertyValue(property).trim();
         if (!value) {
             return;

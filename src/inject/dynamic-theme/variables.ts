@@ -3,7 +3,7 @@ import type {RGBA} from '../../utils/color';
 import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {getParenthesesRange} from '../../utils/text';
 
-import {iterateCSSRules, iterateCSSDeclarations, getRuleCSSText} from './css-rules';
+import {iterateColorRules, iterateColorRuleDeclarations, iterateCSSDeclarations} from './css-rules';
 import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
 import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
@@ -442,15 +442,26 @@ export class VariablesStore {
     }
 
     private collectVariablesAndVarDep() {
+        const inspectDeclaration = (property: string, value: string) => {
+            if (isVariable(property)) {
+                this.inspectVariable(property, value);
+            }
+            if (isVarDependant(value)) {
+                this.inspectVarDependant(property, value);
+            }
+        };
         this.rulesQueue.forEach((rules) => {
-            iterateCSSRules(rules, (rule) => {
-                if (rule.style) {
-                    this.collectVarsFromCSSDeclarations(rule.style, getRuleCSSText(rule));
+            iterateColorRules(rules, (colorRule) => {
+                if (mayHaveVariables(colorRule.cssText)) {
+                    iterateColorRuleDeclarations(colorRule, inspectDeclaration);
                 }
             });
         });
         this.inlineStyleQueue.forEach((style) => {
-            this.collectVarsFromCSSDeclarations(style, style.cssText);
+            const cssText = style.cssText;
+            if (mayHaveVariables(cssText)) {
+                iterateCSSDeclarations(style, inspectDeclaration, cssText);
+            }
         });
         this.varDependantQueue.forEach(({property, value}) => {
             this.inspectVarDependant(property, value);
@@ -458,22 +469,6 @@ export class VariablesStore {
         this.rulesQueue.clear();
         this.inlineStyleQueue.splice(0);
         this.varDependantQueue.splice(0);
-    }
-
-    private collectVarsFromCSSDeclarations(style: CSSStyleDeclaration, cssText: string) {
-        // Most rules neither define nor use variables (both need `--` names), so skip iterating their
-        // declarations. Empty values (": ;") are produced when a shorthand with var() cannot be serialized.
-        if (!cssText.includes('--') && !cssText.includes(': ;')) {
-            return;
-        }
-        iterateCSSDeclarations(style, (property, value) => {
-            if (isVariable(property)) {
-                this.inspectVariable(property, value);
-            }
-            if (isVarDependant(value)) {
-                this.inspectVarDependant(property, value);
-            }
-        }, cssText);
     }
 
     private shouldProcessRootVariables() {
@@ -829,6 +824,12 @@ function wrapBorderColorVariableName(name: string) {
 
 function wrapBgImgVariableName(name: string) {
     return `--darkreader-bgimg${name}`;
+}
+
+// Most rules neither define nor use variables (both need `--` names), so their declarations are not iterated.
+// Empty values (": ;") are produced when a shorthand with var() cannot be serialized.
+function mayHaveVariables(cssText: string) {
+    return cssText.includes('--') || cssText.includes(': ;');
 }
 
 function isVariable(property: string) {

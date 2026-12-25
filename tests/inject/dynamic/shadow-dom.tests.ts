@@ -359,12 +359,12 @@ describe('SHADOW DOM', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         await timeout(0);
 
-        const descriptor = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'cssText')!;
+        const descriptor = Object.getOwnPropertyDescriptor(CSSRule.prototype, 'cssText')!;
         let readsCount = 0;
-        Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', {
+        Object.defineProperty(CSSRule.prototype, 'cssText', {
             ...descriptor,
             get() {
-                if (this.parentRule?.parentStyleSheet === sheet) {
+                if (this.parentStyleSheet === sheet) {
                     readsCount++;
                 }
                 return descriptor.get!.call(this);
@@ -374,7 +374,7 @@ describe('SHADOW DOM', () => {
             createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
             await timeout(0);
         } finally {
-            Object.defineProperty(CSSStyleDeclaration.prototype, 'cssText', descriptor);
+            Object.defineProperty(CSSRule.prototype, 'cssText', descriptor);
         }
 
         // The 2 rules are read a few times, which is less than once for every shadow root

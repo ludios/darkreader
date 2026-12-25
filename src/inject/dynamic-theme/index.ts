@@ -15,7 +15,7 @@ import {logInfo, logWarn} from '../utils/log';
 
 import type {AdoptedStyleSheetManager} from './adopted-style-manger';
 import {createAdoptedStyleSheetOverride, canHaveAdoptedStyleSheets} from './adopted-style-manger';
-import {cacheRulesCSSTextDuring} from './css-rules';
+import {cacheColorRulesDuring} from './css-rules';
 import {combineFixes, findRelevantFix} from './fixes';
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, stopWatchingForInlineStylesInShadowRoot, INLINE_STYLE_SELECTOR} from './inline-style';
@@ -494,7 +494,7 @@ function createDynamicStyleOverrides() {
     const newManagers = allStyles
         .filter((style) => !styleManagers.has(style))
         .map((style) => createManager(style));
-    cacheRulesCSSTextDuring(() => {
+    cacheColorRulesDuring(() => {
         newManagers
             .map((manager) => manager.details({secondRound: false}))
             .filter((detail) => detail && detail.rules.length > 0)
@@ -560,7 +560,7 @@ function createManager(element: StyleElement) {
         if (!details) {
             return;
         }
-        cacheRulesCSSTextDuring(() => {
+        cacheColorRulesDuring(() => {
             variablesStore.addRulesForMatching(details.rules);
             variablesStore.matchVariablesAndDependents();
             manager.render(theme!, ignoredImageAnalysisSelectors);
@@ -628,7 +628,7 @@ function handleAdoptedStyleSheets(node: ShadowRoot | Document) {
         adoptedStyleManagers.set(node, newManger);
         newManger.render(theme!, ignoredImageAnalysisSelectors);
         newManger.watch((sheets) => {
-            cacheRulesCSSTextDuring(() => {
+            cacheColorRulesDuring(() => {
                 sheets.forEach((s) => {
                     variablesStore.addRulesForMatching(s.cssRules);
                 });
@@ -651,7 +651,7 @@ function watchForUpdates() {
         stylesToRemove.forEach((style) => removeManager(style));
         const newManagers = stylesToManage
             .map((style) => createManager(style));
-        cacheRulesCSSTextDuring(() => {
+        cacheColorRulesDuring(() => {
             newManagers
                 .map((manager) => manager.details({secondRound: false}))
                 .filter((detail) => detail && detail.rules.length > 0)

@@ -2,6 +2,7 @@ import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {iterateColorRules, iterateCSSDeclarations} from '../../../src/inject/dynamic-theme/css-rules';
 import {createStyleSheetModifier} from '../../../src/inject/dynamic-theme/stylesheet-modifier';
 import {multiline, timeout} from '../support/test-utils';
 
@@ -415,5 +416,37 @@ describe('STYLE ELEMENTS', () => {
         }
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
         expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(140, 255, 140)');
+    });
+
+    it('should modify each property that has colors or images', () => {
+        const style = document.createElement('style');
+        document.head.append(style);
+        const sheet = style.sheet!;
+        const properties = new Set<string>();
+        for (const name in document.documentElement.style) {
+            properties.add(name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`).replace(/^(moz|webkit)-/, '-$1-'));
+        }
+        const iterated: string[] = [];
+        const skipped: string[] = [];
+        properties.forEach((property) => {
+            sheet.insertRule(`a { ${property}: inherit; }`);
+            let hasDeclarations = false;
+            iterateCSSDeclarations((sheet.cssRules[0] as CSSStyleRule).style, () => hasDeclarations = true);
+            let isColorRule = false;
+            iterateColorRules([sheet.cssRules[0]], () => isColorRule = true);
+            if (hasDeclarations) {
+                iterated.push(property);
+                if (!isColorRule) {
+                    skipped.push(property);
+                }
+            }
+            sheet.deleteRule(0);
+        });
+        style.remove();
+
+        expect(iterated).toContain('background');
+        expect(iterated).toContain('list-style');
+        expect(iterated).toContain('text-decoration');
+        expect(skipped).toEqual([]);
     });
 });

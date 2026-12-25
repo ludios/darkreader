@@ -2,7 +2,7 @@ import type {Theme} from '../../definitions';
 import {isChromium} from '../../utils/platform';
 import {createAsyncTasksQueue} from '../../utils/throttle';
 
-import {iterateCSSRules, iterateCSSDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule, getRuleCSSText} from './css-rules';
+import {iterateColorRules, iterateColorRuleDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
 import {cancelAsyncModification, getModifiableCSSDeclaration} from './modify-css';
@@ -135,7 +135,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             prevImageAnalysisKey = imageAnalysisKey;
         }
 
-        let rulesChanged = (rulesModCache.size === 0);
+        let rulesChanged = false;
         const notFoundCacheKeys = new Set(rulesModCache.keys());
         const themeKey = getThemeKey(theme);
         const themeChanged = (themeKey !== prevFilterKey);
@@ -149,11 +149,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
         cssTextLookupsCount = 0;
         // A pass that threw has left its keys
         parentRuleKeys.clear();
-        iterateCSSRules(rules, (rule) => {
-            const declarationsText = getRuleCSSText(rule);
-            const selector = rule.selectorText;
+        iterateColorRules(rules, (colorRule) => {
+            const {rule, cssText} = colorRule;
             const parentRule = rule.parentRule;
-            const key = getRuleKey(`${selector} { ${declarationsText} }`, parentRule);
+            const key = getRuleKey(cssText, parentRule);
             ruleKeys.push(key);
             notFoundCacheKeys.delete(key);
 
@@ -164,20 +163,21 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                 // A very specific case to skip. This causes a lot of calls to `getModifiableCSSDeclaration`
                 // and currently contributes nothing in real-world case.
                 // TODO: Allow `setRule` to throw a exception when we're modifying SVGs namespace styles.
-                if (rule.style.all !== 'revert') {
-                    rule.style && iterateCSSDeclarations(rule.style, (property, value) => {
-                        const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled);
+                if (!cssText.includes('all:') || rule.style.all !== 'revert') {
+                    const hasImportant = cssText.includes('!important');
+                    iterateColorRuleDeclarations(colorRule, (property, value) => {
+                        const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled, hasImportant);
                         if (mod) {
                             modDecs!.push(mod);
                         }
-                    }, declarationsText);
+                    });
                 }
                 rulesModCache.set(key, modDecs);
             }
             // The parent comes from the current rule, as the rule that the declarations
             // were cached for may be gone or may be another rule of the same text
             if (modDecs.length > 0) {
-                modRules.push({selector, declarations: modDecs, parentRule: parentRule!});
+                modRules.push({selector: rule.selectorText, declarations: modDecs, parentRule: parentRule!});
             }
         }, () => {
             hasNonLoadedLink = true;
@@ -214,7 +214,8 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             isGroup: false;
             selector: string;
             declarations: ReadyDeclaration[];
-            // Where the rule is inserted, for rebuilding it
+            // Reading the inserted rule is slow, so only the rules that can change later keep it
+            canBeRebuilt?: boolean;
             target?: CSSBuilder;
             index?: number;
             cssRule?: CSSBuilder | object;
@@ -259,9 +260,11 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             ruleText += ' }';
 
             target.insertRule(ruleText, index);
-            rule.target = target;
-            rule.index = index;
-            rule.cssRule = target.cssRules[index];
+            if (rule.canBeRebuilt) {
+                rule.target = target;
+                rule.index = index;
+                rule.cssRule = target.cssRules[index];
+            }
         }
 
         function rebuildRule(rule: ReadyStyleRule) {
@@ -328,6 +331,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             function handleAsyncDeclaration(property: string, modified: Promise<string | null>, important: boolean, sourceValue: string) {
                 const asyncDeclaration: ReadyDeclaration = {property, value: null, important, sourceValue};
                 readyDeclarations.push(asyncDeclaration);
+                readyStyleRule.canBeRebuilt = true;
                 renderCleaners.add(() => cancelAsyncModification(modified));
                 modified.then((asyncValue) => {
                     if (!asyncValue || isAsyncCancelled() || currentRenderId !== renderId) {
@@ -340,6 +344,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
 
             function handleVarDeclarations(property: string, modified: ReturnType<CSSVariableModifier>, important: boolean, sourceValue: string) {
                 const {declarations: varDecs, onTypeChange} = modified;
+                readyStyleRule.canBeRebuilt = true;
                 const varKey = ++varDeclarationCounter;
                 const initialIndex = readyDeclarations.length;
                 let oldDecs: ReadyDeclaration[] = [];

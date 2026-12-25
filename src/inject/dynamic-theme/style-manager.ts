@@ -9,7 +9,7 @@ import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
-import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, getCSSBaseBath, ignoredMedia} from './css-rules';
+import {replaceCSSRelativeURLsWithAbsolute, replaceCSSFontFace, getCSSURLValue, cssImportRegex, getCSSBaseBath, ignoredMedia, isImportRule, isStyleRule} from './css-rules';
 import {getStyleInjectionMode, injectStyleAway} from './injection';
 import {bgFetch} from './network';
 import {createStyleSheetModifier} from './stylesheet-modifier';
@@ -170,8 +170,8 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
         if (!(element instanceof HTMLStyleElement)) {
             return false;
         }
-        const cssText = removeCSSComments(element.textContent ?? '').trim();
-        return cssText.match(cssImportRegex);
+        const cssText = element.textContent ?? '';
+        return /@import/i.test(cssText) && removeCSSComments(cssText).match(cssImportRegex);
     }
 
     // It loops trough the cssRules and check for CSSImportRule and their `href`.
@@ -179,28 +179,24 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
     // We can be ensure that's a cross-origin import
     // And should add a cors-sheet to this element.
     function hasImports(cssRules: CSSRuleList | null, checkCrossOrigin: boolean) {
-        let result = false;
-        if (cssRules) {
-            let rule: CSSRule;
-            cssRulesLoop:
-            for (let i = 0, len = cssRules.length; i < len; i++) {
-                rule = cssRules[i];
-                if ((rule as CSSImportRule).href) {
-                    if (checkCrossOrigin) {
-                        if (!(rule as CSSImportRule).href.startsWith('https://fonts.googleapis.com/') &&
-                            (rule as CSSImportRule).href.startsWith('http') &&
-                            !(rule as CSSImportRule).href.startsWith(location.origin)) {
-                            result = true;
-                            break cssRulesLoop;
-                        }
-                    } else {
-                        result = true;
-                        break cssRulesLoop;
-                    }
-                }
+        if (!cssRules) {
+            return false;
+        }
+        for (let i = 0, len = cssRules.length; i < len; i++) {
+            const rule = cssRules[i];
+            // There can't be imports after style rules
+            if (isStyleRule(rule)) {
+                return false;
+            }
+            if (isImportRule(rule) && rule.href && (!checkCrossOrigin || (
+                !rule.href.startsWith('https://fonts.googleapis.com/') &&
+                rule.href.startsWith('http') &&
+                !rule.href.startsWith(location.origin)
+            ))) {
+                return true;
             }
         }
-        return result;
+        return false;
     }
 
     function getRulesSync(): CSSRuleList | null {
