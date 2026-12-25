@@ -319,15 +319,17 @@ describe('INLINE STYLES', () => {
     });
 
     it('should restore the palette when the page removes the variables style', async () => {
+        const fixes = [{url: ['*'], invert: [], css: '', ignoreInlineStyle: [], ignoreImageAnalysis: [], ignoreCSSUrl: [], disableStyleSheetsProxy: false, disableCustomElementRegistryProxy: false}];
         container.innerHTML = '<span style="color: #123456;">Text</span>';
-        createOrUpdateDynamicTheme(theme, null, false);
-        const getVariable = () => getComputedStyle(document.documentElement).getPropertyValue('--darkreader-text-123456');
-        const value = getVariable();
-        expect(value).not.toBe('');
+        const span = container.querySelector('span')!;
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        createOrUpdateDynamicTheme({...theme, darkSchemeTextColor: 'red'}, fixes, false);
+        const {color} = getComputedStyle(span);
 
         document.querySelector('.darkreader--variables')!.remove();
         await timeout(100);
-        expect(getVariable()).toBe(value);
+        expect(document.querySelector('.darkreader--variables')).not.toBeNull();
+        expect(getComputedStyle(span).color).toBe(color);
     });
 
     it('should measure all SVG elements before overriding them', async () => {

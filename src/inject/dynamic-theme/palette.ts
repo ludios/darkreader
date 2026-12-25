@@ -28,6 +28,12 @@ let variablesSheet: CSSStyleSheet | null;
 
 const registeredColors = new Map<string, RegisteredColor>();
 
+// Defining a variable makes the browser calculate the styles of all elements again.
+// The values are present in fallbacks, so it's necessary only when the theme has changed,
+// as some fallbacks can be outdated, or for site fixes, that use variables without fallbacks.
+let areFallbacksOutdated = false;
+let variablesInFixes = new Set<string>();
+
 function getVariablesRule() {
     if (!variablesSheet) {
         return null;
@@ -42,8 +48,13 @@ function getVariablesRule() {
     return null;
 }
 
-export function registerVariablesSheet(sheet: CSSStyleSheet): void {
+function shouldDefineVariable(variable: string) {
+    return areFallbacksOutdated || variablesInFixes.has(variable);
+}
+
+export function registerVariablesSheet(sheet: CSSStyleSheet, fixesCSS = ''): void {
     variablesSheet = sheet;
+    variablesInFixes = new Set(fixesCSS.match(/--darkreader-(background|text|border)-[\da-f]+/g));
     const rule = getVariablesRule();
     if (!rule) {
         return;
@@ -51,7 +62,7 @@ export function registerVariablesSheet(sheet: CSSStyleSheet): void {
     const types: ColorType[] = ['background', 'text', 'border'];
     registeredColors.forEach((registered) => {
         types.forEach((type) => {
-            if (registered[type]) {
+            if (registered[type] && shouldDefineVariable(registered[type].variable)) {
                 const {variable, value} = registered[type];
                 rule.style.setProperty(variable, value);
             }
@@ -91,7 +102,9 @@ export function registerColor(type: ColorType, parsed: RGBA, value: string): str
 
     const variable = `--darkreader-${type}-${hex.replace('#', '')}`;
     registered[type] = {variable, value};
-    getVariablesRule()?.style.setProperty(variable, value);
+    if (shouldDefineVariable(variable)) {
+        getVariablesRule()?.style.setProperty(variable, value);
+    }
 
     return getRegisteredVariableValue(type, registered);
 }
@@ -118,4 +131,5 @@ export function getColorPalette(): ColorPalette {
 
 export function clearColorPalette(): void {
     registeredColors.clear();
+    areFallbacksOutdated = true;
 }

@@ -13,6 +13,16 @@ const theme = {
     darkSchemeBackgroundColor: 'black',
     darkSchemeTextColor: 'white',
 };
+const fixesWithoutCSS: DynamicThemeFix[] = [{
+    url: ['*'],
+    invert: [],
+    css: '',
+    ignoreInlineStyle: [],
+    ignoreImageAnalysis: [],
+    ignoreCSSUrl: [],
+    disableStyleSheetsProxy: false,
+    disableCustomElementRegistryProxy: false,
+}];
 let container: HTMLElement;
 
 beforeEach(() => {
@@ -473,5 +483,46 @@ describe('STYLE ELEMENTS', () => {
         await timeout(50);
         expect((style.nextElementSibling as HTMLStyleElement).sheet!.cssRules.length).toBe(1);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
+    });
+
+    it('should define the palette variables that are used in fixes', () => {
+        container.innerHTML = '<style>h1 { background: #ffeedd; }</style><h1>Palette</h1><h2>Fix</h2>';
+        const css = 'h2 { background: var(--darkreader-background-ffeedd); }';
+        createOrUpdateDynamicTheme(theme, [{...fixesWithoutCSS[0], css}], false);
+        const {backgroundColor} = getComputedStyle(container.querySelector('h1')!);
+        expect(backgroundColor).not.toBe('rgb(255, 238, 221)');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundColor).toBe(backgroundColor);
+    });
+
+    it('should update all colors when only the colors of the theme change', async () => {
+        container.innerHTML = '<style>h1 { background: #ffeedd; color: #112233; }</style><h1 style="border: 1px solid #445566">Palette</h1>';
+        const h1 = container.querySelector('h1')!;
+        const getColors = () => {
+            const {backgroundColor, color, borderTopColor} = getComputedStyle(h1);
+            return [backgroundColor, color, borderTopColor];
+        };
+        const themes = [
+            {...theme, darkSchemeBackgroundColor: '#220044'},
+            {...theme, brightness: 60, sepia: 50},
+        ];
+        const expected = themes.map((t) => {
+            createOrUpdateDynamicTheme(t, fixesWithoutCSS, false);
+            const colors = getColors();
+            removeDynamicTheme();
+            return colors;
+        });
+        createOrUpdateDynamicTheme(theme, fixesWithoutCSS, false);
+        const override = (container.querySelector('style')!.nextElementSibling as HTMLStyleElement).sheet!.cssRules[0];
+        const original = getColors();
+        themes.forEach((t, i) => {
+            createOrUpdateDynamicTheme(t, fixesWithoutCSS, false);
+            expect(getColors()).toEqual(expected[i]);
+            expect(getColors()).not.toEqual(original);
+        });
+        expect((container.querySelector('style')!.nextElementSibling as HTMLStyleElement).sheet!.cssRules[0]).toBe(override);
+
+        // Not only the colors change, so everything is rendered again
+        createOrUpdateDynamicTheme({...theme, textStroke: 0.5}, fixesWithoutCSS, false);
+        expect(getColors()).toEqual(original);
     });
 });

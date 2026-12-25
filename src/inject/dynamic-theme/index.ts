@@ -313,9 +313,9 @@ function createStaticStyleOverrides() {
     ].join('\n');
     const variableSheet = staticStyleInjector.inject('variables', variableStyleContent, 'beginning', () => {
         // A style element gets another sheet when it's inserted again
-        registerVariablesSheet(document.querySelector<HTMLStyleElement>('.darkreader--variables')?.sheet ?? variableSheet);
+        registerVariablesSheet(document.querySelector<HTMLStyleElement>('.darkreader--variables')?.sheet ?? variableSheet, fixes?.css);
     });
-    registerVariablesSheet(variableSheet);
+    registerVariablesSheet(variableSheet, fixes?.css);
     staticStyleInjector.inject('root-vars', '', 'beginning');
 
     const enableStyleSheetsProxy = !(fixes && fixes.disableStyleSheetsProxy);
