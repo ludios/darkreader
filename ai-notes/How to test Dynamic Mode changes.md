@@ -7,6 +7,8 @@ Pointers from the 2026-12 work on the review findings; the commands for the stan
 - Keep a scratch copy: `git clone --shared . /tmp/SCRATCH`, then `ln -s "$PWD/node_modules" /tmp/SCRATCH/node_modules`. Bring it to the main tree's HEAD with `git fetch -q MAIN prime && git reset -q --hard FETCH_HEAD`, and apply only the tests with `git -C MAIN diff -- tests | git apply`.
 - Karma's echo server listens on the fixed port 9966 (`tests/inject/karma.conf.js`, `tests/inject/support/echo-client.ts`). Two Karma runs at once, even from different clones or sessions, fail with `EADDRINUSE` or "server shutting down", so change the port in the scratch copy.
 - To run one file, change the `files` pattern in `tests/inject/karma.conf.js`. `console.log` in the code shows up in Karma's output.
+- The debug build of the extension (used by `tests/browser`) checks types with looser options than all other builds, and code that narrows a union can fail only there: `npx tsc --noEmit -p src/tsconfig.json --strictNullChecks false --noImplicitAny false --noUnusedLocals false` should report nothing.
+- All of this starts many browsers. When this machine is in use, run it on `aclank` (copy the scratch directory and `node_modules` there with `rsync`), a few test runs at a time.
 - Jasmine runs the specs in random order, so a spec that leaves something behind breaks others only in some runs. Example: a `style` attribute left on `<body>` makes the specs with `ignoreInlineStyle: ['.']` throw, as `.` isn't a valid selector.
 
 ## Finding stale overrides with random edits
@@ -15,6 +17,9 @@ Pointers from the 2026-12 work on the review findings; the commands for the stan
 
 - `node tasks/cli.js build --api` in a scratch copy, then `CHROME_BIN=$(command -v google-chrome-stable) node ai-notes/fuzz/fuzz.mjs SCRATCH/darkreader.js 1-90 12 UPSTREAM/darkreader.js` (about a minute). With an upstream copy built the same way, it tells which of the problems upstream has with the same elements.
 - `… fuzz.mjs SCRATCH/darkreader.js 59 min` finds the edits that make the styles stale and dumps the style sheets (up to a few minutes per seed).
+- For a change that should only make things faster, compare with the build before it (as the last argument) with at least 250 seeds: seed 134 was the only one of 250 that showed a regression of the partial rebuild of overrides.
+- `ai-notes/fuzz/sheet-edits.mjs` does the same for `insertRule()` and `deleteRule()` at random indices, and compares the text of the overrides.
+- Tools that compare two builds on recorded pages of real sites, or measure them: see `ai-notes/Making Dynamic Mode faster.md`.
 - What is wrong in both pages isn't found. It is the API build, so the proxy and Dynamic Mode share one world, and there are no images or style sheets from other servers.
 - Expect some seeds to stay: see "Still stale after random edits" in the handoff note.
 
