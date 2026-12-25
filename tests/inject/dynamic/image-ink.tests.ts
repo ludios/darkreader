@@ -166,6 +166,28 @@ describe('IMAGE INK', () => {
         }
     });
 
+    it('should not change images after the theme is removed', async () => {
+        const url = getEchoURL(images.plot, 'image/svg+xml');
+        const image = addImage(url);
+        stubChromeRuntimeMessage();
+        stubBackgroundFetchResponse(url, svgToDataURL(images.plot));
+        const {sendMessage} = chrome.runtime;
+        let isRemoved = false;
+        (chrome.runtime as any).sendMessage = (message: any) => {
+            removeDynamicTheme();
+            isRemoved = true;
+            sendMessage(message);
+        };
+        try {
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitFor(() => isRemoved);
+            await timeout(200);
+            expect(image.hasAttribute(INK_ATTR)).toBe(false);
+        } finally {
+            resetChromeRuntimeMessageStub();
+        }
+    });
+
     it('should handle added and changed images', async () => {
         createOrUpdateDynamicTheme(theme, null, false);
         const image = addImage(svgToDataURL(images.plot));

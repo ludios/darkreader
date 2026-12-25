@@ -244,7 +244,11 @@ async function loadInk(image: HTMLImageElement, url: string) {
     // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
     if (isLocal || isFirefox || (isReadable && isFast)) {
         try {
-            return await readInkWhenIdle(image, width, height);
+            const ink = await readInkWhenIdle(image, width, height);
+            // Otherwise another image could be loaded while waiting
+            if (image.currentSrc === url) {
+                return ink;
+            }
         } catch (err) {
             logInfo(`Unable to read the displayed image ${url}`, err);
         }
@@ -370,7 +374,8 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
         }
 
         getInk(image, url).then((ink) => {
-            if (ink && image.currentSrc === url) {
+            // The theme could be removed while waiting
+            if (ink && image.currentSrc === url && observer === visibilityObserver) {
                 image.setAttribute(INK_ATTR, getInkFilterName(ink, rect.width));
                 insertInkFilters(image);
             }
@@ -464,6 +469,7 @@ export function stopWatchingForImages(): void {
     visibilityObserver = null;
     watchedURLs = new WeakMap();
     analysisQueue.stop();
+    waitingImages.splice(0);
     inkCache.clear();
     originsAllowingCORS.clear();
     canvas = null;
