@@ -11,7 +11,11 @@ import {launch, readJSON, serve} from './common.mjs';
 const [corpus] = process.argv.slice(2);
 const images = readJSON(corpus, 'images.json');
 const decisionsFile = path.join(corpus, 'decisions.json');
-const previous = new Map(fs.existsSync(decisionsFile) ? readJSON(decisionsFile).map(({file, decision}) => [file, decision]) : []);
+// The thickness of the lines decides how much is blurred, which only matters near transparency
+const describe = ({decision, lineThickness, width, naturalWidth}) => {
+    return decision === 'near transparency' ? `${decision}, lines of ${Math.round(lineThickness * (width || naturalWidth))} px` : decision;
+};
+const previous = new Map(fs.existsSync(decisionsFile) ? readJSON(decisionsFile).map((image) => [image.file, describe(image)]) : []);
 
 const source = fs.readFileSync(path.join(import.meta.dirname, '../../src/inject/dynamic-theme/ink-analysis.ts'), 'utf8');
 const script = `${stripTypeScriptTypes(source).replaceAll('export ', '')}
@@ -66,8 +70,8 @@ for (const decision of ['none', 'all', 'near transparency', 'failed']) {
 const durations = results.map(({duration}) => duration ?? 0).sort((a, b) => a - b);
 console.log(`analysis: median ${durations[durations.length >> 1].toFixed(2)} ms, 95% ${durations[Math.floor(durations.length * 0.95)].toFixed(2)} ms`);
 if (previous.size > 0) {
-    const changed = results.filter(({file, decision}) => previous.get(file) !== decision);
+    const changed = results.filter((image) => previous.get(image.file) !== describe(image));
     console.log(`changed since the previous run: ${changed.length}`);
-    changed.slice(0, 50).forEach(({file, decision}) => console.log(`    ${file}: ${previous.get(file)} -> ${decision}`));
+    changed.slice(0, 50).forEach((image) => console.log(`    ${image.file}: ${previous.get(image.file)} -> ${describe(image)}`));
 }
 process.exit(0);
