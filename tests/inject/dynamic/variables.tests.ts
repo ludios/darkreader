@@ -1604,4 +1604,52 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(insertRule).toHaveBeenCalledTimes(1);
         style.remove();
     });
+
+    it('should update constructed colors when their variables become known', async () => {
+        const wrapper = document.createElement('div');
+        wrapper.innerHTML = multiline(
+            '<style>',
+            '    :root { --bg: rgb(var(--r), var(--g), var(--b)); }',
+            '    h1 { background: rgb(var(--r), var(--g), var(--b)); }',
+            '    h2 { background-color: var(--bg); }',
+            '</style>',
+            '<h1>Constructed color</h1>',
+            '<h2>Constructed color in a variable</h2>',
+        );
+        container.append(wrapper);
+        createOrUpdateDynamicTheme(theme, null, false);
+        const getColors = () => ['h1', 'h2'].map((selector) => getComputedStyle(wrapper.querySelector(selector)!).backgroundColor);
+        expect(getColors()).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
+
+        const styleRed = document.createElement('style');
+        styleRed.textContent = ':root { --r: 200; --g: 0; --b: 0; }';
+        container.append(styleRed);
+        await timeout(50);
+        expect(getColors()).toEqual(['rgb(160, 0, 0)', 'rgb(160, 0, 0)']);
+
+        const styleGreen = document.createElement('style');
+        styleGreen.textContent = ':root { --r: 0; --g: 200; --b: 0; }';
+        container.append(styleGreen);
+        await timeout(50);
+        expect(getColors()).toEqual(['rgb(0, 160, 0)', 'rgb(0, 160, 0)']);
+    });
+
+    it('should keep constructed colors when elements define other values of their variables', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    span { background: rgb(var(--r), var(--g), var(--b)); }',
+            '</style>',
+            '<span style="--r: 200; --g: 0; --b: 0">Red</span>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const span = container.querySelector('span')!;
+        await timeout(0);
+        expect(getComputedStyle(span).backgroundColor).toBe('rgb(160, 0, 0)');
+
+        const other = document.createElement('span');
+        other.setAttribute('style', '--r: 0; --g: 200; --b: 0');
+        container.append(other);
+        await timeout(50);
+        expect(getComputedStyle(span).backgroundColor).toBe('rgb(160, 0, 0)');
+    });
 });

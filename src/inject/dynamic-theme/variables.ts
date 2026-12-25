@@ -41,6 +41,8 @@ export class VariablesStore {
     private changedTypeVars = new Set<string>();
     private typeChangeSubscriptions = new Map<string, Set<() => void>>();
     private unstableVarValues = new Map<string, string>();
+    private insertedVarValues = new Map<string, string | undefined>();
+    private insertedValuesSubscriptions = new Set<() => void>();
     private varFilterTypes = new Map<string, FilterType>();
     private notifyingVarFilterTypes = new Set<string>();
     private filterVarWatchers = new Map<string, () => void>();
@@ -61,6 +63,8 @@ export class VariablesStore {
         this.changedTypeVars.clear();
         this.typeChangeSubscriptions.clear();
         this.unstableVarValues.clear();
+        this.insertedVarValues.clear();
+        this.insertedValuesSubscriptions.clear();
         this.varFilterTypes.clear();
         this.notifyingVarFilterTypes.clear();
         this.filterVarWatchers.clear();
@@ -99,12 +103,14 @@ export class VariablesStore {
         ) {
             return;
         }
+        const hasNewRules = this.rulesQueue.size > 0;
         this.changedTypeVars.clear();
         this.varsChanged = false;
         this.collectRootVariables();
         this.collectVariablesAndVarDep();
         this.collectRootVarDependents();
         if (!this.varsChanged) {
+            this.notifyAboutInsertedValues(hasNewRules);
             return;
         }
 
@@ -154,6 +160,7 @@ export class VariablesStore {
             }
         });
         this.changedTypeVars.clear();
+        this.notifyAboutInsertedValues(hasNewRules);
     }
 
     getModifierForVariable(options: {
@@ -236,6 +243,7 @@ export class VariablesStore {
             };
 
             const callbacks = new Set<() => void>();
+            let unsubscribeFromInsertedValues: (() => void) | null = null;
 
             const addListener = (onTypeChange: (decs: ModifiedVarDeclaration[]) => void) => {
                 if (!rule.selectorText) {
@@ -249,12 +257,16 @@ export class VariablesStore {
 
                 callbacks.add(callback);
                 this.subscribeForVarTypeChange(varName, callback);
+                if (isVarDependant(sourceValue) && isConstructedColorVar(sourceValue)) {
+                    unsubscribeFromInsertedValues = this.subscribeForInsertedValues(sourceValue, callback);
+                }
             };
 
             const removeListeners = () => {
                 callbacks.forEach((callback) => {
                     this.unsubscribeFromVariableTypeChanges(varName, callback);
                 });
+                unsubscribeFromInsertedValues?.();
             };
 
             return {
@@ -268,9 +280,9 @@ export class VariablesStore {
         if (rule && rule.selectorText && isFilterCompatibleProp(property)) {
             this.watchFilterVars(sourceValue, rule.selectorText);
         }
-        const isConstructedColor = sourceValue.match(/^\s*(rgb|hsl)a?\(/);
-        const isSimpleConstructedColor = sourceValue.match(/^rgba?\(var\(--[\-_A-Za-z0-9]+\)(\s*,?\/?\s*0?\.\d+)?\)$/);
-        if (isConstructedColor && !isSimpleConstructedColor) {
+        const isConstructedColor = constructedColorRegex.test(sourceValue);
+        const isSimpleConstructedColor = simpleConstructedColorRegex.test(sourceValue);
+        if (hasInsertedVarValues(sourceValue)) {
             const isBg = property.startsWith('background');
             const isText = isTextColorProperty(property);
             return (theme) => {
@@ -389,6 +401,39 @@ export class VariablesStore {
     private unsubscribeFromVariableTypeChanges(varName: string, callback: () => void) {
         if (this.typeChangeSubscriptions.has(varName)) {
             this.typeChangeSubscriptions.get(varName)!.delete(callback);
+        }
+    }
+
+    // The variables of a color like rgb(var(--r), var(--g), var(--b)) can be defined
+    // or get other values after the color was modified, e.g. when another style loads
+    subscribeForInsertedValues(sourceValue: string, callback: (theme: Theme) => void): () => void {
+        const varValues = {
+            get: (name: string) => {
+                const value = this.unstableVarValues.get(name);
+                this.insertedVarValues.set(name, value);
+                return value;
+            },
+        };
+        let prevValue = insertVarValues(sourceValue, varValues);
+        const listener = () => {
+            const value = insertVarValues(sourceValue, varValues);
+            if (value !== prevValue) {
+                prevValue = value;
+                callback(this.theme!);
+            }
+        };
+        this.insertedValuesSubscriptions.add(listener);
+        return () => this.insertedValuesSubscriptions.delete(listener);
+    }
+
+    private notifyAboutInsertedValues(hasNewRules: boolean) {
+        const changed = Array.from(this.insertedVarValues).some(([name, value]) => {
+            // Elements often define different values, so inline styles only provide the missing ones
+            return (hasNewRules || value === undefined) && this.unstableVarValues.get(name) !== value;
+        });
+        if (changed) {
+            this.insertedVarValues.clear();
+            this.insertedValuesSubscriptions.forEach((listener) => listener());
         }
     }
 
@@ -840,6 +885,13 @@ function isVarDependant(value: string) {
     return value.includes('var(');
 }
 
+const constructedColorRegex = /^\s*(rgb|hsl)a?\(/;
+const simpleConstructedColorRegex = /^rgba?\(var\(--[\-_A-Za-z0-9]+\)(\s*,?\/?\s*0?\.\d+)?\)$/;
+
+export function hasInsertedVarValues(value: string): boolean {
+    return isVarDependant(value) && constructedColorRegex.test(value) && !simpleConstructedColorRegex.test(value);
+}
+
 function isConstructedColorVar(value: string) {
     return (
         value.match(/^\s*(rgb|hsl)a?\(/) ||
@@ -944,7 +996,7 @@ function tryModifyBorderColor(color: string, theme: Theme) {
 const MAX_VARIABLE_SUBSTITUTIONS = 100000;
 const MAX_VARIABLE_DEPTH = 1000;
 
-function insertVarValues(source: string, varValues: Map<string, string>, stack = new Set<string>(), cache = new Map<string, string | null>(), depth = 0) {
+function insertVarValues(source: string, varValues: {get(name: string): string | undefined}, stack = new Set<string>(), cache = new Map<string, string | null>(), depth = 0) {
     if (depth > MAX_VARIABLE_DEPTH) {
         return null;
     }

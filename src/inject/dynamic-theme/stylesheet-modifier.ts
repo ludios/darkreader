@@ -6,7 +6,7 @@ import {iterateColorRules, iterateColorRuleDeclarations, isMediaRule, isLayerRul
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
 import {cancelAsyncModification, getModifiableCSSDeclaration} from './modify-css';
-import {variablesStore} from './variables';
+import {hasInsertedVarValues, variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
 
 function getThemeKey(theme: Theme) {
@@ -427,7 +427,15 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     } else if (property.startsWith('--')) {
                         handleVarDeclarations(property, modified as any, important, sourceValue);
                     } else {
-                        readyDeclarations.push({property, value: modified as string, important, sourceValue});
+                        const readyDec = {property, value: modified as string, important, sourceValue};
+                        readyDeclarations.push(readyDec);
+                        if (hasInsertedVarValues(sourceValue)) {
+                            readyStyleRule.canBeRebuilt = true;
+                            renderCleaners.add(variablesStore.subscribeForInsertedValues(sourceValue, (theme) => {
+                                readyDec.value = value(theme) as string;
+                                queueTypeChangeRebuild(readyStyleRule);
+                            }));
+                        }
                     }
                 } else {
                     readyDeclarations.push({property, value, important, sourceValue});
