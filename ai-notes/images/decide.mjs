@@ -50,22 +50,20 @@ await Promise.all(Array.from({length: PARTS}, async (_, part) => {
             page.evaluate((url) => window.analyze(url), base + images[i].file).catch((err) => console.log(images[i].file, err.message)),
             new Promise((resolve) => setTimeout(resolve, 5000)),
         ]);
-        if (result) {
-            const {ink, ...rest} = result;
-            const decision = ink ? (ink.hasLightNeighbors ? 'near transparency' : 'all') : 'none';
-            results.push({...images[i], ...rest, lineThickness: ink?.lineThickness, decision});
-        }
+        const {ink, ...rest} = result ?? {};
+        const decision = !result ? 'failed' : !ink ? 'none' : ink.hasLightNeighbors ? 'near transparency' : 'all';
+        results.push({...images[i], ...rest, lineThickness: ink?.lineThickness ?? null, decision});
     }
     browser.process().kill();
 }));
 results.sort((a, b) => a.file.localeCompare(b.file));
 fs.writeFileSync(decisionsFile, JSON.stringify(results));
 
-for (const decision of ['none', 'all', 'near transparency']) {
+for (const decision of ['none', 'all', 'near transparency', 'failed']) {
     const found = results.filter((result) => result.decision === decision);
     console.log(`${decision}: ${found.length}, inverted by a site fix: ${found.filter(({isInverted}) => isInverted).length}`);
 }
-const durations = results.map(({duration}) => duration).sort((a, b) => a - b);
+const durations = results.map(({duration}) => duration ?? 0).sort((a, b) => a - b);
 console.log(`analysis: median ${durations[durations.length >> 1].toFixed(2)} ms, 95% ${durations[Math.floor(durations.length * 0.95)].toFixed(2)} ms`);
 if (previous.size > 0) {
     const changed = results.filter(({file, decision}) => previous.get(file) !== decision);

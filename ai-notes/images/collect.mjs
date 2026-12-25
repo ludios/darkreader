@@ -32,7 +32,9 @@ async function collect(url) {
     const responses = new Map();
     page.on('response', (response) => {
         if (response.request().resourceType() === 'image' && response.ok()) {
-            responses.set(response.url(), {headers: response.headers(), body: response.buffer().catch(() => null)});
+            // The URL of the element is the one before redirects
+            const request = response.request().redirectChain()[0] ?? response.request();
+            responses.set(request.url(), {headers: response.headers(), body: response.buffer().catch(() => null)});
         }
     });
     await page.goto(url, {waitUntil: 'load', timeout: 45000}).catch((err) => console.log(url, err.message));

@@ -11,12 +11,13 @@ import {launch, readJSON, serve} from './common.mjs';
 const [corpus, darkreader, out, expression, columns = 6, size = 160, from = 0, count = 60] = process.argv.slice(2);
 const select = new Function('image', `with (image) return ${expression};`);
 const found = readJSON(corpus, 'decisions.json').filter(select);
+const shown = found.slice(Number(from), Number(from) + Number(count));
 const html = `<!doctype html>
 <style>
     body { align-items: start; display: grid; font: 9px sans-serif; gap: 2px; grid-template-columns: repeat(${columns}, ${size}px); margin: 2px; }
     div { overflow: hidden; }
 </style>
-${found.slice(Number(from), Number(from) + Number(count)).map(({file, width, naturalWidth, naturalHeight}) => {
+${shown.map(({file, width, naturalWidth, naturalHeight}) => {
         const shownWidth = Math.min(width || naturalWidth, naturalWidth, size, size * naturalWidth / naturalHeight);
         return `<div>${file.slice(0, 8)}<br><img src="/${file}" width="${shownWidth}"></div>`;
     }).join('')}`;
@@ -34,13 +35,10 @@ async function shoot(isDark) {
     if (isDark) {
         await page.addScriptTag({path: path.resolve(darkreader)});
         await page.evaluate(() => window.DarkReader.enable({mode: 1}));
-        await page.evaluate(async () => {
-            const getMarks = () => document.querySelectorAll('[data-darkreader-ink]').length;
-            for (let last = -1; last !== getMarks();) {
-                last = getMarks();
-                await new Promise((resolve) => setTimeout(resolve, 1000));
-            }
-        });
+        const inkCount = shown.filter(({decision}) => decision === 'all' || decision === 'near transparency').length;
+        await page.waitForFunction((n) => document.querySelectorAll('[data-darkreader-ink]').length >= n, {timeout: 15000}, inkCount)
+            .catch(() => console.log(`Less than ${inkCount} images were changed`));
+        await new Promise((resolve) => setTimeout(resolve, 500));
     }
     return await page.screenshot({encoding: 'base64'});
 }
