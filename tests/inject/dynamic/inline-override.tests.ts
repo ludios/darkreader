@@ -308,6 +308,7 @@ describe('INLINE STYLES', () => {
         await waitForInversion();
 
         createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+        await timeout(0);
         expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
         expect(path.hasAttribute('data-darkreader-inline-fill')).toBeTrue();
 
@@ -326,5 +327,26 @@ describe('INLINE STYLES', () => {
         document.querySelector('.darkreader--variables')!.remove();
         await timeout(100);
         expect(getVariable()).toBe(value);
+    });
+
+    it('should measure all SVG elements before overriding them', async () => {
+        container.innerHTML = Array.from({length: 5}, () => '<svg width="100" height="100"><rect width="100" height="100" fill="white" /></svg>').join('');
+        const getBoundingClientRect = Element.prototype.getBoundingClientRect;
+        const overriddenCounts: number[] = [];
+        Element.prototype.getBoundingClientRect = function () {
+            overriddenCounts.push(container.querySelectorAll('rect[data-darkreader-inline-fill]').length);
+            return getBoundingClientRect.call(this);
+        };
+        try {
+            createOrUpdateDynamicTheme(theme, null, false);
+            await timeout(0);
+        } finally {
+            Element.prototype.getBoundingClientRect = getBoundingClientRect;
+        }
+
+        expect(overriddenCounts).toEqual(Array.from({length: 10}, () => 0));
+        container.querySelectorAll('rect').forEach((rect) => {
+            expect(getComputedStyle(rect).fill).toBe('rgb(0, 0, 0)');
+        });
     });
 });
