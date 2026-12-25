@@ -139,6 +139,19 @@ describe('IMAGE INK', () => {
         expect(container.querySelector(`[${INK_ATTR}]`)).toBeNull();
     });
 
+    it('should change images on a panel that hides another image', async () => {
+        container.innerHTML = multiline(
+            '<div style="position: relative">',
+            `    <img src="${svgToDataURL(images.opaquePlot)}" width="300">`,
+            '    <div style="background: white; left: 50px; position: absolute; top: 50px; width: 150px">',
+            `        <img src="${svgToDataURL(images.plot)}">`,
+            '    </div>',
+            '</div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(container.querySelector('div div img')!);
+    });
+
     it('should remove the background of a changed image', async () => {
         const image = addImage(svgToDataURL(images.plot));
         image.style.background = `url("${svgToDataURL(createSVG('<rect fill="white" width="50" height="40" />'))}")`;

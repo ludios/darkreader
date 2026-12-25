@@ -275,28 +275,34 @@ interface Surroundings {
     // Whether black can't be seen
     isDark: boolean;
     isInverted: boolean;
+    // The nearest element that has a background, and hides what is behind it
+    surface: Element | null;
 }
 
 const MAX_DARK_LIGHTNESS = 0.3;
 
 function getSurroundings(element: Element | null, cache: Map<Element, Surroundings>): Surroundings {
     if (!element) {
-        return {isDark: true, isInverted: false};
+        return {isDark: true, isInverted: false, surface: null};
     }
     let surroundings = cache.get(element);
     if (!surroundings) {
         const {backgroundColor, backgroundImage, backgroundSize, filter} = getComputedStyle(element);
         const parent = element.assignedSlot ?? element.parentElement ?? (element.getRootNode() as ShadowRoot).host;
-        let {isDark, isInverted} = getSurroundings(parent, cache);
+        let {isDark, isInverted, surface} = getSurroundings(parent, cache);
+        if (parent !== element.parentElement) {
+            surface = null;
+        }
         const color = parseColorWithCache(backgroundColor);
         if (color && (color.a ?? 1) > 0.5) {
+            surface = element;
             isDark = getSRGBLightness(color.r, color.g, color.b) < MAX_DARK_LIGHTNESS;
         }
         if (backgroundSize === 'cover' && backgroundImage.includes('url(')) {
             isDark = false;
         }
         isInverted = isInverted || filter.includes('invert(');
-        surroundings = {isDark, isInverted};
+        surroundings = {isDark, isInverted, surface};
         cache.set(element, surroundings);
     }
     return surroundings;
@@ -304,19 +310,25 @@ function getSurroundings(element: Element | null, cache: Map<Element, Surroundin
 
 const MIN_BACKDROP_SIZE = 64;
 
-function getBackdrops(root: ParentNode) {
+interface Backdrop {
+    element: Element;
+    rect: DOMRect;
+}
+
+function getBackdrops(root: ParentNode): Backdrop[] {
     return Array.from(root.querySelectorAll('img, video, canvas'))
-        .map((element) => element.getBoundingClientRect())
-        .filter(({width, height}) => width >= MIN_BACKDROP_SIZE && height >= MIN_BACKDROP_SIZE);
+        .map((element) => ({element, rect: element.getBoundingClientRect()}))
+        .filter(({rect}) => rect.width >= MIN_BACKDROP_SIZE && rect.height >= MIN_BACKDROP_SIZE);
 }
 
 // Black has a meaning on top of another image, e.g. for a chess piece on a board or a mark on a map
-function isInsideBackdrop({left, top, width, height}: DOMRect, backdrops: DOMRect[]) {
+function isInsideBackdrop({left, top, width, height}: DOMRect, surface: Element | null, backdrops: Backdrop[]) {
     const x = left + width / 2;
     const y = top + height / 2;
-    return backdrops.some((backdrop) => {
-        return backdrop.width * backdrop.height > 2 * width * height &&
-            x > backdrop.left && x < backdrop.right && y > backdrop.top && y < backdrop.bottom;
+    return backdrops.some(({element, rect}) => {
+        return rect.width * rect.height > 2 * width * height &&
+            x > rect.left && x < rect.right && y > rect.top && y < rect.bottom &&
+            (!surface || surface.contains(element));
     });
 }
 
@@ -335,7 +347,7 @@ function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageW
 
 function onImagesVisible(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
     const surroundingsCache = new Map<Element, Surroundings>();
-    const backdropsCache = new Map<Node, DOMRect[]>();
+    const backdropsCache = new Map<Node, Backdrop[]>();
     entries.filter(({isIntersecting}) => isIntersecting).forEach(({target}) => {
         observer.unobserve(target);
         const image = target as HTMLImageElement;
@@ -344,7 +356,7 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
             return;
         }
 
-        const {isDark, isInverted} = getSurroundings(image, surroundingsCache);
+        const {isDark, isInverted, surface} = getSurroundings(image, surroundingsCache);
         if (!isDark && !isReadyStateComplete()) {
             // The style that makes the background dark can still be loading
             addReadyStateCompleteListener(() => visibilityObserver?.observe(image));
@@ -358,7 +370,7 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
             backdropsCache.set(root, getBackdrops(root));
         }
         const rect = image.getBoundingClientRect();
-        if (isInsideBackdrop(rect, backdropsCache.get(root)!)) {
+        if (isInsideBackdrop(rect, surface, backdropsCache.get(root)!)) {
             return;
         }
 
