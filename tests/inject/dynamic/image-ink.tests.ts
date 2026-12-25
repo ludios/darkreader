@@ -140,7 +140,8 @@ describe('IMAGE INK', () => {
     });
 
     it('should handle images from other origins', async () => {
-        const readableURL = `${getEchoURL(images.plot, 'image/svg+xml')}&cors=1`;
+        // An origin is only asked once
+        const readableURL = `${getEchoURL(images.plot, 'image/svg+xml').replace('localhost', '127.0.0.1')}&cors=1`;
         const vectorURL = getEchoURL(images.diagram, 'image/svg+xml');
         const rasterURL = getEchoURL(images.plot, 'image/svg+xml');
 
