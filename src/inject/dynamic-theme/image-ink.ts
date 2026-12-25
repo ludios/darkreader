@@ -80,7 +80,8 @@ function createInkFilters(theme: Theme) {
         '    background: none !important;',
         '    box-shadow: none !important;',
         '}',
-        ...names.map((name) => `[${INK_ATTR}="${name}"] { filter: url("#darkreader-ink-${name}"); }`),
+        // Sites often set "filter: none" for images. A site fix can use "!important" to keep an image as it is
+        ...names.map((name) => `[${INK_ATTR}="${name}"]:not(#darkreader#darkreader) { filter: url("#darkreader-ink-${name}"); }`),
     ].join('\n');
     return [
         style,

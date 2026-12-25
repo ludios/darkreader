@@ -152,6 +152,23 @@ describe('IMAGE INK', () => {
         await waitForInk(container.querySelector('div div img')!);
     });
 
+    it('should override "filter: none" unless it is important', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    #page .logo img { filter: none; }',
+            '    #page .original { filter: none !important; }',
+            '</style>',
+            '<div id="page"><a class="logo"></a></div>',
+        );
+        const image = addImage(svgToDataURL(images.plot), container.querySelector('.logo')!);
+        const original = addImage(svgToDataURL(images.diagram), container.querySelector('.logo')!);
+        original.classList.add('original');
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image, original);
+        expect(getComputedStyle(image).filter).toContain('#darkreader-ink-');
+        expect(getComputedStyle(original).filter).toBe('none');
+    });
+
     it('should remove the background of a changed image', async () => {
         const image = addImage(svgToDataURL(images.plot));
         image.style.background = `url("${svgToDataURL(createSVG('<rect fill="white" width="50" height="40" />'))}")`;
