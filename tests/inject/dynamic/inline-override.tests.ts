@@ -1,6 +1,7 @@
 import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {variablesStore} from '../../../src/inject/dynamic-theme/variables';
 import {multiline, timeout} from '../support/test-utils';
 
 declare const __PLUS__: boolean;
@@ -351,5 +352,32 @@ describe('INLINE STYLES', () => {
         container.querySelectorAll('rect').forEach((rect) => {
             expect(getComputedStyle(rect).fill).toBe('rgb(0, 0, 0)');
         });
+    });
+
+    it('should override each property that has a color', () => {
+        const styles = [
+            'background: red', 'background-color: red',
+            'border: 1px solid red', 'border-color: red', 'border-top: 1px solid red', 'border-left-color: red',
+            'box-shadow: 0 0 1px red', 'color: red', 'fill: red', 'outline: 1px solid red', 'outline-color: red',
+            'stop-color: red', 'stroke: red', 'width: 1px; COLOR: red',
+        ];
+        container.innerHTML = styles.map((style) => `<span style="${style}">Text</span>`).join('');
+        createOrUpdateDynamicTheme(theme, null, false);
+        container.querySelectorAll('span').forEach((span, i) => {
+            expect(span.getAttributeNames().some((name) => name.startsWith('data-darkreader-inline-'))).withContext(styles[i]).toBeTrue();
+        });
+    });
+
+    it('should look for variables only in the inline styles that have them', async () => {
+        const addInlineStyle = spyOn(variablesStore, 'addInlineStyleForMatching').and.callThrough();
+        container.innerHTML = '<span style="color: red;">Color</span><b style="--text: red;">Variable</b><i style="color: var(--text);">Dependent</i>';
+        createOrUpdateDynamicTheme(theme, null, false);
+        const getElements = () => addInlineStyle.calls.allArgs().map(([style]) => Array.from(container.children).findIndex((el) => (el as HTMLElement).style === style));
+        expect(new Set(getElements())).toEqual(new Set([1, 2]));
+
+        addInlineStyle.calls.reset();
+        container.querySelector('span')!.style.transform = 'none';
+        await timeout(50);
+        expect(getElements()).toEqual([]);
     });
 });

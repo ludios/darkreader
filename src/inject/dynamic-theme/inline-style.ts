@@ -357,12 +357,27 @@ function getThemeKey(theme: Theme): string {
     return themeKey;
 }
 
-function getInlineStyleCacheKey(el: HTMLElement, theme: Theme): string {
-    const attrKey = INLINE_STYLE_ATTRS
-        .filter((attr) => el.hasAttribute(attr))
-        .map((attr) => `${attr}="${el.getAttribute(attr)}"`);
+function getInlineCSSText(el: HTMLElement): string {
+    return el.style ? el.style.cssText : el.getAttribute('style') ?? '';
+}
+
+// The style is in the key as the text of its declarations, which the caller needs too,
+// as getting the attribute of a style that has changed takes longer
+function getInlineStyleCacheKey(el: HTMLElement, theme: Theme, cssText = getInlineCSSText(el)): string {
+    let attrKey = cssText ? `style="${cssText}"` : '';
+    for (let i = 0; i < INLINE_STYLE_ATTRS.length; i++) {
+        const attr = INLINE_STYLE_ATTRS[i];
+        const value = attr === 'style' ? null : el.getAttribute(attr);
+        if (value != null) {
+            attrKey += `${attrKey ? ',' : ''}${attr}="${value}"`;
+        }
+    }
     return `${attrKey} ${getThemeKey(theme)}`;
 }
+
+// What the text of a style has when it declares a property that gets an override, a variable or a value with
+// a variable: the names of these properties or of their shorthands (`all` sets every property)
+const inlineStyleColorRegexp = /color|background|border|outline|shadow|fill|stroke|--|var\(|all:/;
 
 function shouldIgnoreInlineStyle(element: HTMLElement, selectors: string[]): boolean {
     for (let i = 0, len = selectors.length; i < len; i++) {
@@ -491,16 +506,19 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
     }
 
     // ProseMirror editor rebuilds entire HTML after style changes
-    if (element.parentElement?.dataset.nodeViewContent) {
+    if (element.parentElement?.getAttribute('data-node-view-content')) {
         return;
     }
 
-    const cacheKey = getInlineStyleCacheKey(element, theme);
+    let cssText = getInlineCSSText(element);
+    const cacheKey = getInlineStyleCacheKey(element, theme, cssText);
     if (cacheKey === inlineStyleCache.get(element)) {
         return;
     }
 
     const unsetProps = new Set(Object.keys(overrides));
+    let isStyleChanged = false;
+    let hasVariables = false;
 
     function overrideValue(sourceAttr: string, sourceCSSProp: string, targetCSSProp: string, modifierCSSProp: string, srcVal: string, cssVal: string) {
         if (sourceAttr !== 'style' && cssVal.includes('var(')) {
@@ -527,6 +545,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
         }
 
         function setStaticValue(value: string) {
+            isStyleChanged = true;
             if (__PLUS__) {
                 setInlineStyleValue(element, sourceAttr, sourceCSSProp, targetCSSProp, srcVal, value);
                 return;
@@ -545,6 +564,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
             let prevDeclarations: ModifiedVarDeclaration[] = [];
 
             function setProps(declarations: ModifiedVarDeclaration[]) {
+                isStyleChanged = true;
                 prevDeclarations.forEach(({property}) => {
                     element.style.removeProperty(property);
                 });
@@ -712,7 +732,16 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
         overrideValue('stroke', '', 'stroke', cssProp, value, value);
     }
 
-    element.style && iterateCSSDeclarations(element.style, (property, value) => {
+    // Most changes of inline styles are not about colors (e.g. an animated position),
+    // so the declarations are only gone through when one of them may need an override
+    if (isStyleChanged) {
+        cssText = getInlineCSSText(element);
+    }
+    element.style && inlineStyleColorRegexp.test(cssText) && iterateCSSDeclarations(element.style, (property, value) => {
+        // The custom properties of overrides are not the page's variables
+        if (!normalizedPropList[property] && (property.startsWith('--') || value.includes('var('))) {
+            hasVariables = true;
+        }
         // Temporarily ignore background images due to the possible performance
         // issues and complexity of handling async requests.
         if (property === 'background-image' && value.includes('url')) {
@@ -733,21 +762,22 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                     return;
                 }
                 element.style.setProperty(property, '');
+                isStyleChanged = true;
             }
         }
-    });
+    }, cssText);
 
     if (element.style && element instanceof SVGTextElement && element.style.fill) {
         const value = element.style.getPropertyValue('fill');
         overrideValue('style', 'fill', 'fill', 'color', value, value);
     }
 
-    if (element.getAttribute('style')?.includes('--')) {
+    if (hasVariables) {
         variablesStore.addInlineStyleForMatching(element.style);
     }
 
     forEach(unsetProps, (cssProp) => {
         element.removeAttribute(overrides[cssProp].dataAttr);
     });
-    inlineStyleCache.set(element, getInlineStyleCacheKey(element, theme));
+    inlineStyleCache.set(element, isStyleChanged ? getInlineStyleCacheKey(element, theme) : cacheKey);
 }
