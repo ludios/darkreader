@@ -236,7 +236,7 @@ export function cleanReadyStateCompleteListeners(): void {
     readyStateCompleteListeners.clear();
 }
 
-if (!isDOMReady()) {
+if (!isReadyStateComplete()) {
     const onReadyStateChange = () => {
         if (isDOMReady()) {
             readyStateListeners.forEach((listener) => listener());
