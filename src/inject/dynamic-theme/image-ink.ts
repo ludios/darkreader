@@ -202,6 +202,8 @@ async function waitForOtherImages<T>(load: () => Promise<T>) {
     }
 }
 
+const HEADER_SIZE = 4096;
+
 // Returns null if the image is opaque
 async function loadReadableImage(url: string, width: number, height: number) {
     const {origin} = new URL(url);
@@ -214,7 +216,7 @@ async function loadReadableImage(url: string, width: number, height: number) {
     }
     const response = isVector ? null : await loadWithCORS(origin, () => fetch(url, {cache: 'force-cache'}));
     const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
-    if (isOpaqueImage(new Uint8Array(await blob.slice(0, 32).arrayBuffer()))) {
+    if (isOpaqueImage(new Uint8Array(await blob.slice(0, HEADER_SIZE).arrayBuffer()))) {
         return null;
     }
     if (blob.type.startsWith('image/svg')) {

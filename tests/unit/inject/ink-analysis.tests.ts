@@ -113,12 +113,17 @@ test('Ignores smooth edges', () => {
 });
 
 test('Recognizes opaque images by their headers', () => {
-    const png = (colorType: number) => Buffer.concat([Buffer.from('\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08', 'latin1'), Buffer.from([colorType, 0, 0, 0])]);
+    const png = (colorType: number, ...chunks: string[]) => {
+        const header = `\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08${String.fromCharCode(colorType)}\0\0\0`;
+        return Buffer.from([header, ...chunks].join('\0\0\0\0'), 'latin1');
+    };
     const webp = (format: string, flags: number) => Buffer.concat([Buffer.from(`RIFF\0\0\0\0WEBP${format}\0\0\0\0`, 'latin1'), Buffer.from([flags, 0, 0, 0])]);
-    expect(isOpaqueImage(png(0))).toBe(true);
-    expect(isOpaqueImage(png(2))).toBe(true);
-    expect(isOpaqueImage(png(3))).toBe(false);
-    expect(isOpaqueImage(png(6))).toBe(false);
+    expect(isOpaqueImage(png(0, 'IDAT'))).toBe(true);
+    expect(isOpaqueImage(png(2, 'gAMA', 'IDAT'))).toBe(true);
+    expect(isOpaqueImage(png(2, 'tRNS', 'IDAT'))).toBe(false);
+    expect(isOpaqueImage(png(2, 'iCCP'))).toBe(false);
+    expect(isOpaqueImage(png(3, 'IDAT'))).toBe(false);
+    expect(isOpaqueImage(png(6, 'IDAT'))).toBe(false);
     expect(isOpaqueImage(webp('VP8 ', 0))).toBe(true);
     expect(isOpaqueImage(webp('VP8L', 0))).toBe(false);
     expect(isOpaqueImage(webp('VP8X', 0x20))).toBe(true);

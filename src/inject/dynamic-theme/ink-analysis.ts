@@ -166,13 +166,14 @@ export function analyzeInk(data: Uint8ClampedArray, width: number, height: numbe
 }
 
 /**
- * Recognizes images without an alpha channel by the first bytes of a file, so that they don't have to be decoded.
+ * Recognizes images without transparency by the first bytes of a file, so that they don't have to be decoded.
  */
 export function isOpaqueImage(header: Uint8Array): boolean {
     const text = String.fromCharCode(...header);
     if (text.startsWith('\x89PNG')) {
         const colorType = header[25];
-        return colorType === 0 || colorType === 2;
+        // One color is transparent if there is a "tRNS" chunk before the pixels
+        return (colorType === 0 || colorType === 2) && /tRNS|IDAT/.exec(text)?.[0] === 'IDAT';
     }
     if (text.startsWith('RIFF') && text.startsWith('WEBPVP8', 8)) {
         const hasAlphaFlag = Boolean(header[20] & 0x10);
