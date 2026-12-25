@@ -298,6 +298,22 @@ export function createStyleSheetModifier(): StyleSheetModifier {
             });
         }
 
+        // One rule can define many variables whose types change together
+        const rulesWithChangedTypes = new Set<ReadyStyleRule>();
+
+        function queueTypeChangeRebuild(rule: ReadyStyleRule) {
+            if (rulesWithChangedTypes.size === 0) {
+                queueMicrotask(() => {
+                    const rules = Array.from(rulesWithChangedTypes);
+                    rulesWithChangedTypes.clear();
+                    if (!isAsyncCancelled() && currentRenderId === renderId) {
+                        rules.forEach(rebuildRule);
+                    }
+                });
+            }
+            rulesWithChangedTypes.add(rule);
+        }
+
         const rootReadyGroup: ReadyGroup = {rule: null, rules: [], isGroup: true};
         const groupRefs = new WeakMap<CSSRule, ReadyGroup>();
 
@@ -398,7 +414,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                     const index = readyDeclarations.indexOf(oldDecs[0], initialIndex);
                     readyDeclarations.splice(index, oldDecs.length, ...readyVarDecs);
                     oldDecs = readyVarDecs;
-                    rebuildRule(readyStyleRule);
+                    queueTypeChangeRebuild(readyStyleRule);
                 });
                 renderCleaners.add(() => onTypeChange.removeListeners());
             }

@@ -1588,4 +1588,20 @@ describe('CSS VARIABLES OVERRIDE', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(204, 0, 0)');
     });
+
+    it('should rebuild a rule once when the types of many variables change', async () => {
+        const names = Array.from({length: 20}, (_, i) => `--color-${i}`);
+        container.innerHTML = `<style>:root { ${names.map((name) => `${name}: white;`).join(' ')} }</style><h1>Many variables</h1>`;
+        createOrUpdateDynamicTheme(theme, null, false);
+        const override = (container.querySelector('style')!.nextElementSibling as HTMLStyleElement).sheet!;
+        const insertRule = spyOn(override, 'insertRule').and.callThrough();
+
+        const style = document.createElement('style');
+        style.textContent = names.map((name, i) => `h1:nth-child(${i + 1}n) { background-color: var(${name}); }`).join(' ');
+        document.head.append(style);
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(0, 0, 0)');
+        expect(insertRule).toHaveBeenCalledTimes(1);
+        style.remove();
+    });
 });

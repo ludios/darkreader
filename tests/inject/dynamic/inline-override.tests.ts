@@ -161,13 +161,14 @@ describe('INLINE STYLES', () => {
         expect(getComputedStyle(stop).stopColor).toBe('rgb(0, 0, 0)');
     });
 
-    it('should resolve variable type in SVG stroke attribute', () => {
+    it('should resolve variable type in SVG stroke attribute', async () => {
         container.innerHTML = multiline(
             '<style>:root { --accent: red; }</style>',
             '<svg><path d="M0,0 L10,10" stroke="var(--accent)" fill="none" /></svg>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
         const path = container.querySelector('path')!;
+        await timeout(0);
         expect(getComputedStyle(path).stroke).toBe('rgb(255, 26, 26)');
     });
 
