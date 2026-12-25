@@ -154,7 +154,7 @@ describe('IMAGE INK', () => {
         plot.remove();
 
         stubChromeRuntimeMessage();
-        stubBackgroundFetchResponse(vectorURL, svgToDataURL(images.diagram));
+        stubBackgroundFetchResponse(vectorURL, svgToDataURL(images.diagram).replace(';', ';charset=utf-8;'));
         stubBackgroundFetchResponse(rasterURL, canvas.toDataURL());
         try {
             const elements = [readableURL, vectorURL, rasterURL].map((url) => addImage(url));

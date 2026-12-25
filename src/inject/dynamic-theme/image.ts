@@ -382,8 +382,9 @@ const dataURLBlobURLs = new Map<number, string>();
 
 export function tryConvertDataURLToBlobSync(dataURL: string): Blob | null {
     const colonIndex = dataURL.indexOf(':');
-    const semicolonIndex = dataURL.indexOf(';', colonIndex + 1);
-    const commaIndex = dataURL.indexOf(',', semicolonIndex + 1);
+    const commaIndex = dataURL.indexOf(',', colonIndex + 1);
+    // The media type can have parameters, e.g. "image/svg+xml;charset=utf-8;base64"
+    const semicolonIndex = dataURL.lastIndexOf(';', commaIndex);
     const encoding = dataURL.substring(semicolonIndex + 1, commaIndex).toLocaleLowerCase();
     const mediaType = dataURL.substring(colonIndex + 1, semicolonIndex);
 
