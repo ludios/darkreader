@@ -1006,7 +1006,10 @@ describe('CSS VARIABLES OVERRIDE', () => {
             '</h1>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
-        await waitForEvent('__darkreader__test__asyncQueueComplete');
+        // The images can be ready in different frames
+        while (getComputedStyle(container.querySelector('.icon3')!).backgroundImage === 'none') {
+            await waitForEvent('__darkreader__test__asyncQueueComplete');
+        }
         expect(getComputedStyle(container.querySelector('.icon1')!).backgroundImage).toMatch(/^url\("blob:.*"\)$/);
         expect(getComputedStyle(container.querySelector('.icon2')!).backgroundImage).toMatch(/^url\("blob:.*"\)$/);
         expect(getComputedStyle(container.querySelector('.icon3')!).backgroundImage).toMatch(/^url\("blob:.*"\), url\("blob:.*"\)$/);
