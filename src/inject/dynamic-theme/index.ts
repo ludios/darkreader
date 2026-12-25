@@ -930,11 +930,13 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
             }
 
             if (onlyColorsChanged) {
-                const palette = getColorPalette();
-                clearColorPalette();
-                palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
-                palette.text.forEach((color) => modifyForegroundColor(color, theme!));
-                palette.border.forEach((color) => modifyBorderColor(color, theme!));
+                if (colorsChanged) {
+                    const palette = getColorPalette();
+                    clearColorPalette();
+                    palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
+                    palette.text.forEach((color) => modifyForegroundColor(color, theme!));
+                    palette.border.forEach((color) => modifyBorderColor(color, theme!));
+                }
                 // Not when the page is locked or has no head yet
                 if (staticStyleInjector) {
                     scheduleInversionStyleUpdate();

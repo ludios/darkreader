@@ -534,6 +534,16 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundColor).toBe(backgroundColor);
     });
 
+    it('should update the palette only when the colors of the theme change', () => {
+        container.innerHTML = '<style>h1 { background: #ffeedd; }</style><h1>Palette</h1>';
+        createOrUpdateDynamicTheme(theme, fixesWithoutCSS, false);
+        const setProperty = spyOn(CSSStyleDeclaration.prototype, 'setProperty').and.callThrough();
+        createOrUpdateDynamicTheme({...theme}, fixesWithoutCSS, false);
+        expect(setProperty).not.toHaveBeenCalled();
+        createOrUpdateDynamicTheme({...theme, brightness: 60}, fixesWithoutCSS, false);
+        expect(setProperty).toHaveBeenCalled();
+    });
+
     it('should update all colors when only the colors of the theme change', async () => {
         container.innerHTML = '<style>h1 { background: #ffeedd; color: #112233; }</style><h1 style="border: 1px solid #445566">Palette</h1>';
         const h1 = container.querySelector('h1')!;

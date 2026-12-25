@@ -72,6 +72,7 @@ export function registerVariablesSheet(sheet: CSSStyleSheet, fixesCSS = ''): voi
 
 export function releaseVariablesSheet(): void {
     variablesSheet = null;
+    // The custom properties that stay in inline styles can have outdated fallbacks later
     clearColorPalette();
 }
 
