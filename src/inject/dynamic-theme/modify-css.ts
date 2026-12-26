@@ -149,18 +149,16 @@ const rootSelectorRegex = /(^|,)\s*(html|:root)(?![\w-])[^\s>+~,]*\s*(,|$)/i;
  * The background of the root element is forced, see `getModifiedUserAgentStyle()`.
  * This passes the color that the page has set for it, so that it matches the rest of the page.
  */
-export function getRootBackgroundDeclaration(declaration: ModifiableCSSDeclaration, selectorText: string): ModifiableCSSDeclaration | null {
+export function getRootBackgroundDeclaration(declaration: ModifiableCSSDeclaration, rule: CSSStyleRule): ModifiableCSSDeclaration | null {
     const {property, value, sourceValue} = declaration;
-    if ((property !== 'background-color' && property !== 'background') || !rootSelectorRegex.test(selectorText)) {
+    if ((property !== 'background-color' && property !== 'background') || !rootSelectorRegex.test(rule.selectorText)) {
         return null;
     }
-    let canBeUsed = false;
-    if (property === 'background-color') {
-        const rgb = parseColorWithCache(sourceValue);
-        canBeUsed = rgb ? (rgb.a ?? 1) === 1 : sourceValue.includes('var(');
-    }
+    // The color of a variable isn't known here, and it can be transparent
+    const rgb = sourceValue.includes('var(') ? null : parseColorWithCache(sourceValue);
+    const isSolidColor = rgb != null && (rgb.a ?? 1) === 1;
     // `initial` brings the default background back
-    return {...declaration, property: rootBackgroundVariable, value: canBeUsed ? value : 'initial'};
+    return {...declaration, property: rootBackgroundVariable, value: isSolidColor ? value : 'initial'};
 }
 
 function joinSelectors(...selectors: string[]) {
@@ -174,12 +172,14 @@ const hostsWithOddScrollbars = [
 export function getModifiedUserAgentStyle(theme: Theme, isIFrame: boolean, styleSystemControls: boolean): string {
     const lines: string[] = [];
     if (!isIFrame) {
-        const rootBackground = `var(${rootBackgroundVariable}, ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)})`;
+        const defaultBackground = modifyBackgroundColor({r: 255, g: 255, b: 255}, theme);
+        const rootBackground = `var(${rootBackgroundVariable}, ${defaultBackground})`;
         lines.push('html {');
         lines.push(`    background-color: ${rootBackground} !important;`);
         lines.push('}');
         lines.push('body {');
-        lines.push(`    background-color: ${rootBackground};`);
+        // The default text color of the light mode can't be read on a dark background
+        lines.push(`    background-color: ${theme.mode === 1 ? rootBackground : defaultBackground};`);
         lines.push('}');
     }
     // color-scheme can change the background of an iframe

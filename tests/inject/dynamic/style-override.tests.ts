@@ -79,25 +79,35 @@ describe('STYLE ELEMENTS', () => {
         it('should follow the theme of the page', () => {
             container.innerHTML = multiline(
                 '<style>',
-                '    :root { --bg: white; }',
-                '    :root[data-theme="dark"] { --bg: black; }',
-                '    html, .page { background-color: var(--bg); }',
+                '    :root { --bg: transparent; }',
+                '    html, .page { background-color: white; }',
+                '    html[data-theme="dark"] { background: black; }',
                 '    html[data-theme="none"] { background-color: transparent; }',
+                '    html[data-theme="variable"] { background: var(--bg); }',
                 '</style>',
             );
             createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
             expect(getBackgrounds()).toEqual([defaultBackground, defaultBackground]);
             document.documentElement.setAttribute('data-theme', 'dark');
             expect(getBackgrounds()).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
-            document.documentElement.setAttribute('data-theme', 'none');
-            expect(getBackgrounds()).toEqual([defaultBackground, defaultBackground]);
+            for (const themeWithoutColor of ['none', 'variable']) {
+                document.documentElement.setAttribute('data-theme', themeWithoutColor);
+                expect(getBackgrounds()).withContext(themeWithoutColor).toEqual([defaultBackground, defaultBackground]);
+            }
+        });
+
+        it('should not be used for the body in light mode', () => {
+            container.innerHTML = '<style>html { background-color: black; color: white; }</style>';
+            createOrUpdateDynamicTheme({...DEFAULT_THEME, mode: 0}, null, false);
+            expect(getBackgrounds()).toEqual(['rgb(24, 26, 27)', 'rgb(220, 218, 215)']);
+            expect(getComputedStyle(document.body).color).toBe('rgb(24, 26, 27)');
         });
 
         it('should be the default one when the page has no solid color for it', () => {
             for (const css of [
                 'body { color: black; }',
-                'html { background-color: white; }',
                 'html { background: none; }',
+                'html { --bg: transparent; background-color: var(--bg); }',
                 'html { background-color: rgba(0, 0, 0, 0.5); }',
                 'html { background-color: currentcolor; }',
                 'html .page, html > main { background-color: black; }',

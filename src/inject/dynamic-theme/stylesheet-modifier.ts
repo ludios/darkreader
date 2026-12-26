@@ -238,7 +238,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled, hasImportant);
                         if (mod) {
                             modDecs!.push(mod);
-                            const rootBackground = getRootBackgroundDeclaration(mod, rule.selectorText);
+                            const rootBackground = getRootBackgroundDeclaration(mod, rule);
                             if (rootBackground) {
                                 modDecs!.push(rootBackground);
                             }
