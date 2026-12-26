@@ -140,6 +140,12 @@ function insertCutoutStyle(image: HTMLImageElement) {
     }
 }
 
+function removeCutouts() {
+    watchedRoots.forEach((_, root) => {
+        root.querySelectorAll(`[${CUTOUT_ATTR}]`).forEach((image) => image.removeAttribute(CUTOUT_ATTR));
+    });
+}
+
 interface ImageAnalysis {
     ink: InkDetails | null;
     cutout: Cutout | null;
@@ -244,7 +250,7 @@ const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
 
 // There is no ink in an opaque image, but an object could be cut out
 async function canUseOpaqueImage(pixelsCount: number) {
-    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && await areMasksAllowed();
+    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && await areMasksAllowed(removeCutouts);
 }
 
 const MAX_PHOTOS_COUNT = 8;
@@ -474,7 +480,7 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
                 const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
                 image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
                 insertInkFilters(image);
-            } else if (cutout && maskSize && canHideFill(cutout.fill, surfaceColor, currentTheme!) && await areMasksAllowed() && !isOutdated()) {
+            } else if (cutout && maskSize && canHideFill(cutout.fill, surfaceColor, currentTheme!) && await areMasksAllowed(removeCutouts) && !isOutdated()) {
                 image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, maskSize));
                 insertCutoutStyle(image);
             }

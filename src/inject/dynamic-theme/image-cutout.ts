@@ -1,7 +1,6 @@
 import type {Theme} from '../../definitions';
 import {parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
-import {getDuration} from '../../utils/time';
 
 import {analyzeCutout} from './cutout-analysis';
 import {modifyBackgroundColor} from './modify-colors';
@@ -60,56 +59,36 @@ export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme)
     return Math.max(Math.abs(r - surfaceColor.r), Math.abs(g - surfaceColor.g), Math.abs(b - surfaceColor.b)) <= MAX_COLOR_DIFFERENCE;
 }
 
-const PROBE_SIZE = 16;
-const PROBE_TIMEOUT = getDuration({seconds: 5});
-let masksCheck: Promise<boolean> | null = null;
+const CHECK_DURATION = 100;
+let areMasksBlocked = false;
+let masksCheck: Promise<void> | null = null;
 
 // An image isn't displayed at all if the content security policy of the page blocks its mask,
-// so this looks first if the marker of a list item gets the size of an image from a data URL
-export function areMasksAllowed(): Promise<boolean> {
+// so this first tries one on another element
+export async function areMasksAllowed(onBlocked: () => void): Promise<boolean> {
     masksCheck = masksCheck ?? new Promise((resolve) => {
-        if (!CSS.supports('mask-size', 'contain')) {
-            resolve(false);
-            return;
-        }
-        const probe = document.createElement('span');
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PROBE_SIZE}" height="${PROBE_SIZE}"/>`;
-        probe.className = 'darkreader';
-        probe.style.cssText = [
-            'all: initial',
-            'display: list-item',
-            'font-size: 0',
-            'left: 0',
-            `list-style: inside url("data:image/svg+xml;base64,${btoa(svg)}")`,
-            'position: absolute',
-            'top: 0',
-            'visibility: hidden',
-            'width: max-content',
-        ].map((declaration) => `${declaration} !important;`).join(' ');
-
-        const finish = (areAllowed: boolean) => {
-            clearTimeout(timeoutId);
-            observer.disconnect();
-            document.removeEventListener('securitypolicyviolation', onViolation);
-            probe.remove();
-            resolve(areAllowed);
-        };
-        const onViolation = ({blockedURI}: SecurityPolicyViolationEvent) => {
-            if (blockedURI.startsWith('data')) {
-                finish(false);
-            }
-        };
-        const observer = new ResizeObserver(() => {
-            if (probe.offsetWidth >= PROBE_SIZE) {
-                finish(true);
+        document.addEventListener('securitypolicyviolation', ({blockedURI, disposition, effectiveDirective}) => {
+            if (blockedURI.startsWith('data') && disposition === 'enforce' && effectiveDirective === 'img-src') {
+                areMasksBlocked = true;
+                onBlocked();
             }
         });
-        const timeoutId = setTimeout(() => finish(false), PROBE_TIMEOUT);
-        document.addEventListener('securitypolicyviolation', onViolation);
-        document.documentElement.append(probe);
-        observer.observe(probe);
+        // This style element has a mask itself. An inline style from a content script would be allowed in Firefox
+        const probe = document.createElement('style');
+        probe.className = 'darkreader darkreader--mask-probe';
+        const maskURL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
+        probe.textContent = `.darkreader--mask-probe { display: block !important; mask: url("${maskURL}") !important; position: absolute !important; visibility: hidden !important; }`;
+        // Chrome allows it if a content script causes the style update
+        requestAnimationFrame(() => {
+            document.documentElement.append(probe);
+            setTimeout(() => {
+                probe.remove();
+                resolve();
+            }, CHECK_DURATION);
+        });
     });
-    return masksCheck;
+    await masksCheck;
+    return !areMasksBlocked && CSS.supports('mask-size', 'contain');
 }
 
 const cutoutIds = new Map<string, string>();
