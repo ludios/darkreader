@@ -1,4 +1,4 @@
-// Saves the images of pages, except JPEG, with their displayed sizes and whether a site fix inverts them.
+// Saves the images of pages, with their displayed sizes and whether a site fix inverts them.
 //
 //   node collect.mjs CORPUS_DIR PAGES.txt    (about 5 minutes for 100 pages)
 import crypto from 'node:crypto';
@@ -65,7 +65,7 @@ async function collect(url) {
             await fetch(imageURL).then(async (r) => ({headers: {'content-type': r.headers.get('content-type')}, body: Buffer.from(await r.arrayBuffer())})) :
             responses.get(imageURL.split('#')[0]);
         const body = await response?.body;
-        const extension = /image\/(svg|png|webp|gif|avif)/.exec(response?.headers['content-type'])?.[1];
+        const extension = /image\/(svg|png|webp|gif|avif|jpeg)/.exec(response?.headers['content-type'])?.[1];
         if (!body?.length || !extension) {
             continue;
         }

@@ -1,5 +1,6 @@
-// Runs analyzeInk() of the working tree on the corpus. Prints how many images would be changed, how many of
-// them are inverted by a site fix, and what differs from the previous run; writes CORPUS_DIR/decisions.json.
+// Runs analyzeInk() and analyzeCutout() of the working tree on the corpus. Prints how many images would be
+// changed, how many of them are inverted by a site fix, and what differs from the previous run; writes
+// CORPUS_DIR/decisions.json.
 //
 //   node decide.mjs CORPUS_DIR    (about 20 seconds for 3000 images)
 import fs from 'node:fs';
@@ -12,13 +13,18 @@ const [corpus] = process.argv.slice(2);
 const images = readJSON(corpus, 'images.json');
 const decisionsFile = path.join(corpus, 'decisions.json');
 // The thickness of the lines decides how much is blurred, which only matters near transparency
-const describe = ({decision, lineThickness, width, naturalWidth}) => {
-    return decision === 'near transparency' ? `${decision}, lines of ${Math.round(lineThickness * (width || naturalWidth))} px` : decision;
+const describe = ({decision, lineThickness, width, naturalWidth, fill, hiddenPart}) => {
+    return decision === 'near transparency' ? `${decision}, lines of ${Math.round(lineThickness * (width || naturalWidth))} px` :
+        decision === 'cutout' ? `${decision}, ${Math.round(100 * hiddenPart)}% of rgb(${fill})` : decision;
 };
 const previous = new Map(fs.existsSync(decisionsFile) ? readJSON(decisionsFile).map((image) => [image.file, describe(image)]) : []);
 
-const source = fs.readFileSync(path.join(import.meta.dirname, '../../src/inject/dynamic-theme/ink-analysis.ts'), 'utf8');
-const script = `${stripTypeScriptTypes(source).replaceAll('export ', '')}
+const readFunction = (file, name) => {
+    const source = fs.readFileSync(path.join(import.meta.dirname, '../../src/inject/dynamic-theme', file), 'utf8');
+    return `const ${name} = (() => { ${stripTypeScriptTypes(source).replace(/^import .*$/gm, '').replaceAll('export ', '')}; return ${name}; })();`;
+};
+const script = `${readFunction('ink-analysis.ts', 'analyzeInk')}
+${readFunction('cutout-analysis.ts', 'analyzeCutout')}
 window.analyze = async (url) => {
     const image = new Image();
     image.src = url;
@@ -27,7 +33,7 @@ window.analyze = async (url) => {
     if (!naturalWidth || !naturalHeight) {
         return null;
     }
-    // As in loadInk() and readInk()
+    // As in loadAnalysis() and analyzeImage()
     const scale = Math.min(1, Math.sqrt(512 * 256 / (naturalWidth * naturalHeight)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(naturalWidth * scale));
@@ -38,7 +44,11 @@ window.analyze = async (url) => {
     const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
     const start = performance.now();
     const ink = analyzeInk(data, canvas.width, canvas.height);
-    return {ink, naturalWidth, naturalHeight, duration: performance.now() - start};
+    const cutout = ink ? null : analyzeCutout(data, canvas.width, canvas.height);
+    const duration = performance.now() - start;
+    const fill = cutout && [cutout.fill.r, cutout.fill.g, cutout.fill.b];
+    const hiddenPart = cutout && cutout.mask.filter((opacity) => opacity < 128).length / cutout.mask.length;
+    return {ink, fill, hiddenPart, naturalWidth, naturalHeight, duration};
 };`;
 
 const base = await serve(corpus);
@@ -55,7 +65,7 @@ await Promise.all(Array.from({length: PARTS}, async (_, part) => {
             new Promise((resolve) => setTimeout(resolve, 5000)),
         ]);
         const {ink, ...rest} = result ?? {};
-        const decision = !result ? 'failed' : !ink ? 'none' : ink.hasLightNeighbors ? 'near transparency' : 'all';
+        const decision = !result ? 'failed' : rest.fill ? 'cutout' : !ink ? 'none' : ink.hasLightNeighbors ? 'near transparency' : 'all';
         results.push({...images[i], ...rest, lineThickness: ink?.lineThickness ?? null, decision});
     }
     browser.process().kill();
@@ -63,7 +73,7 @@ await Promise.all(Array.from({length: PARTS}, async (_, part) => {
 results.sort((a, b) => a.file.localeCompare(b.file));
 fs.writeFileSync(decisionsFile, JSON.stringify(results));
 
-for (const decision of ['none', 'all', 'near transparency', 'failed']) {
+for (const decision of ['none', 'all', 'near transparency', 'cutout', 'failed']) {
     const found = results.filter((result) => result.decision === decision);
     console.log(`${decision}: ${found.length}, inverted by a site fix: ${found.filter(({isInverted}) => isInverted).length}`);
 }

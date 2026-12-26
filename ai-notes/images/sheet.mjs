@@ -35,9 +35,10 @@ async function shoot(isDark) {
     if (isDark) {
         await page.addScriptTag({path: path.resolve(darkreader)});
         await page.evaluate(() => window.DarkReader.enable({mode: 1}));
-        const inkCount = shown.filter(({decision}) => decision === 'all' || decision === 'near transparency').length;
-        await page.waitForFunction((n) => document.querySelectorAll('[data-darkreader-ink]').length >= n, {timeout: 15000}, inkCount)
-            .catch(() => console.log(`Less than ${inkCount} images were changed`));
+        // Only white, or the color that the page has behind the image, is cut out
+        const changedCount = shown.filter(({decision, fill}) => /all|near/.test(decision) || (decision === 'cutout' && Math.min(...fill) >= 250)).length;
+        await page.waitForFunction((n) => document.querySelectorAll('[data-darkreader-ink], [data-darkreader-cutout]').length >= n, {timeout: 15000}, changedCount)
+            .catch(() => console.log(`Less than ${changedCount} images were changed`));
         await new Promise((resolve) => setTimeout(resolve, 500));
     }
     return await page.screenshot({encoding: 'base64'});

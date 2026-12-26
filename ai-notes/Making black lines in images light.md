@@ -43,7 +43,7 @@
 - An invisible or transparent image or canvas over the page also counts as "a larger image", so the images inside of its area stay as they are, unless they are on an opaque panel.
 - A filter that the page sets later (hover, disabled) has no effect on a changed image, and an image that had a filter at first isn't checked again. The same goes for `INVERT` rules that are removed in the developer tools: reload the page.
 - A light picture that is a CSS background without `cover` isn't noticed.
-- Chrome downloads images from servers without CORS headers a second time, through the background page, also if they turn out to be opaque. JPEGs are recognized by name.
+- Chrome downloads images from servers without CORS headers a second time, through the background page, also if they turn out to be opaque. For JPEGs, see [Hiding the white around products](<Hiding the white around products.md>).
 - Exported CSS doesn't include the filters.
 - Letters thicker than 5% of the image can get patchy if there are light colors next to other black parts (Strimzi's logo on landscape.cncf.io).
 
