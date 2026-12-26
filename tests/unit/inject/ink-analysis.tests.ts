@@ -1,4 +1,4 @@
-import {analyzeInk, isAnimatedImage, isOpaqueImage} from '../../../src/inject/dynamic-theme/ink-analysis';
+import {analyzeInk, isOpaqueImage, isStillImage} from '../../../src/inject/dynamic-theme/ink-analysis';
 import {createTestImage} from '../support/test-image';
 import type {Color} from '../support/test-image';
 
@@ -138,15 +138,20 @@ test('Recognizes opaque images by their headers', () => {
     expect(isOpaqueImage(Buffer.from([]))).toBe(false);
 });
 
-test('Recognizes animated images by their headers', () => {
-    expect(isAnimatedImage(Buffer.from('GIF89a\0\0\0\0\0\0\0!\xFF\x0BNETSCAPE2.0', 'latin1'))).toBe(true);
-    expect(isAnimatedImage(Buffer.from('GIF89a\0\0\0\0\0\0\0,', 'latin1'))).toBe(false);
-    expect(isAnimatedImage(createPNG(6, 'acTL', 'IDAT'))).toBe(true);
-    expect(isAnimatedImage(createPNG(6, 'IDAT', 'acTL'))).toBe(false);
-    expect(isAnimatedImage(createWebP('VP8X', 0x02))).toBe(true);
-    expect(isAnimatedImage(createWebP('VP8X', 0x10))).toBe(false);
-    expect(isAnimatedImage(createWebP('VP8L', 0x02))).toBe(false);
-    expect(isAnimatedImage(Buffer.from('\0\0\0\x1Cftypavis'))).toBe(true);
-    expect(isAnimatedImage(Buffer.from('\0\0\0\x1Cftypavif'))).toBe(false);
-    expect(isAnimatedImage(Buffer.from([]))).toBe(false);
+test('Recognizes images with one frame by their headers', () => {
+    const gif = (...blocks: string[]) => Buffer.from(`GIF89a\0\0\0\0\0\0\0${blocks.join('')}`, 'latin1');
+    expect(isStillImage(gif(','))).toBe(true);
+    expect(isStillImage(gif('!\xF9\x04\x01\0\0\0\0', ','))).toBe(true);
+    expect(isStillImage(gif('!\xF9\x04\x01\x0A\0\0\0', ','))).toBe(false);
+    expect(isStillImage(gif('!\xFF\x0BNETSCAPE2.0', ','))).toBe(false);
+    expect(isStillImage(createPNG(6, 'IDAT', 'acTL'))).toBe(true);
+    expect(isStillImage(createPNG(6, 'acTL', 'IDAT'))).toBe(false);
+    expect(isStillImage(createWebP('VP8 ', 0x02))).toBe(true);
+    expect(isStillImage(createWebP('VP8X', 0x10))).toBe(true);
+    expect(isStillImage(createWebP('VP8X', 0x02))).toBe(false);
+    expect(isStillImage(Buffer.from('\0\0\0\x1Cftypavif'))).toBe(true);
+    expect(isStillImage(Buffer.from('\0\0\0\x1Cftypavis'))).toBe(false);
+    expect(isStillImage(Buffer.from('\xFF\xD8\xFF\xE0', 'latin1'))).toBe(true);
+    expect(isStillImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe(false);
+    expect(isStillImage(Buffer.from([]))).toBe(false);
 });

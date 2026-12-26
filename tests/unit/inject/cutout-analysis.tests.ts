@@ -73,6 +73,12 @@ test('Ignores images without a border of one color', () => {
     expect(closeUp.fill(3, 0, WIDTH - 3, HEIGHT, RED).analyze()).toBeNull();
 });
 
+test('Ignores photos with a white sky', () => {
+    expect(createImage().fill(0, 45, WIDTH, HEIGHT - 45, RED).analyze()).toBeNull();
+    // An object can hide one corner
+    expect(createImage().fill(60, 45, 40, HEIGHT - 45, RED).analyze()).not.toBeNull();
+});
+
 test('Ignores transparent images', () => {
     expect(createImage([255, 255, 255, 0]).fill(30, 20, 40, 40, RED).analyze()).toBeNull();
 });

@@ -37,17 +37,12 @@ function svgToDataURL(svg: string) {
 const axes = '<path d="M10,0 v70 h90" fill="none" stroke="black" stroke-width="4" />';
 const labeledBox = '<rect fill="#ccddff" x="20" y="10" width="70" height="50" /><path d="M30,20 v30 m10,0 v-30 m10,0 v30 m10,0 v-30" stroke="black" stroke-width="4" />';
 
-function createProduct(background: string) {
-    return createSVG(`<rect fill="${background}" width="100%" height="100%" /><circle fill="red" cx="50" cy="40" r="30" />`);
-}
-
 const images = {
     plot: createSVG(axes, '<path d="M20,60 L90,10" stroke="red" stroke-width="4" />'),
     diagram: createSVG(axes, labeledBox),
     htmlPlot: createSVG(axes, '<foreignObject width="9" height="9"><p xmlns="http://www.w3.org/1999/xhtml">1</p></foreignObject>'),
     lightPlot: createSVG(axes.replace('black', 'white')),
     opaquePlot: createSVG('<rect fill="white" width="100%" height="100%" />', axes),
-    product: createProduct('white'),
 };
 
 function addImage(src: string, parent: ParentNode = container) {
@@ -312,6 +307,24 @@ describe('IMAGE INK', () => {
 });
 
 describe('IMAGE CUTOUT', () => {
+    function createPNG(...rects: Array<[color: string, x: number, y: number, width: number, height: number]>) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 100;
+        canvas.height = 80;
+        const context = canvas.getContext('2d')!;
+        rects.forEach(([color, ...rect]) => {
+            context.fillStyle = color;
+            context.fillRect(...rect);
+        });
+        return canvas.toDataURL();
+    }
+
+    function createProduct(background: string) {
+        return createPNG([background, 0, 0, 100, 80], ['red', 20, 10, 60, 60]);
+    }
+
+    const product = createProduct('white');
+
     async function waitForCutouts(...elements: Element[]) {
         await waitFor(() => elements.every((element) => element.hasAttribute(CUTOUT_ATTR)));
     }
@@ -329,7 +342,7 @@ describe('IMAGE CUTOUT', () => {
     }
 
     it('should hide the white around an object', async () => {
-        const image = addImage(svgToDataURL(images.product));
+        const image = addImage(product);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
         expect(await getMaskOpacity(image, [2, 2], [50, 40], [97, 77])).toEqual([0, 255, 0]);
@@ -338,9 +351,9 @@ describe('IMAGE CUTOUT', () => {
     });
 
     it('should fit the mask to the image', async () => {
-        const contain = addImage(svgToDataURL(images.product));
+        const contain = addImage(product);
         contain.style.cssText = 'height: 100px; object-fit: contain; width: 200px;';
-        const cover = addImage(svgToDataURL(images.product));
+        const cover = addImage(product);
         cover.style.cssText = 'height: 100px; object-fit: cover; width: 200px;';
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(contain, cover);
@@ -350,7 +363,7 @@ describe('IMAGE CUTOUT', () => {
 
     it('should hide another color only if the page has it behind the image', async () => {
         container.innerHTML = '<div style="background: #dde6ee"></div><div style="background: #eedddd"></div>';
-        const [same, other] = Array.from(container.children, (panel) => addImage(svgToDataURL(createProduct('#dde6ee')), panel));
+        const [same, other] = Array.from(container.children, (panel) => addImage(createProduct('#dde6ee'), panel));
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(same);
         await waitForPreviousImages();
@@ -358,9 +371,9 @@ describe('IMAGE CUTOUT', () => {
     });
 
     it('should not change images that have boxes, or are over pictures, small or animated', async () => {
-        const product = svgToDataURL(images.product);
         container.innerHTML = multiline(
             `<img src="${product}" style="border: 1px solid gray">`,
+            `<img src="${product}" style="border-bottom: 1px solid gray">`,
             `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
             `<img src="${product}" style="object-fit: contain; object-position: left">`,
             `<img src="${product}" width="20">`,
@@ -376,9 +389,9 @@ describe('IMAGE CUTOUT', () => {
 
     it('should stop downloading photos from an origin that has nothing else', async () => {
         const getJPEGURL = (id: number, host: string) => {
-            return `${getEchoURL(images.product, 'image/svg+xml').replace('localhost:9966/echo', `${host}:9966/echo.jpg`)}&id=${id}`;
+            return `${getEchoURL(images.opaquePlot, 'image/svg+xml').replace('localhost:9966/echo', `${host}:9966/echo.jpg`)}&id=${id}`;
         };
-        const photo = svgToDataURL(createSVG('<rect fill="green" width="100%" height="50%" /><rect fill="blue" y="50%" width="100%" height="50%" />'));
+        const photo = createPNG(['green', 0, 0, 100, 40], ['blue', 0, 40, 100, 40]);
         stubChromeRuntimeMessage();
         const downloads: string[] = [];
         const {sendMessage} = chrome.runtime;
@@ -400,7 +413,7 @@ describe('IMAGE CUTOUT', () => {
             await showImages('localhost', Array(12).fill(photo));
             expect(downloads.length).toBe(8);
             downloads.splice(0);
-            await showImages('127.0.0.1', Array(12).fill(svgToDataURL(images.product)));
+            await showImages('127.0.0.1', Array(12).fill(product));
             expect(downloads.length).toBe(12);
             expect(container.querySelectorAll(`[${CUTOUT_ATTR}]`).length).toBe(12);
         } finally {
@@ -409,7 +422,7 @@ describe('IMAGE CUTOUT', () => {
     });
 
     it('should not override an important mask', async () => {
-        const image = addImage(svgToDataURL(images.product));
+        const image = addImage(product);
         image.classList.add('original');
         const fixes = {url: ['*'], invert: [], css: '.original { mask: none !important; }', ignoreInlineStyle: [], ignoreImageAnalysis: []} as unknown as DynamicThemeFix;
         createOrUpdateDynamicTheme(theme, [fixes], false);
@@ -419,7 +432,7 @@ describe('IMAGE CUTOUT', () => {
 
     it('should handle images inside of shadow roots', async () => {
         const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
-        const image = addImage(svgToDataURL(images.product), shadowRoot);
+        const image = addImage(product, shadowRoot);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
         expect(getComputedStyle(image).maskImage).toContain('url(');
@@ -429,7 +442,7 @@ describe('IMAGE CUTOUT', () => {
     });
 
     it('should react to changed images and themes', async () => {
-        const image = addImage(svgToDataURL(images.product));
+        const image = addImage(product);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
 
@@ -441,7 +454,7 @@ describe('IMAGE CUTOUT', () => {
         await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
         expect(getComputedStyle(image).maskImage).toBe('none');
 
-        image.src = svgToDataURL(images.product);
+        image.src = product;
         await waitForCutouts(image);
         createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
         expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);

@@ -10,7 +10,7 @@ import {logInfo, logWarn} from '../utils/log';
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import {areMasksAllowed, cleanCutouts, createCutout, CUTOUT_ATTR, getCutoutId, getCutoutRule, getMaskSize, canHideFill, isWhite} from './image-cutout';
 import type {Cutout} from './image-cutout';
-import {analyzeInk, INK_CHANNELS, isAnimatedImage, isOpaqueImage} from './ink-analysis';
+import {analyzeInk, INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
 import {modifyForegroundColor} from './modify-colors';
 
@@ -234,16 +234,32 @@ async function waitForOtherImages<T>(load: () => Promise<T>) {
 
 const HEADER_SIZE = 4096;
 
-async function readHeader(blob: Blob) {
-    return new Uint8Array(await blob.slice(0, HEADER_SIZE).arrayBuffer());
+async function readHeader(response: Response) {
+    const reader = response.body!.getReader();
+    const header: number[] = [];
+    while (header.length < HEADER_SIZE) {
+        const {done, value} = await reader.read();
+        if (done) {
+            break;
+        }
+        header.push(...value.subarray(0, HEADER_SIZE));
+    }
+    // Firefox could be downloading the image again
+    reader.cancel();
+    return new Uint8Array(header);
 }
 
-async function isAnimated(url: string) {
-    if (matchesPath(url, jpegRegex) || matchesPath(url, svgRegex)) {
+// A mask would fit only one of the frames, and an SVG could be animated too
+async function isStill(url: string) {
+    if (matchesPath(url, jpegRegex)) {
+        return true;
+    }
+    try {
+        const response = url.startsWith('data:') ? new Response(tryConvertDataURLToBlobSync(url)) : await fetch(url, {cache: 'force-cache'});
+        return isStillImage(await readHeader(response));
+    } catch (err) {
         return false;
     }
-    const blob = url.startsWith('data:') ? tryConvertDataURLToBlobSync(url) : await (await fetch(url, {cache: 'force-cache'})).blob();
-    return !blob || isAnimatedImage(await readHeader(blob));
 }
 
 const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
@@ -280,7 +296,7 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
         return null;
     }
     const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
-    const header = await readHeader(blob);
+    const header = await readHeader(new Response(blob));
     if (isOpaqueImage(header) && !await canUseOpaqueImage(pixelsCount)) {
         return null;
     }
@@ -288,10 +304,9 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
         await loadImage(await readResponseAsDataURL(new Response(blob))) :
         // This decodes the image without blocking the page
         await createImageBitmap(blob, {resizeWidth: width, resizeHeight: height, resizeQuality: 'medium'});
-    return {image, isAnimated: isAnimatedImage(header)};
+    return {image, canHaveCutout: isStillImage(header)};
 }
 
-// A mask would fit only one of the frames
 function withoutCutout(analysis: ImageAnalysis): ImageAnalysis {
     return {...analysis, cutout: null};
 }
@@ -320,12 +335,12 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
             const analysis = await analyzeImageWhenIdle(image, width, height);
             // Otherwise another image could be loaded while waiting
             if (image.currentSrc === url) {
-                return analysis.cutout && await isAnimated(url) ? withoutCutout(analysis) : analysis;
+                return !analysis.cutout || await isStill(url) ? analysis : withoutCutout(analysis);
             }
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
-                return await analyzeImageWhenIdle(copy, width, height);
+                return withoutCutout(await analyzeImageWhenIdle(copy, width, height));
             }
         }
     } catch (err) {
@@ -338,7 +353,7 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
         return null;
     }
     const analysis = await analyzeImageWhenIdle(readable.image, width, height);
-    return readable.isAnimated ? withoutCutout(analysis) : analysis;
+    return readable.canHaveCutout ? analysis : withoutCutout(analysis);
 }
 
 function getAnalysis(image: HTMLImageElement, url: string) {

@@ -38,8 +38,8 @@ const maskSizes: Record<string, string> = {
 
 // Returns null if the mask couldn't have the position of the image, or if the page draws a box around it
 export function getMaskSize(image: HTMLImageElement, {width, height}: DOMRect): string | null {
-    const {borderTopWidth, boxShadow, maskImage, objectFit, objectPosition} = getComputedStyle(image);
-    const isPlain = borderTopWidth === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
+    const {borderWidth, boxShadow, maskImage, objectFit, objectPosition} = getComputedStyle(image);
+    const isPlain = borderWidth === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
     return isPlain && width >= MIN_SIZE && height >= MIN_SIZE ? maskSizes[objectFit] ?? null : null;
 }
 

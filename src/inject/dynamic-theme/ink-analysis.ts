@@ -192,12 +192,18 @@ export function isOpaqueImage(header: Uint8Array): boolean {
 }
 
 /**
- * Recognizes images that contain more than one frame by the first bytes of a file.
+ * Recognizes raster images that have only one frame by the first bytes of a file.
  */
-export function isAnimatedImage(header: Uint8Array): boolean {
+export function isStillImage(header: Uint8Array): boolean {
     const text = String.fromCharCode(...header);
-    return (text.startsWith('GIF') && text.includes('NETSCAPE')) ||
-        (text.startsWith('\x89PNG') && /acTL|IDAT/.exec(text)?.[0] === 'acTL') ||
-        (text.startsWith('RIFF') && text.startsWith('WEBPVP8X', 8) && Boolean(header[20] & 0x02)) ||
-        text.startsWith('ftypavis', 4);
+    if (text.startsWith('GIF')) {
+        // Animations have a delay between the frames, or are repeated
+        const delay = text.split('!\xF9\x04')[1]?.slice(1, 3) ?? '\0\0';
+        return delay === '\0\0' && !text.includes('NETSCAPE');
+    }
+    if (text.startsWith('RIFF') && text.startsWith('WEBP', 8)) {
+        return !text.startsWith('VP8X', 12) || !(header[20] & 0x02);
+    }
+    return text.startsWith('\xFF\xD8\xFF') || text.startsWith('ftypavif', 4) ||
+        (text.startsWith('\x89PNG') && /acTL|IDAT/.exec(text)?.[0] !== 'acTL');
 }

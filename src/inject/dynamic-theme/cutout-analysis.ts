@@ -11,6 +11,7 @@ const MAX_FILL_DIFFERENCE = 6;
 const MAX_FLAT_FILL_DIFFERENCE = 2;
 const MIN_FILL_BORDER_PART = 0.5;
 const MIN_FLAT_BORDER_PART = 0.5;
+const MIN_FILL_CORNERS_COUNT = 3;
 const MIN_FILL_PART = 0.04;
 
 const MAX_SPECK_PART = 0.0005;
@@ -87,7 +88,10 @@ export function analyzeCutout(data: Uint8ClampedArray, width: number, height: nu
         fillBorderCount += Number(difference <= MAX_FILL_DIFFERENCE);
         flatBorderCount += Number(difference <= MAX_FLAT_FILL_DIFFERENCE);
     }
-    if (fillBorderCount < MIN_FILL_BORDER_PART * border.length || flatBorderCount < MIN_FLAT_BORDER_PART * fillBorderCount) {
+    // White at the top of a photo is the sky
+    const corners = [0, width - 1, pixelsCount - width, pixelsCount - 1];
+    const fillCornersCount = corners.filter((i) => getDifference(i) <= MAX_FILL_DIFFERENCE).length;
+    if (fillCornersCount < MIN_FILL_CORNERS_COUNT || fillBorderCount < MIN_FILL_BORDER_PART * border.length || flatBorderCount < MIN_FLAT_BORDER_PART * fillBorderCount) {
         return null;
     }
 
@@ -161,8 +165,7 @@ export function analyzeCutout(data: Uint8ClampedArray, width: number, height: nu
             spread(states, NARROW, FILLED);
         }
     }
-    let filledCount = queueEnd;
-    if (filledCount < MIN_FILL_PART * pixelsCount) {
+    if (queueEnd < MIN_FILL_PART * pixelsCount) {
         return null;
     }
 
@@ -191,7 +194,6 @@ export function analyzeCutout(data: Uint8ClampedArray, width: number, height: nu
     forEachPiece(pieces, 1, (area) => {
         if (area < MAX_SPECK_PART * pixelsCount && queue.subarray(0, area).every((i) => differences[i] < MIN_LETTER_DIFFERENCE)) {
             queue.subarray(0, area).forEach((i) => states[i] = FILLED);
-            filledCount += area;
         }
     });
 
