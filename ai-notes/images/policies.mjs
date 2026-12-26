@@ -1,6 +1,6 @@
-// Shows an image with a cutout on pages with different content security policies. If a policy blocks the mask,
-// there must be no mask, or the image isn't displayed. The tests in Karma can't find such problems: styles of
-// content scripts have other rules than those of the page.
+// Shows a product on white on pages with different content security policies. If a policy blocks the data of the
+// filter, the image must look the same as without Dark Reader (Firefox), or the filter must work anyway (Chrome,
+// as the content script sets its URL). The tests in Karma can't find such problems.
 //
 //   node policies.mjs EXTENSION_DIR IMAGE.jpg [chrome|firefox]    (executable: CHROME_BIN or FIREFOX_BIN)
 import fs from 'node:fs';
@@ -41,12 +41,40 @@ if (browserName === 'firefox') {
 } else {
     browser = await launchWithExtension(extension);
 }
+
+// Returns the lightness of an image at its corner, and the largest difference from it
+async function getColors(screenshot) {
+    const page = await browser.newPage();
+    const colors = await page.evaluate(async (url) => {
+        const image = new Image();
+        image.src = url;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const values = context.getImageData(0, 0, image.width, image.height).data.filter((_, i) => i % 4 === 1);
+        const corner = values[3 * image.width + 3];
+        return {corner, difference: Math.max(...values.map((value) => Math.abs(value - corner)))};
+    }, `data:image/png;base64,${screenshot}`);
+    await page.close();
+    return colors;
+}
+
 for (const [policy, isAllowed] of Object.entries(policies)) {
     const page = await browser.newPage();
     await page.goto(`http://localhost:${server.address().port}/?${new URLSearchParams({policy})}`);
     await new Promise((resolve) => setTimeout(resolve, 2500));
     const count = await page.evaluate(() => document.querySelectorAll('[data-darkreader-cutout]').length);
-    console.log(count === (isAllowed ? 3 : 0) ? 'ok   ' : 'WRONG', `${count} masks with ${policy}`);
+    const box = await page.evaluate(() => {
+        const {x, y, width, height} = document.images[2].getBoundingClientRect();
+        return {x, y, width, height};
+    });
+    const {corner, difference} = await getColors(await page.screenshot({clip: box, encoding: 'base64'}));
+    const isOriginal = !isAllowed && count === 0 && corner > 240;
+    const isRight = (isOriginal || (count === 3 && corner < 60)) && difference > 60;
+    console.log(isRight ? 'ok   ' : 'WRONG', `${count} filters, white became ${corner}, object differs by ${difference}: ${policy}`);
     await page.close();
 }
 await browser.close();
