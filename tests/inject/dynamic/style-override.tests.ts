@@ -61,6 +61,55 @@ describe('STYLE ELEMENTS', () => {
         expect((override.cssRules[1] as CSSStyleRule).style.getPropertyValue('color')).toBe('var(--darkreader-text-000000, #ffffff)');
     });
 
+    describe('root background', () => {
+        const defaultBackground = 'rgb(24, 26, 27)';
+        const getBackgrounds = () => [document.documentElement, document.body].map((el) => getComputedStyle(el).backgroundColor);
+
+        afterEach(() => {
+            document.documentElement.removeAttribute('data-theme');
+        });
+
+        it('should match the body when the page sets the same color for both', () => {
+            container.innerHTML = '<style>:root[data-theme="dark"] { background-color: black; } body { background-color: black; height: 100%; }</style>';
+            document.documentElement.setAttribute('data-theme', 'dark');
+            createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+            expect(getBackgrounds()).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
+        });
+
+        it('should follow the theme of the page', () => {
+            container.innerHTML = multiline(
+                '<style>',
+                '    :root { --bg: white; }',
+                '    :root[data-theme="dark"] { --bg: black; }',
+                '    html, .page { background-color: var(--bg); }',
+                '    html[data-theme="none"] { background-color: transparent; }',
+                '</style>',
+            );
+            createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+            expect(getBackgrounds()).toEqual([defaultBackground, defaultBackground]);
+            document.documentElement.setAttribute('data-theme', 'dark');
+            expect(getBackgrounds()).toEqual(['rgb(0, 0, 0)', 'rgb(0, 0, 0)']);
+            document.documentElement.setAttribute('data-theme', 'none');
+            expect(getBackgrounds()).toEqual([defaultBackground, defaultBackground]);
+        });
+
+        it('should be the default one when the page has no solid color for it', () => {
+            for (const css of [
+                'body { color: black; }',
+                'html { background-color: white; }',
+                'html { background: none; }',
+                'html { background-color: rgba(0, 0, 0, 0.5); }',
+                'html { background-color: currentcolor; }',
+                'html .page, html > main { background-color: black; }',
+            ]) {
+                container.innerHTML = `<style>${css}</style>`;
+                createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+                expect(getBackgrounds()).withContext(css).toEqual([defaultBackground, defaultBackground]);
+                removeDynamicTheme();
+            }
+        });
+    });
+
     it('should override User Agent style', async () => {
         container.innerHTML = multiline(
             '<span>Text</span>',

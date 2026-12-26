@@ -5,7 +5,7 @@ import {createAsyncTasksQueue} from '../../utils/throttle';
 import {iterateColorRules, iterateColorRuleDeclarations, isMediaRule, isLayerRule, isContainerRule, isStyleRule} from './css-rules';
 import {themeCacheKeys} from './modify-colors';
 import type {ModifiableCSSDeclaration, ModifiableCSSRule} from './modify-css';
-import {cancelAsyncModification, getModifiableCSSDeclaration} from './modify-css';
+import {cancelAsyncModification, getModifiableCSSDeclaration, getRootBackgroundDeclaration} from './modify-css';
 import {hasInsertedVarValues, variablesStore} from './variables';
 import type {CSSVariableModifier} from './variables';
 
@@ -238,6 +238,10 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         const mod = getModifiableCSSDeclaration(property, value, rule, variablesStore, ignoreImageAnalysis, isAsyncCancelled, hasImportant);
                         if (mod) {
                             modDecs!.push(mod);
+                            const rootBackground = getRootBackgroundDeclaration(mod, rule.selectorText);
+                            if (rootBackground) {
+                                modDecs!.push(rootBackground);
+                            }
                         }
                     });
                 }
@@ -489,7 +493,7 @@ export function createStyleSheetModifier(): StyleSheetModifier {
                         const modified = value(theme);
                         if (modified instanceof Promise) {
                             handleAsyncDeclaration(property, modified, important, sourceValue);
-                        } else if (property.startsWith('--')) {
+                        } else if (property.startsWith('--') && typeof modified !== 'string') {
                             handleVarDeclarations(property, modified as any, important, sourceValue);
                         } else {
                             const readyDec = {property, value: modified as string, important, sourceValue};

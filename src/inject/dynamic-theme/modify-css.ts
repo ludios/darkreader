@@ -142,6 +142,27 @@ export function getModifiableCSSDeclaration(
     return {property, value: modifier, important: canBeImportant && getPriority(rule.style, property), sourceValue: value};
 }
 
+const rootBackgroundVariable = '--darkreader-root-background';
+const rootSelectorRegex = /(^|,)\s*(html|:root)(?![\w-])[^\s>+~,]*\s*(,|$)/i;
+
+/**
+ * The background of the root element is forced, see `getModifiedUserAgentStyle()`.
+ * This passes the color that the page has set for it, so that it matches the rest of the page.
+ */
+export function getRootBackgroundDeclaration(declaration: ModifiableCSSDeclaration, selectorText: string): ModifiableCSSDeclaration | null {
+    const {property, value, sourceValue} = declaration;
+    if ((property !== 'background-color' && property !== 'background') || !rootSelectorRegex.test(selectorText)) {
+        return null;
+    }
+    let canBeUsed = false;
+    if (property === 'background-color') {
+        const rgb = parseColorWithCache(sourceValue);
+        canBeUsed = rgb ? (rgb.a ?? 1) === 1 : sourceValue.includes('var(');
+    }
+    // `initial` brings the default background back
+    return {...declaration, property: rootBackgroundVariable, value: canBeUsed ? value : 'initial'};
+}
+
 function joinSelectors(...selectors: string[]) {
     return selectors.filter(Boolean).join(', ');
 }
@@ -153,8 +174,12 @@ const hostsWithOddScrollbars = [
 export function getModifiedUserAgentStyle(theme: Theme, isIFrame: boolean, styleSystemControls: boolean): string {
     const lines: string[] = [];
     if (!isIFrame) {
+        const rootBackground = `var(${rootBackgroundVariable}, ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)})`;
         lines.push('html {');
-        lines.push(`    background-color: ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)} !important;`);
+        lines.push(`    background-color: ${rootBackground} !important;`);
+        lines.push('}');
+        lines.push('body {');
+        lines.push(`    background-color: ${rootBackground};`);
         lines.push('}');
     }
     // color-scheme can change the background of an iframe
@@ -167,9 +192,8 @@ export function getModifiedUserAgentStyle(theme: Theme, isIFrame: boolean, style
         lines.push(`    color-scheme: dark !important;`);
         lines.push('}');
     }
-    const bgSelectors = joinSelectors(isIFrame ? '' : 'html, body', styleSystemControls ? 'input, textarea, select, button, dialog' : '');
-    if (bgSelectors) {
-        lines.push(`${bgSelectors} {`);
+    if (styleSystemControls) {
+        lines.push('input, textarea, select, button, dialog {');
         lines.push(`    background-color: ${modifyBackgroundColor({r: 255, g: 255, b: 255}, theme)};`);
         lines.push('}');
     }
