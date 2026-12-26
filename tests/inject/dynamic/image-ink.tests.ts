@@ -13,6 +13,7 @@ const theme = {
 };
 
 const INK_ATTR = 'data-darkreader-ink';
+const CUTOUT_ATTR = 'data-darkreader-cutout';
 let container: HTMLElement;
 
 beforeEach(() => {
@@ -36,12 +37,17 @@ function svgToDataURL(svg: string) {
 const axes = '<path d="M10,0 v70 h90" fill="none" stroke="black" stroke-width="4" />';
 const labeledBox = '<rect fill="#ccddff" x="20" y="10" width="70" height="50" /><path d="M30,20 v30 m10,0 v-30 m10,0 v30 m10,0 v-30" stroke="black" stroke-width="4" />';
 
+function createProduct(background: string) {
+    return createSVG(`<rect fill="${background}" width="100%" height="100%" /><circle fill="red" cx="50" cy="40" r="30" />`);
+}
+
 const images = {
     plot: createSVG(axes, '<path d="M20,60 L90,10" stroke="red" stroke-width="4" />'),
     diagram: createSVG(axes, labeledBox),
     htmlPlot: createSVG(axes, '<foreignObject width="9" height="9"><p xmlns="http://www.w3.org/1999/xhtml">1</p></foreignObject>'),
     lightPlot: createSVG(axes.replace('black', 'white')),
     opaquePlot: createSVG('<rect fill="white" width="100%" height="100%" />', axes),
+    product: createProduct('white'),
 };
 
 function addImage(src: string, parent: ParentNode = container) {
@@ -111,6 +117,7 @@ describe('IMAGE INK', () => {
         await waitForPreviousImages();
         expect(light.hasAttribute(INK_ATTR)).toBe(false);
         expect(opaque.hasAttribute(INK_ATTR)).toBe(false);
+        expect(opaque.hasAttribute(CUTOUT_ATTR)).toBe(false);
     });
 
     it('should not change images that have filters, or are over other images or light colors', async () => {
@@ -301,5 +308,149 @@ describe('IMAGE INK', () => {
         removeDynamicTheme();
         expect(image.hasAttribute(INK_ATTR)).toBe(false);
         expect(getComputedStyle(image).filter).toBe('none');
+    });
+});
+
+describe('IMAGE CUTOUT', () => {
+    async function waitForCutouts(...elements: Element[]) {
+        await waitFor(() => elements.every((element) => element.hasAttribute(CUTOUT_ATTR)));
+    }
+
+    async function getMaskOpacity(image: HTMLImageElement, ...points: Array<[x: number, y: number]>) {
+        const mask = new Image();
+        mask.src = /^url\("(.*)"\)$/.exec(getComputedStyle(image).maskImage)![1];
+        await mask.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = mask.naturalWidth;
+        canvas.height = mask.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(mask, 0, 0);
+        return points.map(([x, y]) => context.getImageData(x, y, 1, 1).data[3]);
+    }
+
+    it('should hide the white around an object', async () => {
+        const image = addImage(svgToDataURL(images.product));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        expect(await getMaskOpacity(image, [2, 2], [50, 40], [97, 77])).toEqual([0, 255, 0]);
+        expect(getComputedStyle(image).maskSize).toBe('100% 100%');
+        expect(image.hasAttribute(INK_ATTR)).toBe(false);
+    });
+
+    it('should fit the mask to the image', async () => {
+        const contain = addImage(svgToDataURL(images.product));
+        contain.style.cssText = 'height: 100px; object-fit: contain; width: 200px;';
+        const cover = addImage(svgToDataURL(images.product));
+        cover.style.cssText = 'height: 100px; object-fit: cover; width: 200px;';
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(contain, cover);
+        expect(getComputedStyle(contain).maskSize).toBe('contain');
+        expect(getComputedStyle(cover).maskSize).toBe('cover');
+    });
+
+    it('should hide another color only if the page has it behind the image', async () => {
+        container.innerHTML = '<div style="background: #dde6ee"></div><div style="background: #eedddd"></div>';
+        const [same, other] = Array.from(container.children, (panel) => addImage(svgToDataURL(createProduct('#dde6ee')), panel));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(same);
+        await waitForPreviousImages();
+        expect(other.hasAttribute(CUTOUT_ATTR)).toBe(false);
+    });
+
+    it('should not change images that have boxes, or are over pictures, small or animated', async () => {
+        const product = svgToDataURL(images.product);
+        container.innerHTML = multiline(
+            `<img src="${product}" style="border: 1px solid gray">`,
+            `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
+            `<img src="${product}" style="object-fit: contain; object-position: left">`,
+            `<img src="${product}" width="20">`,
+            `<div style="background-image: url('${product}')"><img src="${product}"></div>`,
+            `<div style="position: relative"><img src="${svgToDataURL(images.opaquePlot)}"><img src="${product}" style="left: 0; position: absolute"></div>`,
+            '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAwCAMAAAB64Ok7AAAACVBMVEX////cAAAAAMiOEj+LAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAA8AAAAMAAAAAAAAAAAAAEAAgAAI93GcAAAACNJREFUeNrtyzERAAAIBKC3f2kbOHsKOwn8UCNZlmV5W4YrGiHgAtHthXVwAAAAGmZjVEwAAAABAAAAPAAAADAAAAAAAAAAAAABAAIAALiuLKQAAAAoZmRBVAAAAAJ42u3LsQ0AAAgDoMb/j/YDZ6Owk8APNZJlWZa3ZbiiAThQBaGElNqiAAAAAElFTkSuQmCC">',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForPreviousImages();
+        await timeout(100);
+        expect(container.querySelector(`[${CUTOUT_ATTR}]`)).toBeNull();
+    });
+
+    it('should stop downloading photos from an origin that has nothing else', async () => {
+        const getJPEGURL = (id: number, host: string) => {
+            return `${getEchoURL(images.product, 'image/svg+xml').replace('localhost:9966/echo', `${host}:9966/echo.jpg`)}&id=${id}`;
+        };
+        const photo = svgToDataURL(createSVG('<rect fill="green" width="100%" height="50%" /><rect fill="blue" y="50%" width="100%" height="50%" />'));
+        stubChromeRuntimeMessage();
+        const downloads: string[] = [];
+        const {sendMessage} = chrome.runtime;
+        (chrome.runtime as any).sendMessage = (message: any) => {
+            downloads.push(new URL(message.data.url).hostname);
+            sendMessage(message);
+        };
+        const showImages = async (host: string, contents: string[]) => {
+            for (const [i, content] of contents.entries()) {
+                const url = getJPEGURL(i, host);
+                stubBackgroundFetchResponse(url, content);
+                const image = addImage(url);
+                await waitFor(() => image.complete);
+                await waitForPreviousImages();
+                await timeout(50);
+            }
+        };
+        try {
+            createOrUpdateDynamicTheme(theme, null, false);
+            await showImages('localhost', Array(10).fill(photo));
+            expect(downloads.length).toBe(8);
+            downloads.splice(0);
+            await showImages('127.0.0.1', [svgToDataURL(images.product), ...Array(9).fill(photo)]);
+            expect(downloads.length).toBe(10);
+            expect(container.querySelectorAll(`[${CUTOUT_ATTR}]`).length).toBe(1);
+        } finally {
+            resetChromeRuntimeMessageStub();
+        }
+    });
+
+    it('should not override an important mask', async () => {
+        const image = addImage(svgToDataURL(images.product));
+        image.classList.add('original');
+        const fixes = {url: ['*'], invert: [], css: '.original { mask: none !important; }', ignoreInlineStyle: [], ignoreImageAnalysis: []} as unknown as DynamicThemeFix;
+        createOrUpdateDynamicTheme(theme, [fixes], false);
+        await waitForCutouts(image);
+        expect(getComputedStyle(image).maskImage).toBe('none');
+    });
+
+    it('should handle images inside of shadow roots', async () => {
+        const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+        const image = addImage(svgToDataURL(images.product), shadowRoot);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        expect(getComputedStyle(image).maskImage).toContain('url(');
+
+        container.append(image);
+        await waitFor(() => getComputedStyle(image).maskImage !== 'none');
+    });
+
+    it('should react to changed images and themes', async () => {
+        const image = addImage(svgToDataURL(images.product));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+
+        createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#222222'}, null, false);
+        await waitForCutouts(image);
+        expect(getComputedStyle(image).maskImage).toContain('url(');
+
+        image.src = svgToDataURL(images.opaquePlot);
+        await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
+        expect(getComputedStyle(image).maskImage).toBe('none');
+
+        image.src = svgToDataURL(images.product);
+        await waitForCutouts(image);
+        createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        removeDynamicTheme();
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);
+        expect(getComputedStyle(image).maskImage).toBe('none');
     });
 });

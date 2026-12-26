@@ -190,3 +190,14 @@ export function isOpaqueImage(header: Uint8Array): boolean {
     }
     return text.startsWith('\xFF\xD8\xFF');
 }
+
+/**
+ * Recognizes images that contain more than one frame by the first bytes of a file.
+ */
+export function isAnimatedImage(header: Uint8Array): boolean {
+    const text = String.fromCharCode(...header);
+    return (text.startsWith('GIF') && text.includes('NETSCAPE')) ||
+        (text.startsWith('\x89PNG') && /acTL|IDAT/.exec(text)?.[0] === 'acTL') ||
+        (text.startsWith('RIFF') && text.startsWith('WEBPVP8X', 8) && Boolean(header[20] & 0x02)) ||
+        text.startsWith('ftypavis', 4);
+}

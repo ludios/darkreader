@@ -1,13 +1,16 @@
 import type {Theme} from '../../definitions';
 import AsyncQueue from '../../utils/async-queue';
 import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
+import type {RGBA} from '../../utils/color';
 import {readResponseAsDataURL} from '../../utils/network';
 import {isFirefox} from '../../utils/platform';
 import {addReadyStateCompleteListener, createOptimizedTreeObserver, isReadyStateComplete} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
-import {analyzeInk, INK_CHANNELS, isOpaqueImage} from './ink-analysis';
+import {areMasksAllowed, cleanCutouts, createCutout, CUTOUT_ATTR, getCutoutId, getCutoutRule, getMaskSize, canHideFill} from './image-cutout';
+import type {Cutout} from './image-cutout';
+import {analyzeInk, INK_CHANNELS, isAnimatedImage, isOpaqueImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
 import {modifyForegroundColor} from './modify-colors';
 
@@ -105,16 +108,17 @@ let currentTheme: Theme | null = null;
 
 interface WatchedRoot {
     filters: SVGSVGElement | null;
+    cutoutStyles: Map<string, SVGElement>;
     observer: {disconnect(): void};
 }
 
 const watchedRoots = new Map<Document | ShadowRoot, WatchedRoot>();
 
-function insertInkFilters(image: HTMLImageElement) {
+function insertInkFilters(image: HTMLImageElement): WatchedRoot | null {
     const root = image.getRootNode() as Document | ShadowRoot;
     const watched = watchedRoots.get(root);
     if (!watched) {
-        return;
+        return null;
     }
     if (!watched.filters) {
         watched.filters = createInkFiltersContainer(currentTheme!);
@@ -122,12 +126,29 @@ function insertInkFilters(image: HTMLImageElement) {
     if (!root.contains(watched.filters)) {
         (root instanceof Document ? root.documentElement : root).append(watched.filters);
     }
+    return watched;
+}
+
+function insertCutoutStyle(image: HTMLImageElement) {
+    const id = image.getAttribute(CUTOUT_ATTR)!;
+    const watched = insertInkFilters(image);
+    if (watched && !watched.cutoutStyles.has(id)) {
+        const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
+        style.textContent = getCutoutRule(id);
+        watched.cutoutStyles.set(id, style);
+        watched.filters!.append(style);
+    }
+}
+
+interface ImageAnalysis {
+    ink: InkDetails | null;
+    cutout: Cutout | null;
 }
 
 let canvas: HTMLCanvasElement | null = null;
 
 // Throws an error if the image is from another origin
-function readInk(image: HTMLImageElement | ImageBitmap, width: number, height: number): InkDetails | null {
+function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, height: number): ImageAnalysis {
     canvas = canvas ?? document.createElement('canvas');
     // This also clears the canvas
     canvas.width = width;
@@ -136,7 +157,9 @@ function readInk(image: HTMLImageElement | ImageBitmap, width: number, height: n
     context.imageSmoothingQuality = 'medium';
     try {
         context.drawImage(image, 0, 0, width, height);
-        return analyzeInk(context.getImageData(0, 0, width, height).data, width, height);
+        const imageData = context.getImageData(0, 0, width, height);
+        const ink = analyzeInk(imageData.data, width, height);
+        return {ink, cutout: ink ? null : createCutout(context, imageData)};
     } catch (err) {
         canvas = null;
         throw err;
@@ -144,14 +167,14 @@ function readInk(image: HTMLImageElement | ImageBitmap, width: number, height: n
 }
 
 const analysisQueue = new AsyncQueue();
-const inkCache = new Map<string, Promise<InkDetails | null>>();
+const analysisCache = new Map<string, Promise<ImageAnalysis | null>>();
 const originsAllowingCORS = new Map<string, Promise<boolean>>();
 
-function readInkWhenIdle(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
-    return new Promise<InkDetails | null>((resolve, reject) => {
+function analyzeImageWhenIdle(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
+    return new Promise<ImageAnalysis>((resolve, reject) => {
         analysisQueue.addTask(() => {
             try {
-                resolve(readInk(image, width, height));
+                resolve(analyzeImage(image, width, height));
             } catch (err) {
                 reject(err);
             } finally {
@@ -205,26 +228,62 @@ async function waitForOtherImages<T>(load: () => Promise<T>) {
 
 const HEADER_SIZE = 4096;
 
-// Returns null if the image is opaque
-async function loadReadableImage(url: string, width: number, height: number) {
+async function readHeader(blob: Blob) {
+    return new Uint8Array(await blob.slice(0, HEADER_SIZE).arrayBuffer());
+}
+
+async function isAnimated(url: string) {
+    if (matchesPath(url, jpegRegex) || matchesPath(url, svgRegex)) {
+        return false;
+    }
+    const blob = url.startsWith('data:') ? tryConvertDataURLToBlobSync(url) : await (await fetch(url, {cache: 'force-cache'})).blob();
+    return !blob || isAnimatedImage(await readHeader(blob));
+}
+
+const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
+
+// There is no ink in an opaque image, but an object could be cut out
+async function canUseOpaqueImage(pixelsCount: number) {
+    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && await areMasksAllowed();
+}
+
+const MAX_PHOTOS_COUNT = 8;
+// Numbers of JPEGs without a cutout from each origin, or -Infinity if it also has others
+const photosCounts = new Map<string, number>();
+
+// Returns null if the image is opaque and nothing can be cut out
+async function loadReadableImage(url: string, pixelsCount: number, width: number, height: number) {
     const {origin} = new URL(url);
     const response = await loadWithCORS(origin, () => fetch(url, {cache: 'force-cache'}));
-    const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
-    if (isOpaqueImage(new Uint8Array(await blob.slice(0, HEADER_SIZE).arrayBuffer()))) {
+    // The background page downloads the image again, which isn't worth it for a site that only has photos
+    if (!response?.ok && matchesPath(url, jpegRegex) && (photosCounts.get(origin) ?? 0) >= MAX_PHOTOS_COUNT) {
         return null;
     }
-    if (blob.type.startsWith('image/svg')) {
-        return await loadImage(await readResponseAsDataURL(new Response(blob)));
+    const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
+    const header = await readHeader(blob);
+    if (isOpaqueImage(header) && !await canUseOpaqueImage(pixelsCount)) {
+        return null;
     }
-    // This decodes the image without blocking the page
-    return await createImageBitmap(blob, {resizeWidth: width, resizeHeight: height, resizeQuality: 'medium'});
+    const image = blob.type.startsWith('image/svg') ?
+        await loadImage(await readResponseAsDataURL(new Response(blob))) :
+        // This decodes the image without blocking the page
+        await createImageBitmap(blob, {resizeWidth: width, resizeHeight: height, resizeQuality: 'medium'});
+    return {image, isAnimated: isAnimatedImage(header)};
+}
+
+// A mask would fit only one of the frames
+function withoutCutout(analysis: ImageAnalysis): ImageAnalysis {
+    return {...analysis, cutout: null};
 }
 
 const MAX_ANALYSIS_PIXELS_COUNT = 512 * 256;
 const MAX_SYNC_DECODING_PIXELS_COUNT = 512 * 512;
 
-async function loadInk(image: HTMLImageElement, url: string) {
+async function loadAnalysis(image: HTMLImageElement, url: string): Promise<ImageAnalysis | null> {
     const pixelsCount = image.naturalWidth * image.naturalHeight;
+    if (matchesPath(url, jpegRegex) && !await canUseOpaqueImage(pixelsCount)) {
+        return null;
+    }
     const scale = Math.min(1, Math.sqrt(MAX_ANALYSIS_PIXELS_COUNT / pixelsCount));
     const width = Math.max(1, Math.round(image.naturalWidth * scale));
     const height = Math.max(1, Math.round(image.naturalHeight * scale));
@@ -238,15 +297,15 @@ async function loadInk(image: HTMLImageElement, url: string) {
     try {
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
         if (isLocal || isFirefox || (isReadable && isFast)) {
-            const ink = await readInkWhenIdle(image, width, height);
+            const analysis = await analyzeImageWhenIdle(image, width, height);
             // Otherwise another image could be loaded while waiting
             if (image.currentSrc === url) {
-                return ink;
+                return analysis.cutout && await isAnimated(url) ? withoutCutout(analysis) : analysis;
             }
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
-                return await readInkWhenIdle(copy, width, height);
+                return await analyzeImageWhenIdle(copy, width, height);
             }
         }
     } catch (err) {
@@ -254,22 +313,29 @@ async function loadInk(image: HTMLImageElement, url: string) {
         logInfo(`Unable to read the image ${url}`, err);
     }
 
-    const readableImage = await waitForOtherImages(() => loadReadableImage(url, width, height));
-    return readableImage && await readInkWhenIdle(readableImage, width, height);
+    const readable = await waitForOtherImages(() => loadReadableImage(url, pixelsCount, width, height));
+    if (!readable) {
+        return null;
+    }
+    const analysis = await analyzeImageWhenIdle(readable.image, width, height);
+    if (matchesPath(url, jpegRegex)) {
+        photosCounts.set(origin, analysis.cutout ? -Infinity : (photosCounts.get(origin) ?? 0) + 1);
+    }
+    return readable.isAnimated ? withoutCutout(analysis) : analysis;
 }
 
-function getInk(image: HTMLImageElement, url: string) {
-    let ink = inkCache.get(url);
-    if (!ink) {
-        ink = loadInk(image, url).catch((err) => {
+function getAnalysis(image: HTMLImageElement, url: string) {
+    let analysis = analysisCache.get(url);
+    if (!analysis) {
+        analysis = loadAnalysis(image, url).catch((err) => {
             logWarn(`Unable to analyze the image ${url}`, err);
             return null;
         });
         if (!url.startsWith('data:')) {
-            inkCache.set(url, ink);
+            analysisCache.set(url, analysis);
         }
     }
-    return ink;
+    return analysis;
 }
 
 interface Surroundings {
@@ -278,33 +344,41 @@ interface Surroundings {
     isInverted: boolean;
     // The nearest element that has a background, and hides what is behind it
     surface: Element | null;
+    surfaceColor: RGBA | null;
+    hasPicture: boolean;
 }
 
 const MAX_DARK_LIGHTNESS = 0.3;
 
 function getSurroundings(element: Element | null, cache: Map<Element, Surroundings>): Surroundings {
     if (!element) {
-        return {isDark: true, isInverted: false, surface: null};
+        return {isDark: true, isInverted: false, surface: null, surfaceColor: null, hasPicture: false};
     }
     let surroundings = cache.get(element);
     if (!surroundings) {
         const {backgroundColor, backgroundImage, backgroundSize, filter} = getComputedStyle(element);
         const parent = element.assignedSlot ?? element.parentElement ?? (element.getRootNode() as ShadowRoot).host;
-        let {isDark, isInverted, surface} = getSurroundings(parent, cache);
+        let {isDark, isInverted, surface, surfaceColor, hasPicture} = getSurroundings(parent, cache);
         if (parent !== element.parentElement) {
             surface = null;
         }
         const color = parseColorWithCache(backgroundColor);
+        // The background of an image is removed together with its black
+        const isImage = element.localName === 'img';
         if (color && (color.a ?? 1) > 0.5) {
-            // The background of an image is removed together with its black
-            surface = element.localName === 'img' ? surface : element;
             isDark = getSRGBLightness(color.r, color.g, color.b) < MAX_DARK_LIGHTNESS;
+            if (!isImage) {
+                surface = element;
+                surfaceColor = color;
+                hasPicture = false;
+            }
         }
+        hasPicture = hasPicture || (!isImage && backgroundImage !== 'none');
         if (backgroundSize === 'cover' && backgroundImage.includes('url(')) {
             isDark = false;
         }
         isInverted = isInverted || filter.includes('invert(');
-        surroundings = {isDark, isInverted, surface};
+        surroundings = {isDark, isInverted, surface, surfaceColor, hasPicture};
         cache.set(element, surroundings);
     }
     return surroundings;
@@ -323,20 +397,27 @@ function getBackdrops(root: ParentNode): Backdrop[] {
         .filter(({rect}) => rect.width >= MIN_BACKDROP_SIZE && rect.height >= MIN_BACKDROP_SIZE);
 }
 
-// Black has a meaning on top of another image, e.g. for a chess piece on a board or a mark on a map
-function isInsideBackdrop({left, top, width, height}: DOMRect, surface: Element | null, backdrops: Backdrop[]) {
+function getBackdropsAt({left, top, width, height}: DOMRect, surface: Element | null, backdrops: Backdrop[]) {
     const x = left + width / 2;
     const y = top + height / 2;
-    return backdrops.some(({element, rect}) => {
-        return rect.width * rect.height > 2 * width * height &&
-            x > rect.left && x < rect.right && y > rect.top && y < rect.bottom &&
-            (!surface || surface.contains(element));
+    return backdrops.filter(({element, rect}) => {
+        return x > rect.left && x < rect.right && y > rect.top && y < rect.bottom && (!surface || surface.contains(element));
     });
+}
+
+// Black has a meaning on top of another image, e.g. for a chess piece on a board or a mark on a map
+function isInsideBackdrop({width, height}: DOMRect, backdrops: Backdrop[]) {
+    return backdrops.some(({rect}) => rect.width * rect.height > 2 * width * height);
+}
+
+// Pages often show another picture of a product by hiding the image on top
+function isOverVisibleImage(image: HTMLImageElement, backdrops: Backdrop[]) {
+    return backdrops.some(({element}) => element !== image && (element.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? true));
 }
 
 function shouldIgnoreImage(image: HTMLImageElement) {
     // An image that has a filter is changed by the page or by a site fix
-    return !image.currentSrc || matchesPath(image.currentSrc, jpegRegex) || getComputedStyle(image).filter !== 'none';
+    return !image.currentSrc || getComputedStyle(image).filter !== 'none';
 }
 
 function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageWidth: number) {
@@ -358,7 +439,7 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
             return;
         }
 
-        const {isDark, isInverted, surface} = getSurroundings(image, surroundingsCache);
+        const {isDark, isInverted, surface, surfaceColor, hasPicture} = getSurroundings(image, surroundingsCache);
         if (!isDark && !isReadyStateComplete()) {
             // The style that makes the background dark can still be loading
             addReadyStateCompleteListener(() => visibilityObserver?.observe(image));
@@ -372,17 +453,30 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
             backdropsCache.set(root, getBackdrops(root));
         }
         const rect = image.getBoundingClientRect();
-        if (isInsideBackdrop(rect, surface, backdropsCache.get(root)!)) {
+        const backdrops = getBackdropsAt(rect, surface, backdropsCache.get(root)!);
+        if (isInsideBackdrop(rect, backdrops)) {
+            return;
+        }
+        const maskSize = hasPicture || isOverVisibleImage(image, backdrops) ? null : getMaskSize(image, rect);
+        if (!maskSize && matchesPath(url, jpegRegex)) {
             return;
         }
 
-        getInk(image, url).then((ink) => {
-            // The theme could be removed while waiting
-            if (ink && image.currentSrc === url && observer === visibilityObserver) {
+        // The theme could be removed while waiting
+        const isOutdated = () => image.currentSrc !== url || observer !== visibilityObserver;
+        getAnalysis(image, url).then(async (analysis) => {
+            if (!analysis || isOutdated()) {
+                return;
+            }
+            const {ink, cutout} = analysis;
+            if (ink) {
                 // The element can be wider than the image ("object-fit: contain")
                 const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
                 image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
                 insertInkFilters(image);
+            } else if (cutout && maskSize && canHideFill(cutout.fill, surfaceColor, currentTheme!) && await areMasksAllowed() && !isOutdated()) {
+                image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, maskSize));
+                insertCutoutStyle(image);
             }
         });
     });
@@ -399,12 +493,15 @@ function watchImage(image: HTMLImageElement) {
     if (watchedURLs.get(image) !== image.currentSrc) {
         watchedURLs.set(image, image.currentSrc);
         image.removeAttribute(INK_ATTR);
+        image.removeAttribute(CUTOUT_ATTR);
         // An observer only reports the elements that it doesn't know
         visibilityObserver.unobserve(image);
         visibilityObserver.observe(image);
+    // The image could be moved from another root, or inserted again by a page that removed everything
     } else if (image.hasAttribute(INK_ATTR)) {
-        // The image could be moved from another root, or inserted again by a page that removed everything
         insertInkFilters(image);
+    } else if (image.hasAttribute(CUTOUT_ATTR)) {
+        insertCutoutStyle(image);
     }
 }
 
@@ -436,7 +533,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
             onMinorMutations: (_root, {additions}) => additions.forEach((node) => watchImagesInside(node)),
             onHugeMutations: () => watchImagesInside(root),
         });
-        watchedRoots.set(root, {filters: null, observer});
+        watchedRoots.set(root, {filters: null, cutoutStyles: new Map(), observer});
     }
     watchImagesInside(root);
 }
@@ -446,7 +543,9 @@ export function updateImageInkTheme(theme: Theme): void {
     if (theme.mode !== 1) {
         removeImageInk();
     }
-    watchedRoots.forEach(({filters}) => filters?.replaceChildren(...createInkFilters(theme)));
+    watchedRoots.forEach(({filters, cutoutStyles}) => {
+        filters?.replaceChildren(...createInkFilters(theme), ...cutoutStyles.values());
+    });
 }
 
 function stopWatchingRoot(root: Document | ShadowRoot) {
@@ -459,8 +558,9 @@ export function removeImageInkInRoot(root: Document | ShadowRoot): void {
         stopWatchingRoot(root);
         watchedRoots.get(root)!.filters?.remove();
         watchedRoots.delete(root);
-        root.querySelectorAll(`[${INK_ATTR}]`).forEach((image) => {
+        root.querySelectorAll(`[${INK_ATTR}], [${CUTOUT_ATTR}]`).forEach((image) => {
             image.removeAttribute(INK_ATTR);
+            image.removeAttribute(CUTOUT_ATTR);
             watchedURLs.delete(image as HTMLImageElement);
         });
     }
@@ -474,8 +574,10 @@ export function stopWatchingForImages(): void {
     watchedURLs = new WeakMap();
     analysisQueue.stop();
     waitingImages.splice(0);
-    inkCache.clear();
+    analysisCache.clear();
+    cleanCutouts();
     originsAllowingCORS.clear();
+    photosCounts.clear();
     canvas = null;
 }
 

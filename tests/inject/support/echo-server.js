@@ -10,7 +10,7 @@ export async function createEchoServer(/** @type {number} */port) {
         const parsedURL = new URL(req.url ?? '', `http://${req.headers.host}`);
         const pathName = parsedURL.pathname;
 
-        if (pathName !== '/echo' && pathName !== '/echo.svg') {
+        if (!/^\/echo(\.\w+)?$/.test(pathName)) {
             res.statusCode = 500;
             res.end('The URL path must be /echo');
             return;

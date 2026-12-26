@@ -1,4 +1,4 @@
-import {analyzeInk, isOpaqueImage} from '../../../src/inject/dynamic-theme/ink-analysis';
+import {analyzeInk, isAnimatedImage, isOpaqueImage} from '../../../src/inject/dynamic-theme/ink-analysis';
 import {createTestImage} from '../support/test-image';
 import type {Color} from '../support/test-image';
 
@@ -113,23 +113,40 @@ test('Ignores smooth edges', () => {
     expect(image.analyze()).toBeNull();
 });
 
+function createPNG(colorType: number, ...chunks: string[]) {
+    const header = `\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08${String.fromCharCode(colorType)}\0\0\0`;
+    return Buffer.from([header, ...chunks].join('\0\0\0\0'), 'latin1');
+}
+
+function createWebP(format: string, flags: number) {
+    return Buffer.concat([Buffer.from(`RIFF\0\0\0\0WEBP${format}\0\0\0\0`, 'latin1'), Buffer.from([flags, 0, 0, 0])]);
+}
+
 test('Recognizes opaque images by their headers', () => {
-    const png = (colorType: number, ...chunks: string[]) => {
-        const header = `\x89PNG\r\n\x1A\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08${String.fromCharCode(colorType)}\0\0\0`;
-        return Buffer.from([header, ...chunks].join('\0\0\0\0'), 'latin1');
-    };
-    const webp = (format: string, flags: number) => Buffer.concat([Buffer.from(`RIFF\0\0\0\0WEBP${format}\0\0\0\0`, 'latin1'), Buffer.from([flags, 0, 0, 0])]);
-    expect(isOpaqueImage(png(0, 'IDAT'))).toBe(true);
-    expect(isOpaqueImage(png(2, 'gAMA', 'IDAT'))).toBe(true);
-    expect(isOpaqueImage(png(2, 'tRNS', 'IDAT'))).toBe(false);
-    expect(isOpaqueImage(png(2, 'iCCP'))).toBe(false);
-    expect(isOpaqueImage(png(3, 'IDAT'))).toBe(false);
-    expect(isOpaqueImage(png(6, 'IDAT'))).toBe(false);
-    expect(isOpaqueImage(webp('VP8 ', 0))).toBe(true);
-    expect(isOpaqueImage(webp('VP8L', 0))).toBe(false);
-    expect(isOpaqueImage(webp('VP8X', 0x20))).toBe(true);
-    expect(isOpaqueImage(webp('VP8X', 0x30))).toBe(false);
+    expect(isOpaqueImage(createPNG(0, 'IDAT'))).toBe(true);
+    expect(isOpaqueImage(createPNG(2, 'gAMA', 'IDAT'))).toBe(true);
+    expect(isOpaqueImage(createPNG(2, 'tRNS', 'IDAT'))).toBe(false);
+    expect(isOpaqueImage(createPNG(2, 'iCCP'))).toBe(false);
+    expect(isOpaqueImage(createPNG(3, 'IDAT'))).toBe(false);
+    expect(isOpaqueImage(createPNG(6, 'IDAT'))).toBe(false);
+    expect(isOpaqueImage(createWebP('VP8 ', 0))).toBe(true);
+    expect(isOpaqueImage(createWebP('VP8L', 0))).toBe(false);
+    expect(isOpaqueImage(createWebP('VP8X', 0x20))).toBe(true);
+    expect(isOpaqueImage(createWebP('VP8X', 0x30))).toBe(false);
     expect(isOpaqueImage(Buffer.from('\xFF\xD8\xFF\xE0', 'latin1'))).toBe(true);
     expect(isOpaqueImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBe(false);
     expect(isOpaqueImage(Buffer.from([]))).toBe(false);
+});
+
+test('Recognizes animated images by their headers', () => {
+    expect(isAnimatedImage(Buffer.from('GIF89a\0\0\0\0\0\0\0!\xFF\x0BNETSCAPE2.0', 'latin1'))).toBe(true);
+    expect(isAnimatedImage(Buffer.from('GIF89a\0\0\0\0\0\0\0,', 'latin1'))).toBe(false);
+    expect(isAnimatedImage(createPNG(6, 'acTL', 'IDAT'))).toBe(true);
+    expect(isAnimatedImage(createPNG(6, 'IDAT', 'acTL'))).toBe(false);
+    expect(isAnimatedImage(createWebP('VP8X', 0x02))).toBe(true);
+    expect(isAnimatedImage(createWebP('VP8X', 0x10))).toBe(false);
+    expect(isAnimatedImage(createWebP('VP8L', 0x02))).toBe(false);
+    expect(isAnimatedImage(Buffer.from('\0\0\0\x1Cftypavis'))).toBe(true);
+    expect(isAnimatedImage(Buffer.from('\0\0\0\x1Cftypavif'))).toBe(false);
+    expect(isAnimatedImage(Buffer.from([]))).toBe(false);
 });
