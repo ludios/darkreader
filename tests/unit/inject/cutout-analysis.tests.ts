@@ -1,4 +1,4 @@
-import {analyzeCutout} from '../../../src/inject/dynamic-theme/cutout-analysis';
+import {analyzeCutout, CUTOUT_MARGIN} from '../../../src/inject/dynamic-theme/cutout-analysis';
 import {createTestImage} from '../support/test-image';
 import type {Color} from '../support/test-image';
 
@@ -13,8 +13,12 @@ function createImage(background: Color | ((x: number, y: number) => Color) = WHI
     return {
         ...image,
         getOpacity(...points: Array<[x: number, y: number]>) {
-            const {mask} = image.analyze()!;
-            return points.map(([x, y]) => mask[y * WIDTH + x]);
+            const {opacity, width} = image.analyze()!;
+            return points.map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+        },
+        isLabel(x: number, y: number) {
+            const {labels, width} = image.analyze()!;
+            return Boolean(labels?.[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
         },
     };
 }
@@ -42,41 +46,115 @@ test('Finds an object on a slightly noisy color', () => {
     expect(image.getOpacity([0, 0], [10, 10], [50, 40], [80, 70])).toEqual([0, 0, 255, 0]);
 });
 
-test('Makes the edges of an object smooth', () => {
+test('Finds an object between corners with noise', () => {
+    const image = createImage((x, y) => {
+        const shade = Math.min(x, WIDTH - 1 - x) + Math.min(y, HEIGHT - 1 - y) < 4 ? 249 : 255;
+        return [shade, shade, shade];
+    });
+    image.fill(30, 20, 40, 40, RED);
+    expect(image.getOpacity([0, 0], [99, 79], [50, 40])).toEqual([0, 0, 255]);
+});
+
+test('Subtracts the share of the fill from mixed colors at the edges', () => {
     const image = createImage();
     image.fill(30, 20, 40, 40, RED).fill(29, 20, 1, 40, [238, 128, 128]);
     const [outside, edge, inside] = image.getOpacity([28, 40], [29, 40], [30, 40]);
     expect(outside).toBe(0);
-    expect(edge).toBeGreaterThan(20);
-    expect(edge).toBeLessThan(200);
+    expect(Math.abs(edge - 127)).toBeLessThan(10);
     expect(inside).toBe(255);
+});
+
+test('Leaves no light pixels at a slanted edge', () => {
+    const image = createImage();
+    image.fill(0, 0, WIDTH, HEIGHT, (x, y) => {
+        // Pixels at the edge are mixed by how much of them the object covers
+        const share = Math.min(1, Math.max(0, y - 20 - x / 7)) * Number(x >= 10 && x < 90 && y < 70);
+        return [255 - 35 * share, 255 - 255 * share, 255 - 255 * share];
+    });
+    const {opacity, width} = image.analyze()!;
+    for (let x = 12; x < 88; x++) {
+        for (let y = 10; y < 60; y++) {
+            const difference = 255 * Math.min(1, Math.max(0, y - 20 - x / 7));
+            expect(opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN] - difference).toBeLessThan(30);
+        }
+    }
 });
 
 test('Keeps white parts of an object', () => {
     const image = createImage();
     image.box(20, 10, 60, 60, 8, RED, WHITE);
     expect(image.getOpacity([10, 40], [50, 40])).toEqual([0, 255]);
-    // A small gap in the edge
-    image.fill(20, 40, 8, 2, WHITE);
-    expect(image.getOpacity([10, 40], [50, 40])).toEqual([0, 255]);
+    // White objects are a bit darker, also behind a small gap in the edge
+    const mug = createImage();
+    mug.box(30, 20, 40, 40, 8, [220, 120, 0], [250, 250, 250]).fill(30, 40, 8, 2, WHITE);
+    expect(mug.getOpacity([10, 40], [50, 40])).toEqual([0, 255]);
+});
+
+test('Finds the background inside of a ring', () => {
+    const image = createImage((x, y) => {
+        const radius = Math.hypot(x - 50, y - 40);
+        return radius > 22 && radius < 30 ? RED : WHITE;
+    });
+    expect(image.getOpacity([5, 5], [50, 14], [50, 40])).toEqual([0, 255, 0]);
+    // The shading of a white object
+    image.fill(30, 30, 40, 20, (x) => {
+        const shade = 255 - Math.floor((x - 30) / 5);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
+});
+
+test('Makes shadows transparent', () => {
+    const image = createImage();
+    image.fill(20, 60, 60, 20, (_, y) => {
+        const shade = Math.min(255, 215 + 5 * (y - 60));
+        return [shade, shade, shade];
+    }).fill(20, 20, 60, 40, RED);
+    const [object, dark, light, outside] = image.getOpacity([50, 40], [50, 61], [50, 66], [50, 79]);
+    expect(object).toBe(255);
+    expect(dark).toBeLessThan(50);
+    expect(light).toBeLessThan(dark);
+    expect(outside).toBe(0);
+});
+
+test('Finds dark text and lines beside an object', () => {
+    const image = createImage();
+    image.fill(30, 10, 40, 40, RED).fill(20, 60, 3, 10, BLACK).fill(30, 60, 3, 10, [0, 0, 80]).fill(80, 10, 2, 40, BLACK);
+    expect(image.isLabel(21, 65)).toBe(true);
+    expect(image.isLabel(31, 65)).toBe(true);
+    expect(image.isLabel(80, 30)).toBe(true);
+    expect(image.isLabel(50, 30)).toBe(false);
+    expect(image.isLabel(5, 5)).toBe(false);
+    expect(image.getOpacity([5, 5], [50, 30])).toEqual([0, 255]);
+});
+
+test('Finds black logos', () => {
+    const image = createImage();
+    image.fill(20, 30, 4, 20, BLACK).fill(20, 46, 14, 4, BLACK).fill(44, 30, 4, 20, BLACK).fill(56, 30, 14, 4, BLACK);
+    expect(image.isLabel(21, 40)).toBe(true);
+    expect(image.isLabel(45, 40)).toBe(true);
+    expect(image.isLabel(35, 40)).toBe(false);
 });
 
 test('Ignores images without a border of one color', () => {
     const gradient = createImage((x, y) => [100 + x, 150 + y, 200]);
     expect(gradient.fill(30, 20, 40, 40, RED).analyze()).toBeNull();
-    const photo = createImage((x, y) => {
+    const getPhotoColor = (x: number, y: number): Color => {
         const shade = (x * 13 + y * 29) % 80;
         return [shade, 2 * shade, shade];
-    });
-    expect(photo.analyze()).toBeNull();
-    const closeUp = createImage();
-    expect(closeUp.fill(3, 0, WIDTH - 3, HEIGHT, RED).analyze()).toBeNull();
+    };
+    expect(createImage(getPhotoColor).analyze()).toBeNull();
+    expect(createImage().fill(3, 0, WIDTH - 3, HEIGHT, getPhotoColor).analyze()).toBeNull();
 });
 
 test('Ignores photos with a white sky', () => {
-    expect(createImage().fill(0, 45, WIDTH, HEIGHT - 45, RED).analyze()).toBeNull();
-    // An object can hide one corner
-    expect(createImage().fill(60, 45, 40, HEIGHT - 45, RED).analyze()).not.toBeNull();
+    const createLandscape = (softness: number) => createImage().fill(0, 30, WIDTH, HEIGHT - 30, (_, y) => {
+        const share = Math.min(1, (y - 29) / softness);
+        return [255 - 155 * share, 255 - 105 * share, 255 - 55 * share];
+    });
+    expect(createLandscape(20).analyze()).toBeNull();
+    // An object can hide the corners
+    expect(createLandscape(1).analyze()).not.toBeNull();
 });
 
 test('Ignores transparent images', () => {
@@ -87,26 +165,25 @@ test('Ignores images of one color', () => {
     expect(createImage().analyze()).toBeNull();
 });
 
-test('Ignores black lines', () => {
-    expect(createImage().fill(10, 5, 2, 70, BLACK).fill(5, 70, 90, 2, BLACK).analyze()).toBeNull();
-});
-
 test('Ignores black objects', () => {
     expect(createImage().fill(30, 20, 40, 40, BLACK).analyze()).toBeNull();
 });
 
-test('Ignores objects with black text around', () => {
+test('Ignores diagrams', () => {
     const image = createImage();
     image.fill(30, 10, 40, 40, RED);
-    expect(image.analyze()).not.toBeNull();
-    for (let i = 0; i < 6; i++) {
-        image.fill(20 + 10 * i, 60, 3, 10, BLACK);
+    for (let i = 0; i < 9; i++) {
+        image.fill(10 + 9 * i, 60, 3, 10, BLACK);
     }
     expect(image.analyze()).toBeNull();
 });
 
 test('Ignores QR codes', () => {
     const image = createImage();
-    image.fill(20, 10, 60, 60, (x, y) => (Math.floor(x / 4) * 7 + Math.floor(y / 4) * 5) % 3 ? WHITE : BLACK);
+    image.fill(20, 10, 60, 60, (x, y) => {
+        const column = Math.floor(x / 4);
+        const row = Math.floor(y / 4);
+        return (column * row + column) % 5 < 2 ? BLACK : WHITE;
+    });
     expect(image.analyze()).toBeNull();
 });

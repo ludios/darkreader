@@ -4,11 +4,11 @@ import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
 import {readResponseAsDataURL} from '../../utils/network';
 import {isFirefox} from '../../utils/platform';
-import {addReadyStateCompleteListener, createOptimizedTreeObserver, isReadyStateComplete} from '../utils/dom';
+import {addReadyStateCompleteListener, createOptimizedTreeObserver, createSVGElement, isReadyStateComplete} from '../utils/dom';
 import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
-import {areMasksAllowed, cleanCutouts, createCutout, CUTOUT_ATTR, getCutoutId, getCutoutRule, getMaskSize, canHideFill, isWhite} from './image-cutout';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutout, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
 import type {Cutout} from './image-cutout';
 import {analyzeInk, INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
@@ -22,15 +22,6 @@ const ALL_INK = 'all';
 // Standard deviations of the blur, in pixels
 const INK_BLURS = [2.5, 5, 10, 20];
 const MAX_THICKNESS_TO_BLUR = 1.25;
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
-
-function createSVGElement(tagName: string, attributes: Record<string, string | number>, children: Element[] = []) {
-    const element = document.createElementNS(SVG_NS, tagName);
-    Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, String(value)));
-    element.append(...children);
-    return element;
-}
 
 function createInkFilter(name: string, theme: Theme, blur?: number) {
     const {r, g, b} = parseColorWithCache(modifyForegroundColor({r: 0, g: 0, b: 0}, theme, false))!;
@@ -108,7 +99,7 @@ let currentTheme: Theme | null = null;
 
 interface WatchedRoot {
     filters: SVGSVGElement | null;
-    cutoutStyles: Map<string, SVGElement>;
+    cutouts: Set<string>;
     observer: {disconnect(): void};
 }
 
@@ -129,14 +120,12 @@ function insertInkFilters(image: HTMLImageElement): WatchedRoot | null {
     return watched;
 }
 
-function insertCutoutStyle(image: HTMLImageElement) {
+function insertCutoutFilter(image: HTMLImageElement) {
     const id = image.getAttribute(CUTOUT_ATTR)!;
     const watched = insertInkFilters(image);
-    if (watched && !watched.cutoutStyles.has(id)) {
-        const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
-        style.textContent = getCutoutRule(id);
-        watched.cutoutStyles.set(id, style);
-        watched.filters!.append(style);
+    if (watched && !watched.cutouts.has(id)) {
+        watched.cutouts.add(id);
+        watched.filters!.append(...createCutoutElements(id, currentTheme!));
     }
 }
 
@@ -249,7 +238,7 @@ async function readHeader(response: Response) {
     return new Uint8Array(header);
 }
 
-// A mask would fit only one of the frames, and an SVG could be animated too
+// A cutout would fit only one of the frames, and an SVG could be animated too
 async function isStill(url: string) {
     if (matchesPath(url, jpegRegex)) {
         return true;
@@ -265,8 +254,8 @@ async function isStill(url: string) {
 const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
 
 // There is no ink in an opaque image, but an object could be cut out
-async function canUseOpaqueImage(pixelsCount: number) {
-    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && await areMasksAllowed(removeCutouts);
+function canUseOpaqueImage(pixelsCount: number) {
+    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && areCutoutsAllowed();
 }
 
 const MAX_SAMPLES_COUNT = 8;
@@ -297,7 +286,7 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
     }
     const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
     const header = await readHeader(new Response(blob));
-    if (isOpaqueImage(header) && !await canUseOpaqueImage(pixelsCount)) {
+    if (isOpaqueImage(header) && !canUseOpaqueImage(pixelsCount)) {
         return null;
     }
     const image = blob.type.startsWith('image/svg') ?
@@ -316,7 +305,7 @@ const MAX_SYNC_DECODING_PIXELS_COUNT = 512 * 512;
 
 async function loadAnalysis(image: HTMLImageElement, url: string): Promise<ImageAnalysis | null> {
     const pixelsCount = image.naturalWidth * image.naturalHeight;
-    if (matchesPath(url, jpegRegex) && !await canUseOpaqueImage(pixelsCount)) {
+    if (matchesPath(url, jpegRegex) && !canUseOpaqueImage(pixelsCount)) {
         return null;
     }
     const scale = Math.min(1, Math.sqrt(MAX_ANALYSIS_PIXELS_COUNT / pixelsCount));
@@ -489,14 +478,14 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
         if (isInsideBackdrop(rect, backdrops)) {
             return;
         }
-        const maskSize = hasPicture || isOverVisibleImage(image, backdrops) ? null : getMaskSize(image, rect);
-        if (!maskSize && matchesPath(url, jpegRegex)) {
+        const aspectRatio = hasPicture || isOverVisibleImage(image, backdrops) ? null : getCutoutAspectRatio(image, rect);
+        if (!aspectRatio && matchesPath(url, jpegRegex)) {
             return;
         }
 
         // The theme could be removed while waiting
         const isOutdated = () => image.currentSrc !== url || observer !== visibilityObserver;
-        getAnalysis(image, url).then(async (analysis) => {
+        getAnalysis(image, url).then((analysis) => {
             if (!analysis || isOutdated()) {
                 return;
             }
@@ -506,15 +495,16 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
                 const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
                 image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
                 insertInkFilters(image);
-            } else if (cutout && maskSize && canHideFill(cutout.fill, surfaceColor, currentTheme!) && await areMasksAllowed(removeCutouts) && !isOutdated()) {
-                image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, maskSize));
-                insertCutoutStyle(image);
+            } else if (cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed()) {
+                image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, aspectRatio));
+                insertCutoutFilter(image);
             }
         });
     });
 }
 
 let visibilityObserver: IntersectionObserver | null = null;
+let stopWatchingForBlockedCutouts: (() => void) | null = null;
 let watchedURLs = new WeakMap<HTMLImageElement, string>();
 
 function watchImage(image: HTMLImageElement) {
@@ -533,7 +523,7 @@ function watchImage(image: HTMLImageElement) {
     } else if (image.hasAttribute(INK_ATTR)) {
         insertInkFilters(image);
     } else if (image.hasAttribute(CUTOUT_ATTR)) {
-        insertCutoutStyle(image);
+        insertCutoutFilter(image);
     }
 }
 
@@ -557,6 +547,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
     }
     if (!visibilityObserver) {
         visibilityObserver = new IntersectionObserver(onImagesVisible, {rootMargin: '100%'});
+        stopWatchingForBlockedCutouts = watchForBlockedCutouts(removeCutouts);
     }
     if (!watchedRoots.has(root)) {
         root.addEventListener('load', onLoad, true);
@@ -565,7 +556,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
             onMinorMutations: (_root, {additions}) => additions.forEach((node) => watchImagesInside(node)),
             onHugeMutations: () => watchImagesInside(root),
         });
-        watchedRoots.set(root, {filters: null, cutoutStyles: new Map(), observer});
+        watchedRoots.set(root, {filters: null, cutouts: new Set(), observer});
     }
     watchImagesInside(root);
 }
@@ -575,8 +566,8 @@ export function updateImageInkTheme(theme: Theme): void {
     if (theme.mode !== 1) {
         removeImageInk();
     }
-    watchedRoots.forEach(({filters, cutoutStyles}) => {
-        filters?.replaceChildren(...createInkFilters(theme), ...cutoutStyles.values());
+    watchedRoots.forEach(({filters, cutouts}) => {
+        filters?.replaceChildren(...createInkFilters(theme), ...Array.from(cutouts).flatMap((id) => createCutoutElements(id, theme)));
     });
 }
 
@@ -603,6 +594,7 @@ export function stopWatchingForImages(): void {
     watchedRoots.clear();
     visibilityObserver?.disconnect();
     visibilityObserver = null;
+    stopWatchingForBlockedCutouts?.();
     watchedURLs = new WeakMap();
     analysisQueue.stop();
     waitingImages.splice(0);

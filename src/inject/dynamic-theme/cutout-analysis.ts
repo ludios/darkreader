@@ -3,42 +3,105 @@ import type {RGBA} from '../../utils/color';
 export interface CutoutDetails {
     // The color around the object
     fill: RGBA;
+    // Size of the arrays, which are larger than the image by CUTOUT_MARGIN on each side
+    width: number;
+    height: number;
     // Opacity of each pixel: 0 where the fill is, 255 inside of the object
-    mask: Uint8Array;
+    opacity: Uint8Array;
+    // 255 where dark text and lines are, which couldn't be seen on a dark background
+    labels: Uint8Array | null;
 }
 
+export const CUTOUT_MARGIN = 4;
+
 const MAX_FILL_DIFFERENCE = 6;
-const MAX_FLAT_FILL_DIFFERENCE = 2;
+const FILL_TOLERANCES = [2, 4, MAX_FILL_DIFFERENCE];
+const MIN_TOLERATED_PART = 0.93;
 const MIN_FILL_BORDER_PART = 0.5;
 const MIN_FLAT_BORDER_PART = 0.5;
-const MIN_FILL_CORNERS_COUNT = 3;
 const MIN_FILL_PART = 0.04;
+const MIN_FILL_CORNERS_COUNT = 3;
+const MIN_SHARP_EDGE_PART = 0.75;
+const MIN_SHARP_DIFFERENCE = 64;
 
 const MAX_SPECK_PART = 0.0005;
+const MIN_RECTANGLE_PART = 0.02;
+const MIN_RECTANGLE_DENSITY = 0.9;
+
+const MIN_LABEL_DIFFERENCE = 24;
+const MAX_LABEL_LIGHTNESS = 110;
+const MIN_LABEL_FILL_LIGHTNESS = 200;
+const MAX_LABEL_THICKNESS = 0.04;
+const MAX_LOGO_THICKNESS = 0.12;
+const MAX_LOGO_DENSITY = 0.42;
+const MAX_LABELS_COUNT = 8;
+
+const MIN_HOLE_AREA = 30;
+const MIN_HOLE_THICKNESS = 3;
+const MAX_NARROW_GAP_THICKNESS = 4;
+const MAX_HOLE_ISLANDS_COUNT = 2;
+const MIN_LARGE_HOLES_PART = 0.06;
+
+const MAX_SHADOW_DIFFERENCE = 150;
+const MAX_SHADOW_STEP = 5;
+const MAX_SHADOW_NOISE = 16;
+const MAX_SHADOW_PART = 0.35;
+const MAX_EVEN_SHADOW_PART = 0.05;
 
 const MAX_BLACK_LIGHTNESS = 48;
 const MAX_BLACK_PART = 0.8;
 const MAX_DARK_LIGHTNESS = 100;
-const MAX_LETTER_LIGHTNESS = 150;
-const MIN_LETTER_DIFFERENCE = 64;
-const MAX_LETTER_PART = 0.012;
-const LETTER_MARGIN = 3;
-const MIN_FILLED_ROW_PART = 0.7;
-const MIN_LETTERS_COUNT = 3;
 const MIN_INNER_PART = 0.2;
 const MIN_DARK_INNER_PART = 0.5;
 const MAX_THIN_DARK_PART = 0.2;
 
-const EDGE_SIZE = 3;
-const MIN_SHARP_DIFFERENCE = 48;
+// The pixels of an image and of a margin that repeats its border
+interface Grid {
+    width: number;
+    height: number;
+    data: Uint8ClampedArray;
+    // The same as 32-bit numbers
+    colors: Uint32Array;
+    // Differences from the color of the fill
+    differences: Uint8Array;
+    // The pixels that the fill from the border hasn't reached
+    unfilled: Int32Array;
+    // The visited pixels
+    queue: Int32Array;
+}
 
-function getBorder(width: number, height: number) {
-    const border: number[] = [];
-    for (let x = 0; x < width; x++) {
-        border.push(x, (height - 1) * width + x);
+function createGrid(data: Uint8ClampedArray, imageWidth: number, imageHeight: number): Grid {
+    const width = imageWidth + 2 * CUTOUT_MARGIN;
+    const height = imageHeight + 2 * CUTOUT_MARGIN;
+    const source = new Uint32Array(data.buffer, data.byteOffset, imageWidth * imageHeight);
+    const pixels = new Uint32Array(width * height);
+    for (let y = 0; y < height; y++) {
+        const sourceY = Math.min(imageHeight - 1, Math.max(0, y - CUTOUT_MARGIN));
+        const row = source.subarray(sourceY * imageWidth, (sourceY + 1) * imageWidth);
+        const start = y * width;
+        pixels.fill(row[0], start, start + CUTOUT_MARGIN);
+        pixels.set(row, start + CUTOUT_MARGIN);
+        pixels.fill(row[imageWidth - 1], start + width - CUTOUT_MARGIN, start + width);
     }
-    for (let y = 1; y < height - 1; y++) {
-        border.push(y * width, (y + 1) * width - 1);
+    return {
+        width,
+        height,
+        data: new Uint8ClampedArray(pixels.buffer),
+        colors: pixels,
+        differences: new Uint8Array(width * height),
+        unfilled: new Int32Array(0),
+        queue: new Int32Array(width * height),
+    };
+}
+
+function getBorder({width, height}: Grid): number[] {
+    const border: number[] = [];
+    const end = height - 1 - CUTOUT_MARGIN;
+    for (let x = CUTOUT_MARGIN; x < width - CUTOUT_MARGIN; x++) {
+        border.push(CUTOUT_MARGIN * width + x, end * width + x);
+    }
+    for (let y = CUTOUT_MARGIN + 1; y < end; y++) {
+        border.push(y * width + CUTOUT_MARGIN, (y + 1) * width - 1 - CUTOUT_MARGIN);
     }
     return border;
 }
@@ -64,14 +127,595 @@ function getMostCommonColor(data: Uint8ClampedArray, pixels: number[]): RGBA | n
     return {r: color >> 16, g: (color >> 8) & 255, b: color & 255, a: 1};
 }
 
+function getLightness(data: Uint8ClampedArray, i: number) {
+    return 0.3 * data[4 * i] + 0.59 * data[4 * i + 1] + 0.11 * data[4 * i + 2];
+}
+
+// Changes the value of the pixels that are connected to those at the start of the queue. Returns their count
+function spread({width, queue}: Grid, values: Uint8Array, count: number, from: number, to: number, maxSteps = Infinity) {
+    const offsets = [-1, 1, -width, width];
+    let start = 0;
+    for (let step = 0; step < maxSteps && start < count; step++) {
+        for (const end = count; start < end; start++) {
+            const i = queue[start];
+            for (let k = 0; k < 4; k++) {
+                const j = i + offsets[k];
+                if (values[j] === from) {
+                    values[j] = to;
+                    queue[count++] = j;
+                }
+            }
+        }
+    }
+    return count;
+}
+
+// Calls back with the pixels of each separate piece. They are only valid during the call
+function forEachPiece(grid: Grid, isInside: (i: number) => boolean, callback: (pixels: Int32Array) => void) {
+    const {unfilled, queue} = grid;
+    const values = new Uint8Array(queue.length);
+    for (const i of unfilled) {
+        values[i] = Number(isInside(i));
+    }
+    for (const i of unfilled) {
+        if (values[i] === 1) {
+            values[i] = 2;
+            queue[0] = i;
+            callback(queue.subarray(0, spread(grid, values, 1, 1, 2)));
+        }
+    }
+}
+
+const OBJECT = 0;
+const NARROW = 1;
+const WIDE = 2;
+const FILLED = 3;
+// The outermost pixels are never visited, so the neighbors of a visited pixel always exist
+const OUTSIDE = 4;
+
+// Filling only where all pixels around have the color too doesn't get through small gaps in the edge of a white object
+function fillFromBorder(grid: Grid, border: number[], tolerance: number) {
+    const {width, height, differences, queue} = grid;
+    const states = new Uint8Array(width * height);
+    // How many pixels up to this one have the color
+    const rows = new Uint8Array(width * height);
+    for (let i = 0, count = 0; i < rows.length; i++) {
+        count = differences[i] <= tolerance ? Math.min(3, count + 1) : 0;
+        rows[i] = count;
+    }
+    for (let y = 1; y < height - 1; y++) {
+        for (let i = y * width + 1; i < (y + 1) * width - 1; i++) {
+            if (rows[i] > 0) {
+                states[i] = rows[i - width + 1] === 3 && rows[i + 1] === 3 && rows[i + width + 1] === 3 ? WIDE : NARROW;
+            }
+        }
+    }
+    let count = 0;
+    for (const i of border) {
+        if (states[i] !== OBJECT) {
+            states[i] = FILLED;
+            queue[count++] = i;
+        }
+    }
+    count = spread(grid, states, count, WIDE, FILLED);
+    spread(grid, states, count, NARROW, FILLED, 3);
+
+    for (let x = 0; x < width; x++) {
+        states[x] = states[states.length - 1 - x] = OUTSIDE;
+    }
+    for (let y = 0; y < height; y++) {
+        states[y * width] = states[(y + 1) * width - 1] = OUTSIDE;
+    }
+    count = 0;
+    for (let y = 1; y < height - 1; y++) {
+        for (let i = y * width + 1; i < (y + 1) * width - 1; i++) {
+            if (states[i] !== FILLED) {
+                queue[count++] = i;
+            }
+        }
+    }
+    grid.unfilled = queue.slice(0, count);
+    return states;
+}
+
+interface Gap {
+    pixels: Int32Array;
+    // Half of the width at the widest place, in pixels
+    thickness: number;
+    // Which part of its outline is next to the fill
+    openPart: number;
+    // Which part has the exact color of the fill, except at its edges
+    exactPart: number;
+    hasSharpEdges: boolean;
+    isFlat: boolean;
+    islandsCount: number;
+}
+
+// Peels the piece like an onion. Its pixels must have the value 1, and get the value 2
+function getThickness({width}: Grid, values: Uint8Array, pixels: Int32Array, onInnerPixel?: (i: number, depth: number) => void) {
+    const offsets = [-1, 1, -width, width];
+    let layer: number[] = [];
+    for (const i of pixels) {
+        if (!values[i - 1] || !values[i + 1] || !values[i - width] || !values[i + width]) {
+            layer.push(i);
+        }
+    }
+    layer.forEach((i) => values[i] = 2);
+    let thickness = 0;
+    while (layer.length > 0) {
+        thickness++;
+        const next: number[] = [];
+        for (const i of layer) {
+            for (const offset of offsets) {
+                if (values[i + offset] === 1) {
+                    values[i + offset] = 2;
+                    next.push(i + offset);
+                    onInnerPixel?.(i + offset, thickness);
+                }
+            }
+        }
+        layer = next;
+    }
+    return thickness;
+}
+
+// Describes an area that has about the color of the fill, but that the fill didn't reach
+function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: Int32Array, tolerance: number): Gap {
+    const {width, differences} = grid;
+    const offsets = [-1, 1, -width, width];
+    pixels.forEach((i) => values[i] = 1);
+
+    let openCount = 0;
+    const edgeDifferences: number[] = [];
+    for (const i of pixels) {
+        for (const offset of offsets) {
+            if (values[i + offset]) {
+                continue;
+            }
+            openCount += Number(states[i + offset] === FILLED);
+            let maxDifference = 0;
+            for (let step = 1; step <= 4; step++) {
+                maxDifference = Math.max(maxDifference, differences[i + step * offset] ?? 0);
+            }
+            edgeDifferences.push(maxDifference);
+        }
+    }
+    edgeDifferences.sort((a, b) => a - b);
+    const getQuantile = (part: number) => edgeDifferences[Math.floor(part * edgeDifferences.length)];
+
+    // The shading of a white object isn't flat
+    const counts = new Array<number>(MAX_FILL_DIFFERENCE + 3).fill(0);
+    let exactCount = 0;
+    let notEdgeCount = 0;
+    let innerCount = 0;
+    const thickness = getThickness(grid, values, pixels, (i, depth) => {
+        exactCount += Number(differences[i] <= tolerance);
+        notEdgeCount++;
+        if (depth > 1) {
+            counts[differences[i] + 1]++;
+            innerCount++;
+        }
+    });
+    const maxCount = Math.max(...counts.slice(1, -1).map((count, i) => counts[i] + count + counts[i + 2]));
+
+    // Every island inside changes the balance of pixels and edges. Compression leaves specks, which don't count
+    const all = Array.from(pixels);
+    for (let step = 0, start = 0; step < 2; step++) {
+        for (const end = all.length; start < end; start++) {
+            for (const offset of offsets) {
+                const j = all[start] + offset;
+                if (!values[j] && differences[j] < MIN_SHARP_DIFFERENCE) {
+                    values[j] = 2;
+                    all.push(j);
+                }
+            }
+        }
+    }
+    let balance = 0;
+    for (const i of all) {
+        const right = Number(values[i + 1] > 0);
+        const bottom = Number(values[i + width] > 0);
+        balance += 1 - right - bottom + (right & bottom & Number(values[i + width + 1] > 0));
+    }
+    all.forEach((i) => values[i] = 0);
+
+    return {
+        pixels,
+        thickness,
+        openPart: openCount / edgeDifferences.length,
+        exactPart: exactCount / Math.max(1, notEdgeCount),
+        hasSharpEdges: getQuantile(0.1) >= 8 && getQuantile(0.25) >= 12 && getQuantile(0.5) >= 18,
+        isFlat: innerCount < 9 || maxCount >= 0.8 * innerCount,
+        islandsCount: 1 - balance,
+    };
+}
+
+const PLAIN = 0;
+const RECTANGLE = 1;
+const LABEL = 2;
+
+interface Label {
+    pixels: Int32Array;
+    // Relative to the smaller side of the image
+    thickness: number;
+}
+
+// Finds text and lines, which have one dark color, and rectangles, which can contain anything
+function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
+    const {width, height, data, differences} = grid;
+    const pixelsCount = width * height;
+    const kinds = new Uint8Array(pixelsCount);
+    const values = new Uint8Array(pixelsCount);
+    const fillColor = [fill.r, fill.g, fill.b];
+    const canHaveLabels = 0.3 * fill.r + 0.59 * fill.g + 0.11 * fill.b >= MIN_LABEL_FILL_LIGHTNESS;
+    const isLabelPixel = (i: number) => differences[i] > MIN_LABEL_DIFFERENCE;
+    const labels: Label[] = [];
+    let objectsCount = 0;
+
+    forEachPiece(grid, (i) => states[i] !== FILLED, (pixels) => {
+        let maxDifference = 0;
+        let first = pixelsCount;
+        let last = 0;
+        let left = width;
+        let right = 0;
+        for (const i of pixels) {
+            const x = i % width;
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            first = Math.min(first, i);
+            last = Math.max(last, i);
+            maxDifference = Math.max(maxDifference, differences[i]);
+        }
+        if (maxDifference < MIN_SHARP_DIFFERENCE) {
+            // Compression leaves specks around the object
+            if (pixels.length < MAX_SPECK_PART * pixelsCount) {
+                pixels.forEach((i) => states[i] = FILLED);
+            }
+            return;
+        }
+        objectsCount++;
+        const rowsCount = Math.floor(last / width) - Math.floor(first / width) + 1;
+        const density = pixels.length / ((right - left + 1) * rowsCount);
+        if (density > MIN_RECTANGLE_DENSITY && pixels.length > MIN_RECTANGLE_PART * pixelsCount) {
+            pixels.forEach((i) => kinds[i] = RECTANGLE);
+            return;
+        }
+        if (!canHaveLabels) {
+            return;
+        }
+
+        const color = [0, 0, 0];
+        let count = 0;
+        for (const i of pixels) {
+            if (differences[i] >= 0.9 * maxDifference) {
+                count++;
+                color.forEach((_, channel) => color[channel] += data[4 * i + channel]);
+            }
+        }
+        const [r, g, b] = color.map((sum) => sum / count);
+        if (0.3 * r + 0.59 * g + 0.11 * b > MAX_LABEL_LIGHTNESS) {
+            return;
+        }
+        // All pixels must be a mix of this color and the fill, and only those at the edges
+        const slopes = [r - fillColor[0], g - fillColor[1], b - fillColor[2]].map((difference) => difference / maxDifference);
+        let labelCount = 0;
+        let otherCount = 0;
+        let innerCount = 0;
+        let mixedCount = 0;
+        for (const i of pixels) {
+            if (otherCount > 0.1 * pixels.length) {
+                return;
+            }
+            if (!isLabelPixel(i)) {
+                continue;
+            }
+            labelCount++;
+            const difference = differences[i];
+            const isOther = [0, 1, 2].some((channel) => Math.abs(data[4 * i + channel] - fillColor[channel] - difference * slopes[channel]) > 40);
+            otherCount += Number(isOther);
+            if (
+                isLabelPixel(i - 1) && isLabelPixel(i + 1) && isLabelPixel(i - width) && isLabelPixel(i + width) &&
+                isLabelPixel(i - 2) && isLabelPixel(i + 2) && isLabelPixel(i - 2 * width) && isLabelPixel(i + 2 * width)
+            ) {
+                innerCount++;
+                mixedCount += Number(difference < 0.8 * maxDifference);
+            }
+        }
+        if (otherCount <= 0.1 * labelCount && (mixedCount <= 0.2 * innerCount || innerCount < 0.2 * labelCount)) {
+            const copy = pixels.slice();
+            copy.forEach((i) => values[i] = 1);
+            labels.push({pixels: copy, thickness: getThickness(grid, values, copy) / Math.min(width, height)});
+        }
+    });
+
+    const isLogo = labels.length > 0 && labels.length === objectsCount && labels.every(({thickness}) => thickness <= MAX_LOGO_THICKNESS);
+    const found = labels.filter(({thickness}) => isLogo || thickness <= MAX_LABEL_THICKNESS);
+    found.forEach(({pixels}) => pixels.forEach((i) => kinds[i] = LABEL));
+    return {kinds, isLogo, labelsCount: found.length};
+}
+
+// Phones couldn't read a light QR code or barcode
+function isDense({width, height, differences}: Grid, kinds: Uint8Array) {
+    let left = width;
+    let right = 0;
+    let top = height;
+    let bottom = 0;
+    let count = 0;
+    for (let y = CUTOUT_MARGIN; y < height - CUTOUT_MARGIN; y++) {
+        for (let x = CUTOUT_MARGIN; x < width - CUTOUT_MARGIN; x++) {
+            const i = y * width + x;
+            if (kinds[i] === LABEL && differences[i] > 127) {
+                count++;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+            }
+        }
+    }
+    return count > MAX_LOGO_DENSITY * (right - left + 1) * (bottom - top + 1);
+}
+
+// Between the legs of a chair or inside of a handle, the background looks the same as around the object.
+// White parts of the object itself aren't as flat, have soft edges, or are far from the background.
+function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[]) {
+    const {width, height, unfilled, queue} = grid;
+    const offsets = [-1, 1, -width, width];
+    let holes = gaps.filter(({pixels, thickness, exactPart, hasSharpEdges, isFlat, islandsCount}) => {
+        return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
+            isFlat && exactPart >= 0.4 && hasSharpEdges && islandsCount <= MAX_HOLE_ISLANDS_COUNT;
+    });
+
+    // A hole can be behind another one
+    let filledCount = 0;
+    let isChanged = holes.length > 0;
+    while (isChanged) {
+        // Objects with large holes are likelier to have small ones
+        const minThickness = filledCount > MIN_LARGE_HOLES_PART * width * height ? 1 : 2;
+        const getMaxDistance = (thickness: number) => Math.min(254, 4 * (thickness - minThickness));
+        const maxDistance = Math.max(...holes.map((hole) => getMaxDistance(hole.thickness)));
+        const distances = new Uint8Array(width * height);
+        let count = 0;
+        for (const i of unfilled) {
+            if (states[i] === FILLED) {
+                continue;
+            }
+            if (states[i - 1] === FILLED || states[i + 1] === FILLED || states[i - width] === FILLED || states[i + width] === FILLED) {
+                distances[i] = 1;
+                queue[count++] = i;
+            } else {
+                distances[i] = 255;
+            }
+        }
+        for (let start = 0; start < count; start++) {
+            const i = queue[start];
+            const distance = distances[i] + 1;
+            if (distance > maxDistance) {
+                break;
+            }
+            for (let k = 0; k < 4; k++) {
+                if (distances[i + offsets[k]] === 255) {
+                    distances[i + offsets[k]] = distance;
+                    queue[count++] = i + offsets[k];
+                }
+            }
+        }
+        const remaining = holes.filter(({pixels, thickness}) => {
+            const maxHoleDistance = getMaxDistance(thickness);
+            if (!pixels.some((i) => distances[i] <= maxHoleDistance)) {
+                return true;
+            }
+            pixels.forEach((i) => states[i] = FILLED);
+            filledCount += pixels.length;
+            return false;
+        });
+        isChanged = remaining.length < holes.length && remaining.length > 0;
+        holes = remaining;
+    }
+}
+
+// A shadow is a gray gradient that begins at the fill and gets darker towards the object.
+// Much of the outline of a shadow is next to the fill
+function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, fill: RGBA) {
+    const {width, height, data, differences, unfilled, queue} = grid;
+    const pixelsCount = width * height;
+    const offsets = [-1, 1, -width, width];
+    const isGray = (i: number) => {
+        const r = fill.r - data[4 * i];
+        const g = fill.g - data[4 * i + 1];
+        const b = fill.b - data[4 * i + 2];
+        return r + g + b > 0 && Math.max(r, g, b) - Math.min(r, g, b) <= 6 + 0.1 * differences[i];
+    };
+
+    // Compression makes the gradient uneven, so averages each pixel with the similar ones around
+    const averages = new Uint8Array(pixelsCount);
+    const getAverage = (i: number) => {
+        if (averages[i] === 0) {
+            let sum = 0;
+            let count = 0;
+            for (let row = i - width; row <= i + width; row += width) {
+                for (let j = row - 1; j <= row + 1; j++) {
+                    if (Math.abs(differences[j] - differences[i]) <= MAX_SHADOW_NOISE) {
+                        sum += differences[j];
+                        count++;
+                    }
+                }
+            }
+            averages[i] = sum / count;
+        }
+        return averages[i];
+    };
+
+    // Visits light pixels first, so that a shadow only gets darker on the way from the fill
+    const shadows = new Uint8Array(pixelsCount);
+    const darkness = new Uint8Array(pixelsCount);
+    const queues = Array.from({length: MAX_SHADOW_DIFFERENCE + 1}, () => [] as number[]);
+    const visitAround = (i: number, average: number) => {
+        for (let k = 0; k < 4; k++) {
+            const j = i + offsets[k];
+            if (
+                states[j] < FILLED && !shadows[j] && kinds[j] !== LABEL && differences[j] <= MAX_SHADOW_DIFFERENCE + MAX_SHADOW_NOISE &&
+                isGray(j) && Math.abs(getAverage(j) - average) <= MAX_SHADOW_STEP && averages[j] <= MAX_SHADOW_DIFFERENCE &&
+                averages[j] >= darkness[i] - 2
+            ) {
+                shadows[j] = 1;
+                darkness[j] = Math.max(darkness[i], averages[j]);
+                queues[darkness[j]].push(j);
+            }
+        }
+    };
+    let objectArea = 0;
+    for (const i of unfilled) {
+        if (states[i] === FILLED) {
+            continue;
+        }
+        objectArea++;
+        for (let k = 0; k < 4; k++) {
+            const j = i + offsets[k];
+            if (states[j] === FILLED) {
+                visitAround(j, differences[j]);
+            }
+        }
+    }
+    for (const pixels of queues) {
+        for (let i = 0; i < pixels.length; i++) {
+            visitAround(pixels[i], averages[pixels[i]]);
+        }
+    }
+
+    const getMean = (pixels: Int32Array) => pixels.reduce((sum, i) => sum + averages[i], 0) / pixels.length;
+    forEachPiece(grid, (i) => shadows[i] > 0, (piece) => {
+        const pixels = piece.slice();
+        const outerPixels: number[] = [];
+        let edgesCount = 0;
+        let openCount = 0;
+        // The edge of a light object is a thin line between the object and the fill
+        let blockedCount = 0;
+        let maxDifference = 0;
+        for (const i of pixels) {
+            maxDifference = Math.max(maxDifference, differences[i]);
+            for (let k = 0; k < 4; k++) {
+                const offset = offsets[k];
+                if (shadows[i + offset] || states[i + offset] === OUTSIDE) {
+                    continue;
+                }
+                edgesCount++;
+                if (states[i + offset] === FILLED) {
+                    openCount++;
+                    outerPixels.push(i);
+                    continue;
+                }
+                for (let step = 2; step <= 5; step++) {
+                    if (states[i + step * offset] === FILLED) {
+                        blockedCount++;
+                        break;
+                    }
+                }
+            }
+        }
+        // Puts the pixels in the order of their distance from the fill
+        let count = 0;
+        for (const i of outerPixels) {
+            if (shadows[i] === 1) {
+                shadows[i] = 2;
+                queue[count++] = i;
+            }
+        }
+        count = spread(grid, shadows, count, 1, 2);
+        const third = Math.ceil(count / 3);
+        const isDarkerInside = getMean(queue.subarray(count - third, count)) >= 1.2 * getMean(queue.subarray(0, third));
+
+        const isShadow = maxDifference > 12 &&
+            pixels.length < (isDarkerInside ? MAX_SHADOW_PART : MAX_EVEN_SHADOW_PART) * objectArea &&
+            openCount >= 0.28 * edgesCount && blockedCount <= 0.15 * (openCount + blockedCount);
+        if (!isShadow) {
+            pixels.forEach((i) => shadows[i] = 0);
+        }
+    });
+    return shadows;
+}
+
+// The pixels at the edge of the object are mixed with the fill. Compares them with those behind to find out how much
+function getOpacities(grid: Grid, isBackground: (i: number) => boolean, kinds: Uint8Array) {
+    const {width, height, differences, unfilled, queue} = grid;
+    const around = [-width - 1, -width, -width + 1, -1, 1, width - 1, width, width + 1];
+    // Distances from the background, up to 4
+    const layers = new Uint8Array(width * height);
+    const opacity = new Uint8Array(width * height);
+    let count = 0;
+    for (const i of unfilled) {
+        if (isBackground(i)) {
+            continue;
+        }
+        opacity[i] = 255;
+        layers[i] = 255;
+        if (isBackground(i - 1) || isBackground(i + 1) || isBackground(i - width) || isBackground(i + width)) {
+            layers[i] = 1;
+            queue[count++] = i;
+        }
+    }
+    const ends = [0, count];
+    for (let layer = 2; layer <= 4; layer++) {
+        count = spread(grid, layers, count, 255, layer, 1);
+        ends.push(count);
+    }
+
+    let sharpCount = 0;
+    const solidDifferences = differences.slice();
+    const minDifferences = [0, 48, 32, 16];
+    for (let layer = 3; layer > 0; layer--) {
+        for (const i of queue.subarray(ends[layer - 1], ends[layer])) {
+            const difference = differences[i];
+            let inner = 0;
+            let innerSolid = 0;
+            // On the opposite side of the inner one
+            let outer = 0;
+            for (let k = 0; k < 8; k++) {
+                const j = i + around[k];
+                if (kinds[j] === LABEL) {
+                    continue;
+                }
+                if (layers[j] === layer + 1) {
+                    innerSolid = Math.max(innerSolid, solidDifferences[j]);
+                    if (differences[j] > inner) {
+                        inner = differences[j];
+                        outer = differences[i + around[7 - k]];
+                    }
+                }
+            }
+            // Nothing is behind the tip of a corner
+            if (inner === 0) {
+                for (let k = 0; k < 8; k++) {
+                    const j = i + 2 * around[k];
+                    if (kinds[j] !== LABEL) {
+                        innerSolid = Math.max(innerSolid, differences[i + around[k]], differences[j] ?? 0);
+                    }
+                }
+            }
+            // Only the outermost pixels of an edge are mixed
+            const isSolid = layer > 1 && outer > 16 && outer >= 0.55 * difference;
+            const isLightEdge = inner >= 8 && difference >= 0.6 * inner;
+            const solid = isSolid ? 0 : inner > 0 && difference >= 0.75 * inner ? inner : innerSolid;
+            solidDifferences[i] = Math.max(difference, solid, isLightEdge ? 0 : minDifferences[layer]);
+            opacity[i] = 255 * Math.min(1, Math.max(0, 1.1 * difference / solidDifferences[i] - 0.05));
+            if (layer === 1) {
+                sharpCount += Number(kinds[i] === LABEL || solidDifferences[i] >= MIN_SHARP_DIFFERENCE);
+            }
+        }
+    }
+    return {opacity, sharpEdgePart: sharpCount / Math.max(1, ends[1])};
+}
+
 /**
  * Finds the object in an image that has a border of one color, e.g. a product on white, by filling the image
  * from its border. Returns null if there is no such border, or if the object would be hard to see on a dark
- * background, e.g. black text.
+ * background, e.g. a black shape.
  */
-export function analyzeCutout(data: Uint8ClampedArray, width: number, height: number): CutoutDetails | null {
+export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number): CutoutDetails | null {
+    const grid = createGrid(imageData, imageWidth, imageHeight);
+    const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
-    const border = getBorder(width, height);
+    const border = getBorder(grid);
     const fill = getMostCommonColor(data, border);
     if (!fill) {
         return null;
@@ -81,228 +725,98 @@ export function analyzeCutout(data: Uint8ClampedArray, width: number, height: nu
     const getDifference = (i: number) => {
         return Math.max(Math.abs(data[4 * i] - r), Math.abs(data[4 * i + 1] - g), Math.abs(data[4 * i + 2] - b));
     };
-    let fillBorderCount = 0;
-    let flatBorderCount = 0;
-    for (const i of border) {
-        const difference = getDifference(i);
-        fillBorderCount += Number(difference <= MAX_FILL_DIFFERENCE);
-        flatBorderCount += Number(difference <= MAX_FLAT_FILL_DIFFERENCE);
-    }
-    // White at the top of a photo is the sky
-    const corners = [0, width - 1, pixelsCount - width, pixelsCount - 1];
-    const fillCornersCount = corners.filter((i) => getDifference(i) <= MAX_FILL_DIFFERENCE).length;
-    if (fillCornersCount < MIN_FILL_CORNERS_COUNT || fillBorderCount < MIN_FILL_BORDER_PART * border.length || flatBorderCount < MIN_FLAT_BORDER_PART * fillBorderCount) {
+    const fillBorder = border.filter((i) => getDifference(i) <= MAX_FILL_DIFFERENCE);
+    const flatBorderCount = fillBorder.filter((i) => getDifference(i) <= FILL_TOLERANCES[0]).length;
+    if (fillBorder.length < MIN_FILL_BORDER_PART * border.length || flatBorderCount < MIN_FLAT_BORDER_PART * fillBorder.length) {
         return null;
     }
 
-    const differences = new Uint8Array(pixelsCount);
+    const counts = new Array<number>(256).fill(0);
+    const fillColor = grid.colors[fillBorder.find((i) => getDifference(i) === 0)!];
     for (let i = 0; i < pixelsCount; i++) {
-        differences[i] = getDifference(i);
+        differences[i] = grid.colors[i] === fillColor ? 0 : getDifference(i);
+        counts[differences[i]]++;
     }
+    const countUpTo = (difference: number) => counts.slice(0, difference + 1).reduce((sum, count) => sum + count, 0);
+    // The more even the fill is, the more of a white object can be told apart from it
+    const tolerance = FILL_TOLERANCES.find((value) => countUpTo(value) >= MIN_TOLERATED_PART * countUpTo(MAX_FILL_DIFFERENCE))!;
 
-    const queue = new Int32Array(pixelsCount);
-    let queueStart = 0;
-    let queueEnd = 0;
-    // Adds the pixels next to the first one of the queue, if they have this value, and gives them another
-    const spread = (values: Uint8Array, from: number, to: number) => {
-        const i = queue[queueStart++];
-        const x = i % width;
-        if (x > 0 && values[i - 1] === from) {
-            values[i - 1] = to;
-            queue[queueEnd++] = i - 1;
-        }
-        if (x < width - 1 && values[i + 1] === from) {
-            values[i + 1] = to;
-            queue[queueEnd++] = i + 1;
-        }
-        if (i >= width && values[i - width] === from) {
-            values[i - width] = to;
-            queue[queueEnd++] = i - width;
-        }
-        if (i < pixelsCount - width && values[i + width] === from) {
-            values[i + width] = to;
-            queue[queueEnd++] = i + width;
-        }
-    };
-
-    // Filling only where all pixels around have the color too doesn't get through small gaps in the edge of a white object
-    const OBJECT = 0;
-    const NARROW = 1;
-    const WIDE = 2;
-    const FILLED = 3;
-    const states = new Uint8Array(pixelsCount);
-    const isFillColor = (i: number) => differences[i] <= MAX_FILL_DIFFERENCE;
-    for (let y = 0, i = 0; y < height; y++) {
-        for (let x = 0; x < width; x++, i++) {
-            if (!isFillColor(i)) {
-                continue;
-            }
-            states[i] = WIDE;
-            const left = x > 0 ? -1 : 0;
-            const right = x < width - 1 ? 1 : 0;
-            const top = y > 0 ? -width : 0;
-            const bottom = y < height - 1 ? width : 0;
-            if (!(
-                isFillColor(i + left) && isFillColor(i + right) && isFillColor(i + top) && isFillColor(i + bottom) &&
-                isFillColor(i + top + left) && isFillColor(i + top + right) && isFillColor(i + bottom + left) && isFillColor(i + bottom + right)
-            )) {
-                states[i] = NARROW;
-            }
+    const states = fillFromBorder(grid, border, tolerance);
+    let filledCount = 0;
+    for (let y = CUTOUT_MARGIN; y < height - CUTOUT_MARGIN; y++) {
+        for (let i = y * width + CUTOUT_MARGIN; i < (y + 1) * width - CUTOUT_MARGIN; i++) {
+            filledCount += Number(states[i] === FILLED);
         }
     }
-    for (const i of border) {
-        if (states[i] !== OBJECT) {
-            states[i] = FILLED;
-            queue[queueEnd++] = i;
-        }
-    }
-    while (queueStart < queueEnd) {
-        spread(states, WIDE, FILLED);
-    }
-    queueStart = 0;
-    for (let step = 0; step < 3; step++) {
-        for (const end = queueEnd; queueStart < end;) {
-            spread(states, NARROW, FILLED);
-        }
-    }
-    if (queueEnd < MIN_FILL_PART * pixelsCount) {
+    if (filledCount < MIN_FILL_PART * imageWidth * imageHeight) {
         return null;
     }
-
-    // Calls back with the sizes of the separate pieces that have this value. Their pixels are in the queue
-    const forEachPiece = (values: Uint8Array, value: number, callback: (area: number) => void) => {
-        for (let i = 0; i < pixelsCount; i++) {
-            if (values[i] !== value) {
-                continue;
-            }
-            values[i] = value + 1;
-            queue[0] = i;
-            queueStart = 0;
-            queueEnd = 1;
-            while (queueStart < queueEnd) {
-                spread(values, value, value + 1);
-            }
-            callback(queueEnd);
-        }
-    };
-
-    // Compression leaves specks around the object
-    const pieces = new Uint8Array(pixelsCount);
-    for (let i = 0; i < pixelsCount; i++) {
-        pieces[i] = Number(states[i] !== FILLED);
-    }
-    forEachPiece(pieces, 1, (area) => {
-        if (area < MAX_SPECK_PART * pixelsCount && queue.subarray(0, area).every((i) => differences[i] < MIN_LETTER_DIFFERENCE)) {
-            queue.subarray(0, area).forEach((i) => states[i] = FILLED);
+    const gaps: Gap[] = [];
+    const values = new Uint8Array(pixelsCount);
+    forEachPiece(grid, (i) => differences[i] <= MAX_FILL_DIFFERENCE && states[i] !== FILLED, (pixels) => {
+        const gap = measureGap(grid, states, values, pixels, tolerance);
+        const {thickness, openPart, exactPart} = gap;
+        if (openPart > 0 && (thickness <= MAX_NARROW_GAP_THICKNESS || exactPart >= 0.6 || openPart >= 0.3)) {
+            pixels.forEach((i) => states[i] = FILLED);
+        } else if (pixels.length >= MIN_HOLE_AREA) {
+            gaps.push({...gap, pixels: pixels.slice()});
         }
     });
 
-    const getLightness = (i: number) => 0.3 * data[4 * i] + 0.59 * data[4 * i + 1] + 0.11 * data[4 * i + 2];
+    const {kinds, isLogo, labelsCount} = classifyObjects(grid, states, fill);
+    const isDiagram = labelsCount > MAX_LABELS_COUNT && !isLogo;
+    if (isDiagram || (isLogo && isDense(grid, kinds))) {
+        return null;
+    }
+    fillHoles(grid, states, kinds, gaps);
+    const shadows = findShadows(grid, states, kinds, fill);
+    const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
+
     let objectCount = 0;
     let innerCount = 0;
     let darkCount = 0;
     let blackCount = 0;
-    for (let i = 0; i < pixelsCount; i++) {
-        if (states[i] !== OBJECT) {
+    const isVisible = (i: number) => differences[i] > MAX_FILL_DIFFERENCE;
+    for (const i of grid.unfilled) {
+        if (isBackground(i) || kinds[i] === LABEL || (!isVisible(i) && kinds[i] !== RECTANGLE)) {
             continue;
         }
-        const lightness = getLightness(i);
+        const lightness = getLightness(data, i);
         objectCount++;
         darkCount += Number(lightness < MAX_DARK_LIGHTNESS);
         // The colors at the edges are mixed with the fill
-        if (states[i - 2] === OBJECT && states[i + 2] === OBJECT && states[i - 2 * width] === OBJECT && states[i + 2 * width] === OBJECT) {
+        if (kinds[i] === RECTANGLE || (isVisible(i - 2) && isVisible(i + 2) && isVisible(i - 2 * width) && isVisible(i + 2 * width))) {
             innerCount++;
             blackCount += Number(lightness < MAX_BLACK_LIGHTNESS);
         }
     }
-    if (objectCount === 0) {
+    if (objectCount === 0 && labelsCount === 0) {
         return null;
     }
-    const innerPart = innerCount / objectCount;
-    const isLineArt = innerPart < MIN_INNER_PART || (innerPart < MIN_DARK_INNER_PART && darkCount > MAX_THIN_DARK_PART * objectCount);
-    if (isLineArt || blackCount > MAX_BLACK_PART * innerCount) {
-        return null;
+    if (objectCount > 0.01 * pixelsCount || labelsCount === 0) {
+        const isLineArt = innerCount < MIN_INNER_PART * objectCount ||
+            (innerCount < MIN_DARK_INNER_PART * objectCount && darkCount > MAX_THIN_DARK_PART * objectCount);
+        if (isLineArt || blackCount > MAX_BLACK_PART * innerCount) {
+            return null;
+        }
     }
 
-    // A letter has the fill above and below, unlike a dark line at the edge of a light object
-    const isRowFilled = (left: number, right: number, y: number) => {
-        if (y < 0 || y >= height) {
-            return true;
-        }
-        const row = states.subarray(y * width + left, y * width + right + 1);
-        return row.filter((state) => state === FILLED).length >= MIN_FILLED_ROW_PART * row.length;
-    };
-    let lettersCount = 0;
-    for (let i = 0; i < pixelsCount; i++) {
-        pieces[i] = Number(differences[i] >= MIN_LETTER_DIFFERENCE);
-    }
-    forEachPiece(pieces, 1, (area) => {
-        if (area > MAX_LETTER_PART * pixelsCount) {
-            return;
-        }
-        let left = width;
-        let right = 0;
-        let top = height;
-        let bottom = 0;
-        let minLightness = 255;
-        for (let q = 0; q < area; q++) {
-            const x = queue[q] % width;
-            const y = Math.floor(queue[q] / width);
-            left = Math.min(left, x);
-            right = Math.max(right, x);
-            top = Math.min(top, y);
-            bottom = Math.max(bottom, y);
-            minLightness = Math.min(minLightness, getLightness(queue[q]));
-        }
-        if (minLightness < MAX_LETTER_LIGHTNESS && isRowFilled(left, right, top - LETTER_MARGIN) && isRowFilled(left, right, bottom + LETTER_MARGIN)) {
-            lettersCount++;
-        }
-    });
-    if (lettersCount >= MIN_LETTERS_COUNT) {
+    const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);
+    // A portrait on a light wall, or a photo with a white sky
+    const corners = [border[0], border[1], border[2 * imageWidth - 2], border[2 * imageWidth - 1]];
+    if (corners.filter((i) => differences[i] <= MAX_FILL_DIFFERENCE).length < MIN_FILL_CORNERS_COUNT && sharpEdgePart < MIN_SHARP_EDGE_PART) {
         return null;
     }
 
-    // The fill is never narrower than the distance between these pixels, except for specks
-    const isNearFill = (x: number, y: number) => {
-        const left = Math.max(0, x - EDGE_SIZE);
-        const right = Math.min(width - 1, x + EDGE_SIZE);
-        const top = Math.max(0, y - EDGE_SIZE) * width;
-        const bottom = Math.min(height - 1, y + EDGE_SIZE) * width;
-        const middle = y * width;
-        return states[middle + left] === FILLED || states[middle + right] === FILLED ||
-            states[top + x] === FILLED || states[bottom + x] === FILLED ||
-            states[top + left] === FILLED || states[top + right] === FILLED ||
-            states[bottom + left] === FILLED || states[bottom + right] === FILLED;
-    };
-
-    // Makes the edges smooth
-    const mask = new Uint8Array(pixelsCount);
-    for (let y = 0, i = 0; y < height; y++) {
-        for (let x = 0; x < width; x++, i++) {
-            if (states[i] === FILLED) {
-                continue;
-            }
-            mask[i] = 255;
-            if (!isNearFill(x, y)) {
-                continue;
-            }
-            let count = 0;
-            let filledAroundCount = 0;
-            let maxDifference = 0;
-            for (let y1 = Math.max(0, y - EDGE_SIZE); y1 <= Math.min(height - 1, y + EDGE_SIZE); y1++) {
-                for (let x1 = Math.max(0, x - EDGE_SIZE); x1 <= Math.min(width - 1, x + EDGE_SIZE); x1++) {
-                    const j = y1 * width + x1;
-                    count++;
-                    filledAroundCount += Number(states[j] === FILLED);
-                    maxDifference = Math.max(maxDifference, differences[j]);
-                }
-            }
-            // A pixel at a sharp edge is a mix of both colors
-            const opacity = maxDifference >= MIN_SHARP_DIFFERENCE ?
-                (1.1 * differences[i] / maxDifference) ** 2 :
-                1.6 * (1 - filledAroundCount / count);
-            mask[i] = 255 * Math.min(1, opacity);
+    const maxShade = Math.max(fill.r, fill.g, fill.b, 1);
+    const labels = labelsCount > 0 ? new Uint8Array(pixelsCount) : null;
+    for (const i of grid.unfilled) {
+        if (kinds[i] === LABEL) {
+            opacity[i] = 0;
+            labels![i] = 255;
+        } else if (shadows[i]) {
+            opacity[i] = 255 * differences[i] / maxShade;
         }
     }
-    return {fill, mask};
+    return {fill, width, height, opacity, labels};
 }

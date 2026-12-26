@@ -21,8 +21,8 @@ From [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree) (t
 Images:
 
 - In Dynamic mode (the default), black lines and text in transparent images become light, and dark colors such as navy become lighter. Black text in a light box usually stays black.
-- The white around a product photo becomes transparent, so search results in shops aren't a grid of white boxes anymore. Other colors become transparent too, if the page has the same color behind the image. White parts inside of the product usually stay white, and a soft shadow leaves a light patch.
-- This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds. Diagrams, black text and black logos on their own white background keep it.
+- The white around a product photo becomes transparent, so search results in shops aren't a grid of white boxes anymore. Other colors become transparent too, if the page has the same color behind the image. The gaps between the legs of a chair and soft shadows become dark too, white parts of the product usually stay white, and black text beside it becomes light.
+- This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds. Diagrams, QR codes and black shapes on their own white background keep it.
 - No more light boxes behind diagrams with black lines on Wikipedia.
 - Removed more than 80 `INVERT` rules. Some hid logos or turned photos into negatives, and the others changed colors and are no longer needed.
 

@@ -1,46 +1,72 @@
 import type {Theme} from '../../definitions';
 import {parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
+import {createSVGElement} from '../utils/dom';
 
-import {analyzeCutout} from './cutout-analysis';
-import {modifyBackgroundColor} from './modify-colors';
+import {analyzeCutout, CUTOUT_MARGIN} from './cutout-analysis';
+import {modifyBackgroundColor, modifyForegroundColor} from './modify-colors';
 
 // Product photos on white are light boxes on a dark page. If the color around the object is white, or the color
-// that the page had behind the image, a mask hides it.
+// that the page had behind the image, a filter subtracts it, also from the mixed colors at the edges of the object.
 
 export const CUTOUT_ATTR = 'data-darkreader-cutout';
 
 export interface Cutout {
     fill: RGBA;
-    maskURL: string;
+    // What has to be subtracted from the image
+    backgroundURL: string;
+    // Where dark text has to become light
+    labelsURL: string | null;
+    // Position of these two relative to the image
+    position: Record<'x' | 'y' | 'width' | 'height', number>;
 }
 
-export function createCutout(context: CanvasRenderingContext2D, {data, width, height}: ImageData): Cutout | null {
-    const cutout = analyzeCutout(data, width, height);
+function createMaskURL(context: CanvasRenderingContext2D, {r, g, b}: RGBA, opacity: Uint8Array) {
+    const {canvas} = context;
+    const image = context.createImageData(canvas.width, canvas.height);
+    for (let i = 0; i < opacity.length; i++) {
+        image.data[4 * i] = r;
+        image.data[4 * i + 1] = g;
+        image.data[4 * i + 2] = b;
+        image.data[4 * i + 3] = opacity[i];
+    }
+    context.putImageData(image, 0, 0);
+    return canvas.toDataURL();
+}
+
+export function createCutout(context: CanvasRenderingContext2D, image: ImageData): Cutout | null {
+    const cutout = analyzeCutout(image.data, image.width, image.height);
     if (!cutout) {
         return null;
     }
-    const maskImage = context.createImageData(width, height);
-    const maskData = maskImage.data;
-    for (let i = 0; i < cutout.mask.length; i++) {
-        maskData[4 * i + 3] = cutout.mask[i];
-    }
-    context.putImageData(maskImage, 0, 0);
-    return {fill: cutout.fill, maskURL: context.canvas.toDataURL()};
+    const {fill, width, height, opacity, labels} = cutout;
+    context.canvas.width = width;
+    context.canvas.height = height;
+    return {
+        fill,
+        backgroundURL: createMaskURL(context, fill, opacity.map((value) => 255 - value)),
+        labelsURL: labels ? createMaskURL(context, {r: 0, g: 0, b: 0}, labels) : null,
+        position: {
+            x: -CUTOUT_MARGIN / image.width,
+            y: -CUTOUT_MARGIN / image.height,
+            width: width / image.width,
+            height: height / image.height,
+        },
+    };
 }
 
 const MIN_SIZE = 32;
-const maskSizes: Record<string, string> = {
-    fill: '100% 100%',
-    contain: 'contain',
-    cover: 'cover',
+const aspectRatios: Record<string, string> = {
+    fill: 'none',
+    contain: 'xMidYMid meet',
+    cover: 'xMidYMid slice',
 };
 
-// Returns null if the mask couldn't have the position of the image, or if the page draws a box around it
-export function getMaskSize(image: HTMLImageElement, {width, height}: DOMRect): string | null {
-    const {borderWidth, boxShadow, maskImage, objectFit, objectPosition} = getComputedStyle(image);
-    const isPlain = borderWidth === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
-    return isPlain && width >= MIN_SIZE && height >= MIN_SIZE ? maskSizes[objectFit] ?? null : null;
+// Returns null if the filter couldn't have the position of the image, or if the page draws a box around it
+export function getCutoutAspectRatio(image: HTMLImageElement, {width, height}: DOMRect): string | null {
+    const {borderWidth, boxShadow, maskImage, objectFit, objectPosition, padding} = getComputedStyle(image);
+    const isPlain = borderWidth === '0px' && padding === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
+    return isPlain && width >= MIN_SIZE && height >= MIN_SIZE ? aspectRatios[objectFit] ?? null : null;
 }
 
 const MIN_WHITE = 250;
@@ -63,58 +89,83 @@ export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme)
     return Math.max(Math.abs(r - surfaceColor.r), Math.abs(g - surfaceColor.g), Math.abs(b - surfaceColor.b)) <= MAX_COLOR_DIFFERENCE;
 }
 
-const CHECK_DURATION = 100;
-let areMasksBlocked = false;
-let masksCheck: Promise<void> | null = null;
+let areFiltersBlocked = false;
 
-// An image isn't displayed at all if the content security policy of the page blocks its mask,
-// so this first tries one on another element
-export async function areMasksAllowed(onBlocked: () => void): Promise<boolean> {
-    masksCheck = masksCheck ?? new Promise((resolve) => {
-        document.addEventListener('securitypolicyviolation', ({blockedURI, disposition, effectiveDirective}) => {
-            if (blockedURI.startsWith('data') && disposition === 'enforce' && effectiveDirective === 'img-src') {
-                areMasksBlocked = true;
-                onBlocked();
-            }
-        });
-        // This style element has a mask itself. An inline style from a content script would be allowed in Firefox
-        const probe = document.createElement('style');
-        probe.className = 'darkreader darkreader--mask-probe';
-        const maskURL = `data:image/svg+xml;base64,${btoa('<svg xmlns="http://www.w3.org/2000/svg"/>')}`;
-        probe.textContent = `.darkreader--mask-probe { display: block !important; mask: url("${maskURL}") !important; position: absolute !important; visibility: hidden !important; }`;
-        // Chrome allows it if a content script causes the style update
-        requestAnimationFrame(() => {
-            document.documentElement.append(probe);
-            setTimeout(() => {
-                probe.remove();
-                resolve();
-            }, CHECK_DURATION);
-        });
-    });
-    await masksCheck;
-    return !areMasksBlocked && CSS.supports('mask-size', 'contain');
+export function areCutoutsAllowed(): boolean {
+    return !areFiltersBlocked;
+}
+
+// If the content security policy of the page blocks the data of a filter, the image stays as it is
+export function watchForBlockedCutouts(onBlocked: () => void): () => void {
+    const onViolation = ({blockedURI, disposition, effectiveDirective}: SecurityPolicyViolationEvent) => {
+        if (blockedURI.startsWith('data') && disposition === 'enforce' && effectiveDirective === 'img-src') {
+            areFiltersBlocked = true;
+            onBlocked();
+        }
+    };
+    document.addEventListener('securitypolicyviolation', onViolation);
+    return () => document.removeEventListener('securitypolicyviolation', onViolation);
 }
 
 const cutoutIds = new Map<string, string>();
-const cutoutRules = new Map<string, string>();
+const cutouts = new Map<string, {cutout: Cutout; aspectRatio: string}>();
 
-export function getCutoutId(url: string, {maskURL}: Cutout, maskSize: string): string {
-    const key = `${maskSize} ${url}`;
+export function getCutoutId(url: string, cutout: Cutout, aspectRatio: string): string {
+    const key = `${aspectRatio} ${url}`;
     let id = cutoutIds.get(key);
     if (!id) {
         id = String(cutoutIds.size + 1);
         cutoutIds.set(key, id);
-        // The specificity is 0, so that a site fix can use "mask: none !important"
-        cutoutRules.set(id, `:where([${CUTOUT_ATTR}="${id}"]) { mask: url("${maskURL}") center / ${maskSize} no-repeat content-box !important; }`);
+        cutouts.set(id, {cutout, aspectRatio});
     }
     return id;
 }
 
-export function getCutoutRule(id: string): string {
-    return cutoutRules.get(id)!;
+const LUMINANCE = [0.2126, 0.7152, 0.0722];
+
+// Keeps the hue of dark text and makes it light. Its color is multiplied by its opacity,
+// which is why both are calculated separately
+function createLabelPrimitives(labels: Element, theme: Theme) {
+    const {r, g, b} = parseColorWithCache(modifyForegroundColor({r: 0, g: 0, b: 0}, theme, false))!;
+    const lighteningMatrix = [r, g, b].map((channel, row) => {
+        const max = channel / 255;
+        return [...LUMINANCE.map((weight, column) => max * (Number(row === column) - 2 * weight)), 0, max].join(' ');
+    }).concat('0 0 0 0 1').join(' ');
+    return [
+        createSVGElement('feColorMatrix', {in: 'SourceGraphic', values: lighteningMatrix, result: 'light'}),
+        createSVGElement('feColorMatrix', {in: 'SourceGraphic', values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMINANCE.join(' ')} 0 0`, result: 'transparency'}),
+        createSVGElement('feComposite', {in: 'light', in2: 'transparency', operator: 'arithmetic', k2: 1, k3: -1, result: 'text'}),
+        labels,
+        createSVGElement('feComposite', {in: 'text', operator: 'in', in2: 'labels'}),
+        createSVGElement('feComposite', {in2: 'object', operator: 'over'}),
+    ];
+}
+
+export function createCutoutElements(id: string, theme: Theme): Element[] {
+    const {cutout: {backgroundURL, labelsURL, position}, aspectRatio} = cutouts.get(id)!;
+    const createImage = (href: string, result: string) => createSVGElement('feImage', {href, result, preserveAspectRatio: aspectRatio, ...position});
+    const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
+    // The specificity is 0, so that a site fix can use "filter: none !important".
+    // Some pages hide the white with "mix-blend-mode: multiply", which would make the object dark too
+    style.textContent = `:where([${CUTOUT_ATTR}="${id}"]) { background: none !important; filter: url("#darkreader-cutout-${id}") !important; mix-blend-mode: normal !important; }`;
+    const filter = createSVGElement('filter', {
+        'id': `darkreader-cutout-${id}`,
+        'color-interpolation-filters': 'sRGB',
+        'primitiveUnits': 'objectBoundingBox',
+        // The border of the image can be in the middle of a pixel
+        'x': -0.05,
+        'y': -0.05,
+        'width': 1.1,
+        'height': 1.1,
+    }, [
+        createImage(backgroundURL, 'background'),
+        createSVGElement('feComposite', {in: 'SourceGraphic', in2: 'background', operator: 'arithmetic', k2: 1, k3: -1, result: 'object'}),
+        ...(labelsURL ? createLabelPrimitives(createImage(labelsURL, 'labels'), theme) : []),
+    ]);
+    return [style, filter];
 }
 
 export function cleanCutouts(): void {
     cutoutIds.clear();
-    cutoutRules.clear();
+    cutouts.clear();
 }

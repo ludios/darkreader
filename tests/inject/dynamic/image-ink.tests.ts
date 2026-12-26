@@ -2,6 +2,7 @@ import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {CUTOUT_MARGIN} from '../../../src/inject/dynamic-theme/cutout-analysis';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
 import {getEchoURL} from '../support/echo-client';
 import {multiline, timeout} from '../support/test-utils';
@@ -329,36 +330,58 @@ describe('IMAGE CUTOUT', () => {
         await waitFor(() => elements.every((element) => element.hasAttribute(CUTOUT_ATTR)));
     }
 
-    async function getMaskOpacity(image: HTMLImageElement, ...points: Array<[x: number, y: number]>) {
-        const mask = new Image();
-        mask.src = /^url\("(.*)"\)$/.exec(getComputedStyle(image).maskImage)![1];
-        await mask.decode();
+    function getCutoutFilter(image: HTMLImageElement) {
+        const [, id] = /^url\("#(.*)"\)$/.exec(getComputedStyle(image).filter) ?? [];
+        return id ? (image.getRootNode() as Document | ShadowRoot).getElementById(id) : null;
+    }
+
+    async function getOpacity(image: HTMLImageElement, layer: 'background' | 'labels', ...points: Array<[x: number, y: number]>) {
+        const layerImage = new Image();
+        layerImage.src = getCutoutFilter(image)!.querySelector(`feImage[result="${layer}"]`)!.getAttribute('href')!;
+        await layerImage.decode();
         const canvas = document.createElement('canvas');
-        canvas.width = mask.naturalWidth;
-        canvas.height = mask.naturalHeight;
+        canvas.width = layerImage.naturalWidth;
+        canvas.height = layerImage.naturalHeight;
         const context = canvas.getContext('2d')!;
-        context.drawImage(mask, 0, 0);
-        return points.map(([x, y]) => context.getImageData(x, y, 1, 1).data[3]);
+        context.drawImage(layerImage, 0, 0);
+        return points.map(([x, y]) => context.getImageData(x + CUTOUT_MARGIN, y + CUTOUT_MARGIN, 1, 1).data[3]);
     }
 
     it('should hide the white around an object', async () => {
         const image = addImage(product);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
-        expect(await getMaskOpacity(image, [2, 2], [50, 40], [97, 77])).toEqual([0, 255, 0]);
-        expect(getComputedStyle(image).maskSize).toBe('100% 100%');
+        expect(await getOpacity(image, 'background', [2, 2], [50, 40], [97, 77])).toEqual([255, 0, 255]);
+        expect(getCutoutFilter(image)!.querySelector('feImage[result="labels"]')).toBeNull();
         expect(image.hasAttribute(INK_ATTR)).toBe(false);
     });
 
-    it('should fit the mask to the image', async () => {
+    it('should make dark text beside an object light', async () => {
+        const image = addImage(createPNG(['white', 0, 0, 100, 80], ['red', 40, 10, 40, 40], ['black', 10, 20, 4, 20], ['black', 50, 60, 20, 3]));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        expect(await getOpacity(image, 'background', [2, 2], [60, 30])).toEqual([255, 0]);
+        expect(await getOpacity(image, 'labels', [2, 2], [11, 30], [60, 30], [60, 61])).toEqual([0, 255, 0, 255]);
+    });
+
+    it('should replace blending with the background', async () => {
+        const image = addImage(product);
+        image.style.mixBlendMode = 'multiply';
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        expect(getComputedStyle(image).mixBlendMode).toBe('normal');
+    });
+
+    it('should fit the filter to the image', async () => {
         const contain = addImage(product);
         contain.style.cssText = 'height: 100px; object-fit: contain; width: 200px;';
         const cover = addImage(product);
         cover.style.cssText = 'height: 100px; object-fit: cover; width: 200px;';
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(contain, cover);
-        expect(getComputedStyle(contain).maskSize).toBe('contain');
-        expect(getComputedStyle(cover).maskSize).toBe('cover');
+        const getAspectRatio = (image: HTMLImageElement) => getCutoutFilter(image)!.querySelector('feImage')!.getAttribute('preserveAspectRatio');
+        expect(getAspectRatio(contain)).toBe('xMidYMid meet');
+        expect(getAspectRatio(cover)).toBe('xMidYMid slice');
     });
 
     it('should hide another color only if the page has it behind the image', async () => {
@@ -374,6 +397,7 @@ describe('IMAGE CUTOUT', () => {
         container.innerHTML = multiline(
             `<img src="${product}" style="border: 1px solid gray">`,
             `<img src="${product}" style="border-bottom: 1px solid gray">`,
+            `<img src="${product}" style="padding: 5px">`,
             `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
             `<img src="${product}" style="object-fit: contain; object-position: left">`,
             `<img src="${product}" width="20">`,
@@ -421,13 +445,13 @@ describe('IMAGE CUTOUT', () => {
         }
     });
 
-    it('should not override an important mask', async () => {
+    it('should not override an important filter', async () => {
         const image = addImage(product);
         image.classList.add('original');
-        const fixes = {url: ['*'], invert: [], css: '.original { mask: none !important; }', ignoreInlineStyle: [], ignoreImageAnalysis: []} as unknown as DynamicThemeFix;
+        const fixes = {url: ['*'], invert: [], css: '.original { filter: none !important; }', ignoreInlineStyle: [], ignoreImageAnalysis: []} as unknown as DynamicThemeFix;
         createOrUpdateDynamicTheme(theme, [fixes], false);
         await waitForCutouts(image);
-        expect(getComputedStyle(image).maskImage).toBe('none');
+        expect(getComputedStyle(image).filter).toBe('none');
     });
 
     it('should handle images inside of shadow roots', async () => {
@@ -435,10 +459,11 @@ describe('IMAGE CUTOUT', () => {
         const image = addImage(product, shadowRoot);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
-        expect(getComputedStyle(image).maskImage).toContain('url(');
+        expect(getCutoutFilter(image)).not.toBeNull();
 
         container.append(image);
-        await waitFor(() => getComputedStyle(image).maskImage !== 'none');
+        await waitFor(() => getCutoutFilter(image) !== null);
+        expect(getCutoutFilter(image)).not.toBeNull();
     });
 
     it('should react to changed images and themes', async () => {
@@ -448,11 +473,11 @@ describe('IMAGE CUTOUT', () => {
 
         createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#222222'}, null, false);
         await waitForCutouts(image);
-        expect(getComputedStyle(image).maskImage).toContain('url(');
+        expect(getCutoutFilter(image)).not.toBeNull();
 
         image.src = svgToDataURL(images.opaquePlot);
         await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
-        expect(getComputedStyle(image).maskImage).toBe('none');
+        expect(getComputedStyle(image).filter).toBe('none');
 
         image.src = product;
         await waitForCutouts(image);
@@ -463,6 +488,6 @@ describe('IMAGE CUTOUT', () => {
         await waitForCutouts(image);
         removeDynamicTheme();
         expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);
-        expect(getComputedStyle(image).maskImage).toBe('none');
+        expect(getComputedStyle(image).filter).toBe('none');
     });
 });
