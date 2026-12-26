@@ -1,6 +1,6 @@
 import {analyzeInk, isOpaqueImage} from '../../../src/inject/dynamic-theme/ink-analysis';
-
-type Color = [r: number, g: number, b: number, a?: number];
+import {createTestImage} from '../support/test-image';
+import type {Color} from '../support/test-image';
 
 const WIDTH = 100;
 const HEIGHT = 80;
@@ -9,26 +9,8 @@ const WHITE: Color = [255, 255, 255];
 const RED: Color = [220, 0, 0];
 const YELLOW: Color = [255, 220, 0];
 
-function createImage(imageWidth = WIDTH, imageHeight = HEIGHT) {
-    const data = new Uint8ClampedArray(4 * imageWidth * imageHeight);
-    const image = {
-        fill(x: number, y: number, width: number, height: number, color: Color | ((x: number, y: number) => Color)) {
-            for (let i = y; i < y + height; i++) {
-                for (let j = x; j < x + width; j++) {
-                    const [r, g, b, a = 255] = typeof color === 'function' ? color(j, i) : color;
-                    data.set([r, g, b, a], 4 * (i * imageWidth + j));
-                }
-            }
-            return image;
-        },
-        // The outline is inside the box
-        box(x: number, y: number, width: number, height: number, thickness: number, outline: Color, fill: Color) {
-            image.fill(x, y, width, height, outline);
-            return image.fill(x + thickness, y + thickness, width - 2 * thickness, height - 2 * thickness, fill);
-        },
-        analyze: () => analyzeInk(data, imageWidth, imageHeight),
-    };
-    return image;
+function createImage(width = WIDTH, height = HEIGHT) {
+    return createTestImage(analyzeInk, width, height);
 }
 
 function createAxes(color: Color) {
