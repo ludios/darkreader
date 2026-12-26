@@ -387,23 +387,22 @@ describe('IMAGE CUTOUT', () => {
             sendMessage(message);
         };
         const showImages = async (host: string, contents: string[]) => {
-            for (const [i, content] of contents.entries()) {
+            const elements = contents.map((content, i) => {
                 const url = getJPEGURL(i, host);
                 stubBackgroundFetchResponse(url, content);
-                const image = addImage(url);
-                await waitFor(() => image.complete);
-                await waitForPreviousImages();
-                await timeout(50);
-            }
+                return addImage(url);
+            });
+            await waitFor(() => elements.every((image) => image.complete));
+            await timeout(500);
         };
         try {
             createOrUpdateDynamicTheme(theme, null, false);
-            await showImages('localhost', Array(10).fill(photo));
+            await showImages('localhost', Array(12).fill(photo));
             expect(downloads.length).toBe(8);
             downloads.splice(0);
-            await showImages('127.0.0.1', [svgToDataURL(images.product), ...Array(9).fill(photo)]);
-            expect(downloads.length).toBe(10);
-            expect(container.querySelectorAll(`[${CUTOUT_ATTR}]`).length).toBe(1);
+            await showImages('127.0.0.1', Array(12).fill(svgToDataURL(images.product)));
+            expect(downloads.length).toBe(12);
+            expect(container.querySelectorAll(`[${CUTOUT_ATTR}]`).length).toBe(12);
         } finally {
             resetChromeRuntimeMessageStub();
         }

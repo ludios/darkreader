@@ -8,7 +8,7 @@ import {addReadyStateCompleteListener, createOptimizedTreeObserver, isReadyState
 import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
-import {areMasksAllowed, cleanCutouts, createCutout, CUTOUT_ATTR, getCutoutId, getCutoutRule, getMaskSize, canHideFill} from './image-cutout';
+import {areMasksAllowed, cleanCutouts, createCutout, CUTOUT_ATTR, getCutoutId, getCutoutRule, getMaskSize, canHideFill, isWhite} from './image-cutout';
 import type {Cutout} from './image-cutout';
 import {analyzeInk, INK_CHANNELS, isAnimatedImage, isOpaqueImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
@@ -253,16 +253,30 @@ async function canUseOpaqueImage(pixelsCount: number) {
     return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && await areMasksAllowed(removeCutouts);
 }
 
-const MAX_PHOTOS_COUNT = 8;
-// Numbers of JPEGs without a cutout from each origin, or -Infinity if it also has others
-const photosCounts = new Map<string, number>();
+const MAX_SAMPLES_COUNT = 8;
+const MAX_SAMPLED_ORIGINS_COUNT = 4;
+const downloadedSamples = new Map<string, Array<Promise<ImageAnalysis | null>>>();
+
+// The background page downloads the image again, which isn't worth it for a site that only has photos
+async function shouldDownloadJPEG(url: string, origin: string) {
+    const samples = downloadedSamples.get(origin) ?? [];
+    if (samples.length === 0 && downloadedSamples.size >= MAX_SAMPLED_ORIGINS_COUNT) {
+        return false;
+    }
+    if (samples.length < MAX_SAMPLES_COUNT) {
+        // This is the analysis that waits for the download
+        downloadedSamples.set(origin, [...samples, analysisCache.get(url)!]);
+        return true;
+    }
+    const analyses = await Promise.all(samples);
+    return analyses.some((analysis) => analysis?.cutout && isWhite(analysis.cutout.fill));
+}
 
 // Returns null if the image is opaque and nothing can be cut out
 async function loadReadableImage(url: string, pixelsCount: number, width: number, height: number) {
     const {origin} = new URL(url);
     const response = await loadWithCORS(origin, () => fetch(url, {cache: 'force-cache'}));
-    // The background page downloads the image again, which isn't worth it for a site that only has photos
-    if (!response?.ok && matchesPath(url, jpegRegex) && (photosCounts.get(origin) ?? 0) >= MAX_PHOTOS_COUNT) {
+    if (!response?.ok && matchesPath(url, jpegRegex) && !await shouldDownloadJPEG(url, origin)) {
         return null;
     }
     const blob = response?.ok ? await response.blob() : tryConvertDataURLToBlobSync(await getDataURL(url))!;
@@ -324,9 +338,6 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
         return null;
     }
     const analysis = await analyzeImageWhenIdle(readable.image, width, height);
-    if (matchesPath(url, jpegRegex)) {
-        photosCounts.set(origin, analysis.cutout ? -Infinity : (photosCounts.get(origin) ?? 0) + 1);
-    }
     return readable.isAnimated ? withoutCutout(analysis) : analysis;
 }
 
@@ -583,7 +594,7 @@ export function stopWatchingForImages(): void {
     analysisCache.clear();
     cleanCutouts();
     originsAllowingCORS.clear();
-    photosCounts.clear();
+    downloadedSamples.clear();
     canvas = null;
 }
 

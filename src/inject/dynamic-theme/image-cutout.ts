@@ -46,10 +46,14 @@ export function getMaskSize(image: HTMLImageElement, {width, height}: DOMRect): 
 const MIN_WHITE = 250;
 const MAX_COLOR_DIFFERENCE = 4;
 
+export function isWhite({r, g, b}: RGBA): boolean {
+    return Math.min(r, g, b) >= MIN_WHITE;
+}
+
 // White is glaring on every dark surface. Another color has to be what the page had behind the image. There are
 // only the modified colors of the page, so this compares what the fill would become.
 export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme): boolean {
-    if (Math.min(fill.r, fill.g, fill.b) >= MIN_WHITE) {
+    if (isWhite(fill)) {
         return true;
     }
     if (!surfaceColor) {
