@@ -22,6 +22,7 @@ Images:
 
 - In Dynamic mode (the default), black lines and text in transparent images become light, and dark colors such as navy become lighter. Black text in a light box usually stays black.
 - The white around a product photo becomes transparent, so search results in shops aren't a grid of white boxes anymore. Other colors become transparent too, if the page has the same color behind the image. The gaps between the legs of a chair and soft shadows become dark too, white parts of the product usually stay white, and black text beside it becomes light.
+- White products on white keep a rough white outline. In Chrome, "Precise edges of pale products" finds their edges with an AI model on your computer. It's off by default, as it downloads 430 MB and needs a fast graphics card.
 - Images up to ten screens away are changed before you scroll to them. Up to 8 background threads do the work, and fewer on small or busy computers.
 - This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds. Diagrams, QR codes, black logos and black shapes on their own white background usually keep it.
 - Both can be turned off, for all websites or only for one, and so can Dark Reader's older changes of icons and CSS backgrounds: see "Images" on the theme page of the popup's new design. (On a computer, "Enable design prototype" on the "Advanced" tab of the developer tools turns that design on.) Rules like `INVERT` in site fixes still apply.
