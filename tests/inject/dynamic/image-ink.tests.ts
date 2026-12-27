@@ -888,6 +888,30 @@ describe('IMAGE CUTOUT', () => {
             image.src = getScalableURL('#ececec', 150);
             await waitFor(() => requests.length === 3 && !isRefined(image));
             expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+
+            // The first cutout of a larger version doesn't wait for the model
+            respond = () => new Promise(() => {});
+            const firstId = image.getAttribute(CUTOUT_ATTR);
+            image.src = getScalableURL('#ececec', 250);
+            await waitFor(() => image.getAttribute(CUTOUT_ATTR) !== firstId);
+            expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+        });
+
+        it('should remove a refined cutout at once if it is not allowed anymore', async () => {
+            const refineInModel = chrome.runtime.sendMessage;
+            (chrome.runtime as any).sendMessage = ({type, data}: any, callback: (response: any) => void) => {
+                type === MessageTypeCStoBG.READ_IMAGE_CACHE ? callback([]) : refineInModel({type, data}, callback);
+            };
+            respond = refine;
+            const image = addScalableProduct('#ececec', 100);
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => isRefined(image));
+            respond = () => new Promise(() => {});
+            image.style.padding = '5px';
+            image.src = getScalableURL('#ececec', 200);
+            await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
+            await timeout(50);
+            expect(requests.length).toBe(1);
         });
 
         it('should keep the cutouts if the model is not available', async () => {

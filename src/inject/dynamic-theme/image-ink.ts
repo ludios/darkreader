@@ -11,7 +11,7 @@ import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import {readBitmap} from './image-analysis';
 import type {ImageAnalysis, ImageAnalysisRequest} from './image-analysis';
 import {readImageAnalysis, storeImageAnalysis} from './image-cache';
-import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, hasFinalCutout, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
 import {canRefineCutouts, refineCutout, stopRefiningCutouts} from './image-model';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
@@ -551,11 +551,19 @@ interface Placement {
 // Results of the latest checks
 let placements = new WeakMap<HTMLImageElement, Placement | null>();
 
-async function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null, isOutdated: () => boolean) {
+function getAllowedChange({aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
     const {ink = null, cutout = null} = analysis ?? {};
-    const canHaveInk = ink && currentTheme!.correctDiagrams;
-    const canHaveCutout = !canHaveInk && cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!);
-    const cutoutId = canHaveCutout ? getCutoutId(url, cutout, aspectRatio) : null;
+    if (ink && currentTheme!.correctDiagrams) {
+        return {ink, cutout: null};
+    }
+    const canHaveCutout = cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!);
+    return {ink: null, cutout: canHaveCutout ? cutout : null};
+}
+
+async function changeImage(image: HTMLImageElement, url: string, placement: Placement, analysis: ImageAnalysis | null, isOutdated: () => boolean) {
+    const {rect, aspectRatio} = placement;
+    const {ink, cutout} = getAllowedChange(placement, analysis);
+    const cutoutId = cutout && getCutoutId(url, cutout, aspectRatio!);
     if (cutoutId) {
         await insertCutoutFilter(image, cutoutId);
         // The page can also have blocked the filter
@@ -564,7 +572,7 @@ async function changeImage(image: HTMLImageElement, url: string, {rect, aspectRa
         }
     }
     restoreImage(image);
-    if (canHaveInk) {
+    if (ink) {
         // The element can be wider than the image ("object-fit: contain")
         const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
         image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
@@ -640,12 +648,12 @@ function createImageChecker() {
             if (isOutdated()) {
                 return;
             }
-            const canBeRefined = analysis?.cutout?.canBeRefined && canRefineCutouts(currentTheme!);
+            const canBeRefined = getAllowedChange(placement, analysis).cutout?.canBeRefined && canRefineCutouts(currentTheme!);
             // The model could have found the edges in another size of the image already
-            if (!canBeRefined || !image.hasAttribute(CUTOUT_ATTR)) {
+            if (!canBeRefined || !hasFinalCutout(image)) {
                 await changeImage(image, url, placement, analysis, isOutdated);
             }
-            if (canBeRefined) {
+            if (analysis && canBeRefined) {
                 // This isn't awaited, as the model can take longer than the other analyses
                 refineImage(image, url, placement, analysis, isOutdated);
             }

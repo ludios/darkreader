@@ -79,6 +79,12 @@ export function getCutoutId(url: string, cutout: Cutout, aspectRatio: string): s
     return id;
 }
 
+/** Whether the image has a cutout that the model can't improve or has already improved */
+export function hasFinalCutout(image: Element): boolean {
+    const id = image.getAttribute(CUTOUT_ATTR);
+    return id ? cutouts.get(id)?.cutout.canBeRefined === false : false;
+}
+
 const LUMINANCE = [0.2126, 0.7152, 0.0722];
 
 // Keeps the hue of dark text and makes it light. Its color is multiplied by its opacity,
