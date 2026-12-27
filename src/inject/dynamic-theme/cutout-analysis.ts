@@ -448,7 +448,9 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
 const SHADOW = 0;
 // Has the color of the object, and is steeper
 const REFLECTION = 1;
-type ShadeKind = typeof SHADOW | typeof REFLECTION;
+// Between a shadow and the object, it can be lighter again
+const REMAINDER = 2;
+type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof REMAINDER;
 
 // A shade is a gradient that begins at the fill and gets darker towards the object
 function createShadeFinder({width, height, data, differences}: Grid, states: Uint8Array, kinds: Uint8Array, fill: RGBA) {
@@ -501,7 +503,7 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
         const pixels: number[] = [];
         // Visits light pixels first, so that a shade only gets darker on the way from the fill
         const darkness = new Uint8Array(width * height);
-        const queues = Array.from({length: maxDifference + 1}, () => [] as number[]);
+        const queues = Array.from({length: 256}, () => [] as number[]);
         const visitAround = (i: number, average: number) => {
             for (let k = 0; k < 4; k++) {
                 const j = i + offsets[k];
@@ -509,7 +511,7 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
                     states[j] < FILLED && !values[j] && kinds[j] !== LABEL && differences[j] <= maxDifference + MAX_SHADOW_NOISE &&
                     isDarker(j) && (kind === REFLECTION || isGray(j)) &&
                     Math.abs(getAverage(j) - average) <= MAX_SHADOW_STEP + slope * average &&
-                    averages[j] <= maxDifference && averages[j] >= darkness[i] - 2 &&
+                    averages[j] <= maxDifference && (kind === REMAINDER || averages[j] >= darkness[i] - 2) &&
                     (!canContain || canContain(j))
                 ) {
                     values[j] = 1;
@@ -628,12 +630,13 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
     const objectArea = unfilled.reduce((count, i) => count + Number(states[i] !== FILLED), 0);
 
     const getMean = (pixels: Int32Array) => pixels.reduce((sum, i) => sum + averages[i], 0) / pixels.length;
-    const checkShade = (pixels: Int32Array) => {
+    const checkShade = (pixels: Int32Array, kind: ShadeKind) => {
         const outerPixels: number[] = [];
         let edgesCount = 0;
         let openCount = 0;
         // The edge of a light object is a thin line between the object and the fill
         let blockedCount = 0;
+        let sharpCount = 0;
         let maxDifference = 0;
         for (const i of pixels) {
             maxDifference = Math.max(maxDifference, differences[i]);
@@ -651,6 +654,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 edgesCount++;
                 if ([2, 3, 4, 5].some((step) => states[i + step * offset] === FILLED)) {
                     blockedCount++;
+                } else if (hasSharpEdge(grid, i, offset)) {
+                    sharpCount++;
                 }
             }
         }
@@ -658,6 +663,9 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         const minOpenPart = kinds[pixels[0]] === RECTANGLE ? MIN_OPEN_SHADOW_PART_IN_RECTANGLE : MIN_OPEN_SHADOW_PART;
         if (openCount < minOpenPart * edgesCount) {
             return false;
+        }
+        if (kind === REMAINDER) {
+            return pixels.length < MAX_EVEN_SHADOW_PART * objectArea && sharpCount >= MIN_SHARP_SHADE_EDGE_PART * (edgesCount - openCount);
         }
 
         // Puts the pixels in the order of their distance from the fill
@@ -688,7 +696,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         forEachPiece(grid, findShade(around, shadows, kind, isSmooth), () => true, (piece) => {
             const pixels = piece.slice();
             // A reflection that gets dark is more than the pale side of an object, also if grain made its outline longer
-            const isShade = checkShade(pixels) || Boolean(isSmooth && pixels.some((i) => averages[i] > MAX_SHADOW_DIFFERENCE));
+            const isShade = checkShade(pixels, kind) || Boolean(isSmooth && pixels.some((i) => averages[i] > MAX_SHADOW_DIFFERENCE));
             for (const i of pixels) {
                 shadows[i] = isShade ? 3 : 0;
                 if (isShade) {
@@ -709,7 +717,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         isReflection[i] = 1;
         shadows[i] = 0;
     }
-    findShades(around, REFLECTION, (i) => isReflection[i] === 1 && !isGrainy(i));
+    const smoothPixels = findShades(around, REFLECTION, (i) => isReflection[i] === 1 && !isGrainy(i));
+    findShades(shadowPixels.concat(smoothPixels), REMAINDER);
     return shadows;
 }
 

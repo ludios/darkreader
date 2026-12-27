@@ -172,6 +172,18 @@ test('Makes reflections transparent', () => {
     expect(smooth).toBeLessThan(100);
 });
 
+test('Leaves no light pixels between an object and its shadow', () => {
+    const image = createImage();
+    image.fill(10, 5, 80, 40, RED).fill(20, 45, 60, 23, (_, y) => {
+        const shade = 255 - (y < 48 ? 65 + 5 * (y - 45) : 4 * (68 - y));
+        return [shade, shade, shade];
+    });
+    const [object, light, dark] = image.getOpacity([50, 40], [50, 46], [50, 48]);
+    expect(object).toBe(255);
+    expect(light).toBeLessThan(100);
+    expect(dark).toBeLessThan(100);
+});
+
 test('Keeps the gray shading of a package', () => {
     const image = createImage();
     image.fill(25, 10, 50, 60, RED).fill(25, 20, 20, 36, (x) => {
