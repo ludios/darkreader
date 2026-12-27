@@ -46,7 +46,8 @@ const MAX_RIM_DIFFERENCE = 24;
 const MIN_RIM_PART = 0.2;
 const MAX_EXACT_DIFFERENCE = 1;
 const MIN_EXACT_BORDER_PART = 0.6;
-const MIN_FACE_PART = 0.01;
+const MIN_FACE_PART = 0.001;
+const MIN_LOST_FACE_PART = 0.25;
 const MAX_FACE_OPEN_PART = 0.15;
 const MIN_STEPPED_FACE_PART = 0.1;
 const MIN_FACE_STEP_PART = 0.3;
@@ -607,7 +608,7 @@ function findFaces(grid: Grid, border: number[], states: Uint8Array) {
     forEachPiece(grid, grid.unfilled, isInside, (pixels) => {
         const part = pixels.length / (width * height);
         const lostCount = pixels.reduce((count, i) => count + Number(states[i] === FILLED && differences[i] > MAX_EXACT_DIFFERENCE), 0);
-        if (part < MIN_FACE_PART || lostCount < 0.5 * pixels.length) {
+        if (part < MIN_FACE_PART || lostCount < MIN_LOST_FACE_PART * pixels.length) {
             return;
         }
         let edgesCount = 0;

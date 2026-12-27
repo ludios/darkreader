@@ -118,9 +118,9 @@ test('Fills narrow gaps in white objects', () => {
     const side: Color = [225, 225, 225];
     const gap: Color = [250, 250, 250];
     // The thin line between the gaps isn't the rim of a cable
-    const comb = createImage();
-    comb.fill(30, 20, 40, 40, side).fill(60, 35, 10, 3, gap).fill(60, 38, 10, 2, [240, 240, 240]).fill(60, 40, 10, 3, gap);
-    expect(comb.getOpacity([40, 40], [64, 36], [64, 41])).toEqual([255, 0, 0]);
+    const comb = createImage((x) => x % 2 === 0 ? WHITE : [253, 253, 253]);
+    comb.fill(30, 20, 40, 40, side).fill(60, 33, 10, 4, gap).fill(60, 37, 10, 2, [240, 240, 240]).fill(60, 39, 10, 4, gap);
+    expect(comb.getOpacity([40, 40], [64, 34], [64, 41])).toEqual([255, 0, 0]);
     // The background is on the other side of the image
     const hook = createImage();
     hook.fill(0, 20, 40, 40, side).fill(4, 20, 36, 28, WHITE).fill(0, 36, 4, 8, gap);
@@ -138,6 +138,14 @@ test('Keeps the pale faces of a white object', () => {
     const adapter = createImage();
     adapter.fill(36, 5, 8, 20, edge).fill(56, 5, 8, 20, edge).fill(30, 25, 40, 40, face);
     expect(adapter.getOpacity([10, 40], [50, 15], [50, 40])).toEqual([0, 0, 255]);
+});
+
+test('Keeps the small pale face of a plug', () => {
+    const face: Color = [251, 251, 251];
+    const edge: Color = [225, 225, 225];
+    const image = createImage();
+    image.fill(20, 40, 60, 20, edge).box(46, 20, 11, 20, 1, edge, face).fill(52, 20, 5, 20, edge).fill(46, 28, 1, 4, face);
+    expect(image.getOpacity([40, 30], [49, 30], [50, 50])).toEqual([0, 255, 255]);
 });
 
 test('Fills a background with two shades beside a white object', () => {
