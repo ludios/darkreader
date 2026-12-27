@@ -39,7 +39,8 @@ window.analyze = async (url) => {
     if (!naturalWidth || !naturalHeight) {
         return null;
     }
-    // As loadAnalysis() does in Chrome with large images, and those of other servers. Drawing gives other pixels
+    // As loadAnalysis() does in Chrome with large images, and most of those from other servers. Drawing gives other
+    // pixels, but small images of the page's own server are drawn
     const scale = Math.min(1, Math.sqrt(512 * 256 / (naturalWidth * naturalHeight)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(naturalWidth * scale));
@@ -50,6 +51,7 @@ window.analyze = async (url) => {
         resizeHeight: canvas.height,
         resizeQuality: 'medium',
     });
+    context.imageSmoothingQuality = 'medium';
     context.drawImage(source, 0, 0, canvas.width, canvas.height);
     const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
     const start = performance.now();
@@ -94,6 +96,6 @@ console.log(`analysis: median ${durations[durations.length >> 1].toFixed(2)} ms,
 if (previous.size > 0) {
     const changed = results.filter((image) => previous.get(image.file) !== describe(image));
     console.log(`changed since the previous run: ${changed.length}`);
-    changed.slice(0, 50).forEach((image) => console.log(`    ${image.file}: ${previous.get(image.file)} -> ${describe(image)}`));
+    changed.forEach((image) => console.log(`    ${image.file}: ${previous.get(image.file)} -> ${describe(image)}`));
 }
 process.exit(0);
