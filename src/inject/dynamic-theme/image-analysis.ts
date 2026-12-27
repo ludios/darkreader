@@ -9,7 +9,7 @@ import type {InkDetails} from './ink-analysis';
 
 // Results are stored for later visits. Increase this if other results are possible after a change, here
 // or in how the pixels are read, so that all images are analyzed again
-export const IMAGE_ANALYSIS_VERSION = 3;
+export const IMAGE_ANALYSIS_VERSION = 4;
 
 export interface Cutout {
     fill: RGBA;

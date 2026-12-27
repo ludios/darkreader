@@ -236,6 +236,15 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Keeps the shading of a white object', () => {
+    const image = createImage();
+    image.fill(20, 60, 60, 20, (_, y) => {
+        const shade = Math.min(255, 215 + 5 * (y - 60));
+        return [shade, shade, shade];
+    }).fill(20, 20, 60, 40, [230, 230, 230]);
+    expect(image.getOpacity([10, 40], [50, 40], [50, 61], [50, 63])).toEqual([0, 255, 255, 255]);
+});
+
 test('Makes reflections transparent', () => {
     const image = createImage();
     image.fill(10, 5, 80, 40, RED).fill(20, 45, 60, 25, (_, y) => {

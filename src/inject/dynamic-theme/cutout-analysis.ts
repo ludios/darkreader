@@ -42,6 +42,8 @@ const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
 const MAX_NARROW_GAP_THICKNESS = 4;
 const MAX_LIGHT_OBJECT_SHARP_EDGE_PART = 0.2;
+const MAX_WHITE_OBJECT_DIFFERENCE = 80;
+const MIN_WHITE_OBJECT_PART = 0.8;
 const MAX_RIM_DIFFERENCE = 24;
 const MIN_RIM_PART = 0.2;
 const MAX_EXACT_DIFFERENCE = 1;
@@ -581,6 +583,12 @@ function hasSharpEdge({differences}: Grid, i: number, offset: number) {
     return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= minDifference);
 }
 
+// Doesn't mistake a colored object with a large shadow for a white one
+function isWhiteObject({differences, unfilled}: Grid) {
+    const whiteCount = unfilled.reduce((count, i) => count + Number(differences[i] <= MAX_WHITE_OBJECT_DIFFERENCE), 0);
+    return whiteCount >= MIN_WHITE_OBJECT_PART * unfilled.length;
+}
+
 // White objects on white are easily mistaken for the fill. Few of their edges are sharp
 function isLightObject(grid: Grid, states: Uint8Array) {
     const offsets = [-1, 1, -grid.width, grid.width];
@@ -949,7 +957,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     if (filledCount < MIN_FILL_PART * imageWidth * imageHeight) {
         return null;
     }
-    const isLight = isLightObject(grid, states);
+    const isWhite = isWhiteObject(grid);
+    const isLight = isWhite || isLightObject(grid, states);
     // A pale part of a white object looks like a hole, but its color isn't exact
     const getExactPart = (pixels: Int32Array) => pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0) / pixels.length;
     const gaps: Gap[] = [];
@@ -981,8 +990,9 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const {kinds, labelsCount} = objects;
     const shadeFinder = createShadeFinder(grid, states, kinds, fill);
     const holeShades = fillHoles(grid, states, kinds, gaps, shadeFinder);
-    // The shading of white faces looks like a shadow
-    const shadows = faces.length > 0 ? new Uint8Array(pixelsCount) : findShadows(grid, states, kinds, shadeFinder, holeShades);
+    // The shading of white objects and faces looks like a shadow, and losing a part of it is worse than keeping a shadow
+    const canHaveShadows = !isWhite && faces.length === 0;
+    const shadows = canHaveShadows ? findShadows(grid, states, kinds, shadeFinder, holeShades) : new Uint8Array(pixelsCount);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
 
     let objectCount = 0;
