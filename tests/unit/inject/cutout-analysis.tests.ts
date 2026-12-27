@@ -331,6 +331,22 @@ test('Makes steep shadows in small images transparent', () => {
     expect(image.getOpacity([50, 67])[0]).toBeLessThan(100);
 });
 
+test('Makes narrow steep shadows transparent', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    const getShadowColor = (y: number): Color => {
+        const shade = 255 - [36, 50, 54, 44, 31, 18, 9, 4][y];
+        return [shade, shade, shade];
+    };
+    image.fill(100, 100, 200, 150, RED).fill(110, 250, 180, 8, (_, y) => getShadowColor(y - 250));
+    // Without anything darker beside it, it's an object
+    image.fill(110, 300, 180, 8, (_, y) => getShadowColor(y - 300));
+    const {opacity, width} = image.analyze()!;
+    const getOpacity = (x: number, y: number) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN];
+    expect([getOpacity(200, 200), getOpacity(200, 302)]).toEqual([255, 255]);
+    expect(getOpacity(200, 252)).toBeLessThan(60);
+});
+
 test('Makes the shadow of a thin cable transparent', () => {
     const image = createImage();
     image.fill(5, 5, 35, 70, RED).fill(40, 40, 50, 3, RED).fill(40, 43, 50, 12, (_, y) => {

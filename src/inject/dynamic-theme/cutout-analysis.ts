@@ -93,6 +93,7 @@ const MAX_SHADOW_DIFFERENCE = 150;
 const MAX_REFLECTION_DIFFERENCE = 230;
 const MAX_SHADOW_STEP = 5;
 const MAX_SHADOW_SLOPE = 1800;
+const MAX_STEEP_SHADOW_STEP = 20;
 const MAX_REFLECTION_SLOPE = 0.05;
 const MAX_REFLECTION_GRAIN = 2;
 const MAX_SHADOW_NOISE = 16;
@@ -103,6 +104,10 @@ const SHARP_SHADE_EDGE_WEIGHT = 0.35;
 const MIN_SIDE_SHADOW_DIFFERENCE = 20;
 const MIN_SHARP_SHADE_EDGE_PART = 0.8;
 const MIN_SHADE_EDGE_STEP = 16;
+const MIN_STEEP_SHADOW_OPEN_PART = 0.1;
+const MIN_STEEP_SHADOW_DARK_EDGE_PART = 0.6;
+const MAX_STEEP_SHADOW_PART = 0.15;
+const MAX_STEEP_SHADOW_WIDTH = 4;
 
 const MAX_BLACK_SHADE = 48;
 const MAX_BLACK_PART = 0.8;
@@ -537,7 +542,9 @@ const SHADOW = 0;
 const REFLECTION = 1;
 // Between a shadow and the object, it can be lighter again
 const REMAINDER = 2;
-type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof REMAINDER;
+// A narrow strip beside something much darker, e.g. below a cable. It can begin and end sharply
+const STEEP_SHADOW = 3;
+type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof REMAINDER | typeof STEEP_SHADOW;
 
 // A shade is a gradient that begins at the fill and gets darker towards the object
 function createShadeFinder({width, height, data, differences}: Grid, states: Uint8Array, kinds: Uint8Array, fill: RGBA) {
@@ -585,12 +592,13 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
 
     const darkness = new Uint8Array(width * height);
     // The smaller the image is, the steeper are its gradients
-    const maxStep = Math.max(MAX_SHADOW_STEP, MAX_SHADOW_SLOPE / Math.sqrt(width * height));
+    const maxShadowStep = Math.max(MAX_SHADOW_STEP, MAX_SHADOW_SLOPE / Math.sqrt(width * height));
     const queues = Array.from({length: 256}, () => [] as number[]);
     // Changes the values of the shade around the pixels from 0 to 1, and returns its pixels
     const findShade = (around: ArrayLike<number>, values: Uint8Array, kind: ShadeKind, canContain?: (i: number) => boolean) => {
         const maxDifference = kind === REFLECTION ? MAX_REFLECTION_DIFFERENCE : MAX_SHADOW_DIFFERENCE;
         const slope = kind === REFLECTION ? MAX_REFLECTION_SLOPE : 0;
+        const maxStep = kind === STEEP_SHADOW ? MAX_STEEP_SHADOW_STEP : maxShadowStep;
         const pixels: number[] = [];
         // Visits light pixels first, so that a shade only gets darker on the way from the fill
         const visitAround = (i: number, average: number) => {
@@ -600,7 +608,7 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
                     states[j] < FILLED && !values[j] && kinds[j] !== LABEL && differences[j] <= maxDifference + MAX_SHADOW_NOISE &&
                     isDarker(j) && (kind === REFLECTION || isGray(j)) &&
                     Math.abs(getAverage(j) - average) <= maxStep + slope * average &&
-                    averages[j] <= maxDifference && (kind === REMAINDER || averages[j] >= darkness[i] - 2) &&
+                    averages[j] <= maxDifference && (kind >= REMAINDER || averages[j] >= darkness[i] - 2) &&
                     (!canContain || canContain(j))
                 ) {
                     values[j] = 1;
@@ -633,8 +641,8 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
 type ShadeFinder = ReturnType<typeof createShadeFinder>;
 
 // A shade can be darker than the difference that makes an edge sharp, so there has to be a step too
-function hasSharpEdge({differences}: Grid, i: number, offset: number) {
-    const minDifference = Math.max(MIN_SHARP_DIFFERENCE, differences[i] + MIN_SHADE_EDGE_STEP);
+function hasSharpEdge({differences}: Grid, i: number, offset: number, minStep = MIN_SHADE_EDGE_STEP) {
+    const minDifference = Math.max(MIN_SHARP_DIFFERENCE, differences[i] + minStep);
     return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= minDifference);
 }
 
@@ -801,10 +809,12 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
     const checkShade = (pixels: Int32Array, kind: ShadeKind) => {
         const outerPixels: number[] = [];
         let edgesCount = 0;
+        let backgroundCount = 0;
         let openCount = 0;
         // The edge of a light object is a thin pale line between the object and the fill
         let blockedCount = 0;
         let sharpCount = 0;
+        let darkCount = 0;
         let maxDifference = 0;
         for (const i of pixels) {
             maxDifference = Math.max(maxDifference, differences[i]);
@@ -812,6 +822,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 const offset = offsets[k];
                 if (isBackground(i + offset)) {
                     edgesCount++;
+                    backgroundCount++;
                     // The edge of an object is a step, but a shadow begins softly
                     if (differences[i - offset] - differences[i + offset] < MIN_SHADE_EDGE_STEP) {
                         openCount++;
@@ -824,7 +835,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 }
                 edgesCount++;
                 sharpCount += Number(hasSharpEdge(grid, i, offset));
-                if (kind !== REMAINDER) {
+                darkCount += Number(hasSharpEdge(grid, i, offset, MIN_SHARP_DIFFERENCE));
+                if (kind < REMAINDER) {
                     let step = 1;
                     while (step < 5 && states[i + step * offset] !== FILLED && differences[i + step * offset] < MIN_SHARP_DIFFERENCE) {
                         step++;
@@ -832,6 +844,12 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                     blockedCount += Number(states[i + step * offset] === FILLED);
                 }
             }
+        }
+        if (kind === STEEP_SHADOW) {
+            const innerCount = edgesCount - backgroundCount;
+            return innerCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
+                sharpCount >= MIN_SHARP_SHADE_EDGE_PART * innerCount && darkCount >= MIN_STEEP_SHADOW_DARK_EDGE_PART * innerCount &&
+                pixels.length < MAX_STEEP_SHADOW_PART * objectArea && pixels.length <= MAX_STEEP_SHADOW_WIDTH * edgesCount;
         }
         // A sharp edge of the object behind it suggests a shadow too, but a pale side of a package can also have one
         const isPale = maxDifference < MIN_SHARP_DIFFERENCE || getMean(pixels) < MIN_SIDE_SHADOW_DIFFERENCE;
@@ -893,7 +911,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         shadows[i] = 0;
     }
     const smoothPixels = findShades(around, REFLECTION, (i) => isReflection[i] === 1 && !isGrainy(i));
-    findShades(shadowPixels.concat(smoothPixels), REMAINDER);
+    const remainder = findShades(shadowPixels.concat(smoothPixels), REMAINDER);
+    findShades(outerPixels.concat(shadowPixels, smoothPixels, remainder), STEEP_SHADOW);
 }
 
 // The pixels at the edge of the object are mixed with the fill. Compares them with those behind to find out how much
