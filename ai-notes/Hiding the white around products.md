@@ -1,6 +1,6 @@
 # Hiding the white around products
 
-Product photos on white are glaring boxes on a dark page (https://www.walmart.com/search?q=tracfone). `cutout-analysis.ts` finds the object in the pixels, `image-cutout.ts` makes an SVG filter from it, and `image-ink.ts` decides when: it loads, reads and watches the `<img>`s for this and for [black lines](<Making black lines in images light.md>), and each image gets at most one of the two.
+Product photos on white are glaring boxes on a dark page (https://www.walmart.com/search?q=tracfone). `cutout-analysis.ts` finds the object in the pixels, `image-cutout.ts` makes an SVG filter from it, and `image-ink.ts` decides when: it loads, reads and watches the `<img>`s for this and for [black lines](<Making black lines in images light.md>), and each image gets at most one of the two. For pale products, [a model](<Finding the edges of pale products with a model.md>) can then find precise edges, if the user allows it.
 
 ## How it works
 
@@ -61,7 +61,7 @@ Product photos on white are glaring boxes on a dark page (https://www.walmart.co
 
 - 9 of 96 generated black QR codes still lose their quiet zone, mostly those of 100 px with few modules and edges that are gray from scaling. Of dark gray ones (#3c3c3c), it's 39 of 96.
 - If the displayed size isn't a whole number of pixels, or the image is tiny (100 px), a very sharp edge can get a faint light line of 1 px, mostly in Firefox: browsers round the positions of the image and of the filter differently.
-- The shadow on the floor under a white product stays as a pale patch with a clean edge, on purpose (see the preference above).
+- The shadow on the floor under a white product stays as a pale patch with a clean edge, on purpose (see the preference above). The model removes it.
 - White products that hardly differ from the background anywhere can still lose parts, mostly those with little white around them, or if noise raises the tolerance to 6. In small images, thin parts like the legs of white chairs become thicker. Small loops can close, like the handles in stacks of mugs.
 - An object that is half white and half dark, like a white microscope with a black tube, gets the rules for light objects only at some sizes. Kits with many thin wires keep white between them.
 - One pale face or enough white in an image keeps the shadows of all objects in it.

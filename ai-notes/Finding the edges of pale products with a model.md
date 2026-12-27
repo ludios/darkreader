@@ -1,0 +1,56 @@
+# Finding the edges of pale products with a model
+
+White products on white (cables, mugs, chargers) get a rough white outline from [the pixel analysis](<Hiding the white around products.md>), as nothing in the pixels tells where they end. The user found the thick white rim of cables "a bit hideous" and asked for a model that runs on an RTX 4090 with WebGPU. The option "Precise edges of pale products" (`refineImageCutouts`, off by default, only Chromium MV3) uses one.
+
+## How it works
+
+- `analyzeCutout()` reports `isLight`, which is a third of the cut-out images of shops and a tenth of ordinary products. Only these use the model. The first cutout is shown at once, and the better one replaces it (`refineImage()` in `image-ink.ts`) and is stored for later visits.
+- The content script sends the pixels that it has analyzed (at most 512×256) to the background page, which opens the offscreen document (`src/offscreen`) and relays them. The mask is as good as from the whole image (0.7% of the pixels differ), so nothing is downloaded again. The offscreen document closes itself after a minute, which frees the graphics memory.
+- The model is BEN3 in ONNX Runtime Web. It's downloaded once from its official repository (432 MB, checked with SHA-256) and kept in the Cache API of the extension.
+- `applyObjectMask()` combines both: the model decides about edges, holes and shadows. It misses badges ("6 Pack"), discs behind products, text and glowing lights, so what it misses stays if it's colorful or full of edges, a separate object, a large even surface in a frame (a whiteboard), or if the mask cuts through a smooth surface. Where the analysis sees background, the model has to be sure (75% and more), or there is gray haze between thin prongs.
+
+## Traps
+
+- The file of BEN3 declares an input of 1024×1024, but calculates everything from the real size. So `object-model.ts` overwrites the two numbers in the file (`INPUT_SIZE_OFFSETS`, only right for this file). With 512, it's faster and small chairs stay. The masks have 1024×1024 anyway.
+- It returns three masks with scores. The one with the best score often leaves out products at the side, so the maximum of all is used.
+- `wasmPaths` must be `{wasm: url}`. With a prefix, ONNX Runtime looks for an `.mjs` file that the bundle doesn't need, and fails.
+- `ort.jspi.bundle.min.mjs` needs Chrome 137. The runtime adds 4.4 MB to the zip. The build silently leaves it out if `node_modules/onnxruntime-web` is missing.
+- Chrome on Linux with NVIDIA has WebGPU by default only since 147, on Wayland with a recent driver. Otherwise, `chrome://flags/#enable-unsafe-webgpu`. Without WebGPU, or after the first failure on a page, the first cutouts stay.
+- Cutouts that were refined earlier are used even when the option is off.
+- The option is only in the new design of the popup, like the other options for images.
+
+## Models
+
+Tested on the hardest 13 to 322 images, on the CPU:
+
+- [BEN3](https://huggingface.co/PramaLLC/BEN3) (December 2026, MIT, its encoder under the DINOv3 license, which forbids e.g. military uses): the best. The rules restore more than 10% of the image in 19 of 322 images, and in 45 with BiRefNet.
+- [BiRefNet lite 512](https://huggingface.co/Lucifer53/birefnet-lite-512-webgpu) (98 MB, MIT): 1.8 times as fast here, but lost whole adapters, AirPods, notebooks, small chairs and the middle of cables. Its repository is small and new.
+- [S3OD](https://huggingface.co/okupyn/s3od): like BEN3 with rougher edges. RMBG 2 (not for commercial use), BiRefNet V2, Finegrain, InSPyReNet, Lucida, Lumen, IS-Net: lost adapters or cables.
+- SAM and EdgeTAM need a prompt for each object. RMBG 3 is a generative model that takes seconds.
+- The best published fp16 files of BEN3 (216 MB) have a fixed size of 1024 or only the mask with the best score. An own file with fp16 weights, the size 512 and the maximum would halve the download, but somebody has to host it. An int8 file was blotchy with WebGPU, though fine on the CPU.
+
+## Measured
+
+- Radeon 610M (integrated, 2 compute units), Chrome 159: 4.6 s per image. Nobody has measured it on an RTX 4090 in Chrome.
+- The analysis with a mask takes about 30 ms in Node, not more than without.
+
+## Not chosen
+
+Compare all images before you change a rule: each looked good on those that it was made for.
+
+- More rules, made for BiRefNet: keeping gray parts with few edges, holes with texture, and whole objects of which a part was kept. With BEN3, they brought back the shadows on the floor, and filled holes in coils, scissors and circuit boards.
+- Trusting the model less where the analysis sees something: jagged edges and gray haze.
+- Keeping small even surfaces too: filled holes between the legs of chairs and in handles of mugs.
+- Using the model for all products: the others already have precise edges, and it misses more there (labels, text, black parts).
+- Running it in the page or in a worker: every site would load it again, and pages can block it.
+
+## Known limits
+
+- White book covers without an edge keep only the parts around text.
+- Fur and feathers keep some white between them, and a few shadows with sharp edges stay.
+- A shape far around the product that the analysis kept, like a large soft shadow around a shoe, stays, because it could be a disc.
+- Videos, CSS backgrounds and SVGs aren't covered, as for all cutouts.
+
+## Repeating the comparison
+
+`~/.cache/dr-images` has the images. Run `analyzeCutout()` in Node (strip the types, remove the imports), once without and once with a mask from `onnxruntime` in Python (RGB / 255, no other normalization, 512×512, maximum of the three masks, scaled to the size of the analysis), and look at all images that change. Tests with a real graphics card need headless Chrome with `--enable-unsafe-webgpu --enable-features=Vulkan --ignore-gpu-blocklist --use-angle=vulkan`.
