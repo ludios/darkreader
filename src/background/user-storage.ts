@@ -143,6 +143,7 @@ export default class UserStorage {
             local.syncSettings = false;
             UserStorage.set({syncSettings: false});
             UserStorage.saveSyncSetting(false);
+            UserStorage.fillDefaults(local);
             UserStorage.loadBarrier.resolve(local);
             return local;
         }
