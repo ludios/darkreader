@@ -68,7 +68,7 @@ const cutoutIds = new Map<string, string>();
 const cutouts = new Map<string, {cutout: Cutout; aspectRatio: string}>();
 
 export function getCutoutId(url: string, cutout: Cutout, aspectRatio: string): string {
-    const key = `${aspectRatio} ${url}`;
+    const key = `${aspectRatio} ${cutout.canBeRefined} ${url}`;
     let id = cutoutIds.get(key);
     if (!id) {
         id = String(cutoutIds.size + 1);

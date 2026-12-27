@@ -18,6 +18,7 @@ describe('IMAGE CACHE', () => {
             backgroundURL: `data:image/png;base64,${btoa('\x00background\xff')}`,
             labelsURL: null,
             position: {x: -0.1, y: -0.2, width: 1.2, height: 1.4},
+            canBeRefined: true,
         };
         const cutoutWithLabels = {...cutout, labelsURL: `data:image/png;base64,${btoa('labels')}`};
         expect(await readImageCache([a, b])).toEqual([null, null]);

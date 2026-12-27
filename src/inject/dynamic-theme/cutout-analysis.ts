@@ -10,6 +10,8 @@ export interface CutoutDetails {
     opacity: Uint8Array;
     // 255 where dark text and lines are, which couldn't be seen on a dark background
     labels: Uint8Array | null;
+    // Whether the object is hard to tell apart from the fill
+    isLight: boolean;
 }
 
 export const CUTOUT_MARGIN = 4;
@@ -60,6 +62,18 @@ const MAX_OUTLINED_DIFFERENCE = 48;
 const MIN_OUTLINE_DENSITY = 0.2;
 const MAX_OUTLINED_HOLE_PART = 0.005;
 
+const MAX_MASK_SHIFT = 5;
+const MAX_MASK_OUTLINE_DISTANCE = 10;
+const MIN_MASK_OUTLINE_PART = 0.3;
+const MIN_BEND = 8;
+const MIN_BENDS_COUNT = 8;
+const MIN_BADGE_BENDS_PART = 0.25;
+const MIN_BADGE_SATURATION = 24;
+const MIN_SURFACE_PART = 0.05;
+const MAX_SURFACE_SHADE_RANGE = 8;
+const MAX_SMOOTH_RANGE = 4;
+const MIN_SMOOTH_CUT_PART = 0.15;
+
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
@@ -101,19 +115,26 @@ interface Grid {
     queue: Int32Array;
 }
 
+// Repeats the pixels at the border
+function addMargin<T extends Uint8Array | Uint32Array>(pixels: T, imageWidth: number, imageHeight: number): T {
+    const width = imageWidth + 2 * CUTOUT_MARGIN;
+    const height = imageHeight + 2 * CUTOUT_MARGIN;
+    const result = new (pixels.constructor as new (length: number) => T)(width * height);
+    for (let y = 0; y < height; y++) {
+        const sourceY = Math.min(imageHeight - 1, Math.max(0, y - CUTOUT_MARGIN));
+        const row = pixels.subarray(sourceY * imageWidth, (sourceY + 1) * imageWidth);
+        const start = y * width;
+        result.fill(row[0], start, start + CUTOUT_MARGIN);
+        result.set(row, start + CUTOUT_MARGIN);
+        result.fill(row[imageWidth - 1], start + width - CUTOUT_MARGIN, start + width);
+    }
+    return result;
+}
+
 function createGrid(data: Uint8ClampedArray, imageWidth: number, imageHeight: number): Grid {
     const width = imageWidth + 2 * CUTOUT_MARGIN;
     const height = imageHeight + 2 * CUTOUT_MARGIN;
-    const source = new Uint32Array(data.buffer, data.byteOffset, imageWidth * imageHeight);
-    const pixels = new Uint32Array(width * height);
-    for (let y = 0; y < height; y++) {
-        const sourceY = Math.min(imageHeight - 1, Math.max(0, y - CUTOUT_MARGIN));
-        const row = source.subarray(sourceY * imageWidth, (sourceY + 1) * imageWidth);
-        const start = y * width;
-        pixels.fill(row[0], start, start + CUTOUT_MARGIN);
-        pixels.set(row, start + CUTOUT_MARGIN);
-        pixels.fill(row[imageWidth - 1], start + width - CUTOUT_MARGIN, start + width);
-    }
+    const pixels = addMargin(new Uint32Array(data.buffer, data.byteOffset, imageWidth * imageHeight), imageWidth, imageHeight);
     return {
         width,
         height,
@@ -979,11 +1000,143 @@ function addOutline(grid: Grid, border: number[], opacity: Uint8Array, isObject:
 }
 
 /**
+ * A model finds smooth edges, and leaves out shadows and the white between cables, but can also miss whole
+ * objects or parts of them. So where it leaves out something that has visible edges, the result stays as it is.
+ */
+function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kinds: Uint8Array) {
+    const {width, height, data, differences, queue} = grid;
+    const pixelsCount = width * height;
+    const neighbors = [-1, 1, -width, width];
+    const isInside = (i: number) => {
+        const x = i % width;
+        const y = (i - x) / width;
+        return x > CUTOUT_MARGIN && y > CUTOUT_MARGIN && x < width - 1 - CUTOUT_MARGIN && y < height - 1 - CUTOUT_MARGIN;
+    };
+    const isObject = (i: number) => mask[i] >= 128;
+    const isLabel = (i: number) => kinds[i] === LABEL;
+    const isVisible = (i: number) => opacity[i] >= 128 && !isLabel(i);
+    // Thin objects look like text, e.g. screws
+    const labels = Array.from(grid.unfilled).filter(isLabel);
+    forEachPiece(grid, labels, isObject, (pixels) => {
+        if (pixels.filter((i) => getLightness(data, i) <= MAX_LABEL_LIGHTNESS).length < pixels.length / 2) {
+            pixels.forEach((i) => kinds[i] = 0);
+        }
+    });
+    const visible: number[] = [];
+    const missed: number[] = [];
+    for (let i = 0; i < pixelsCount; i++) {
+        if (isVisible(i)) {
+            visible.push(i);
+            if (!isObject(i)) {
+                missed.push(i);
+            }
+        }
+    }
+    const growObject = (distance: number) => {
+        const values = new Uint8Array(pixelsCount);
+        let count = 0;
+        for (let i = 0; i < pixelsCount; i++) {
+            if (isObject(i)) {
+                values[i] = 1;
+                queue[count++] = i;
+            }
+        }
+        spread(grid, values, count, 0, 1, distance);
+        return (i: number) => values[i] === 1;
+    };
+    // A shadow is a ramp, which hardly bends
+    const hasBend = (i: number) => isInside(i) && [1, width].some((step) => {
+        return Math.abs(differences[i - step] + differences[i + step] - 2 * differences[i]) > MIN_BEND;
+    });
+    const isSmooth = (i: number) => {
+        let min = 255;
+        let max = 0;
+        for (let y = -2; y <= 2; y++) {
+            for (let j = i + y * width - 2; j <= i + y * width + 2; j++) {
+                min = Math.min(min, differences[j]);
+                max = Math.max(max, differences[j]);
+            }
+        }
+        return max - min <= MAX_SMOOTH_RANGE;
+    };
+
+    const kept = new Uint8Array(pixelsCount);
+    const keep = (pixels: Int32Array) => pixels.forEach((i) => kept[i] = 1);
+    // Badges, and other things that aren't gray shadows
+    const isNearObject = growObject(MAX_MASK_SHIFT);
+    const getSaturation = (i: number) => {
+        const color = data.subarray(4 * i, 4 * i + 3);
+        return Math.max(...color) - Math.min(...color);
+    };
+    forEachPiece(grid, missed, (i) => !isNearObject(i), (pixels) => {
+        const saturation = pixels.reduce((sum, i) => sum + getSaturation(i), 0);
+        const bendsCount = pixels.filter(hasBend).length;
+        if (bendsCount >= MIN_BENDS_COUNT && (saturation > MIN_BADGE_SATURATION * pixels.length || bendsCount > MIN_BADGE_BENDS_PART * pixels.length)) {
+            keep(pixels);
+        }
+    });
+    // An even surface in a frame. A hole shows the background or a shadow
+    forEachPiece(grid, missed, () => true, (pixels) => {
+        if (pixels.length < MIN_SURFACE_PART * pixelsCount) {
+            return;
+        }
+        const shades = pixels.map((i) => differences[i]).sort();
+        const [min, max] = [0.1, 0.9].map((part) => shades[Math.floor(part * shades.length)]);
+        const isEven = min > MAX_EXACT_DIFFERENCE && max - min <= MAX_SURFACE_SHADE_RANGE;
+        if (isEven && pixels.every((i) => neighbors.every((offset) => opacity[i + offset] >= 128))) {
+            keep(pixels);
+        }
+    });
+    // Parts of a smooth face, where the edge of the mask doesn't follow anything
+    forEachPiece(grid, missed, (i) => differences[i] > MAX_EXACT_DIFFERENCE, (pixels) => {
+        if (pixels.length < MIN_FACE_PART * pixelsCount) {
+            return;
+        }
+        let edgeLength = 0;
+        let smoothLength = 0;
+        pixels.filter(isInside).forEach((i) => {
+            const length = neighbors.filter((offset) => isObject(i + offset)).length;
+            edgeLength += length;
+            smoothLength += length > 0 && isSmooth(i) ? length : 0;
+        });
+        if (smoothLength >= Math.max(MIN_BENDS_COUNT, MIN_SMOOTH_CUT_PART * edgeLength)) {
+            keep(pixels);
+        }
+    });
+    // Objects that are mostly missed, or only something in the middle of them was found, e.g. a logo on a disc
+    const isAroundObject = growObject(MAX_MASK_OUTLINE_DISTANCE);
+    forEachPiece(grid, visible, () => true, (pixels) => {
+        const outline = pixels.filter((i) => isInside(i) && neighbors.some((offset) => opacity[i + offset] < 128));
+        if (outline.filter(isAroundObject).length < MIN_MASK_OUTLINE_PART * outline.length && pixels.filter(hasBend).length >= MIN_BENDS_COUNT) {
+            keep(pixels);
+        }
+    });
+
+    // The mask is soft around what it has missed
+    const states = new Uint8Array(pixelsCount);
+    let count = 0;
+    for (const i of visible) {
+        if (kept[i]) {
+            queue[count++] = i;
+        }
+        states[i] = kept[i] ? 2 : Number(mask[i] < 250);
+    }
+    spread(grid, states, count, 1, 2, MAX_MASK_SHIFT + 3);
+    for (let i = 0; i < pixelsCount; i++) {
+        if (states[i] !== 2 && !isLabel(i)) {
+            // The mask is also soft where the model isn't sure
+            opacity[i] = Math.min(255, Math.max(0, opacity[i] < 128 ? 4 * mask[i] - 765 : 2 * mask[i] - 128));
+        }
+    }
+}
+
+/**
  * Finds the object in an image that has a border of one color, e.g. a product on white, by filling the image
  * from its border. Returns null if there is no such border, or if the object would be hard to see on a dark
- * background, e.g. a black shape.
+ * background, e.g. a black shape. An object that is as light as the background gets a rough outline, unless there
+ * is a mask (0-255 for each pixel) from a model.
  */
-export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number): CutoutDetails | null {
+export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array): CutoutDetails | null {
     const grid = createGrid(imageData, imageWidth, imageHeight);
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
@@ -1105,6 +1258,9 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
 
     if (isLight) {
         addOutline(grid, border, opacity, (i) => !isBackground(i) && kinds[i] !== LABEL, (i) => states[i] !== OUTSIDE && shadows[i] === 0 && kinds[i] !== LABEL);
+        if (objectMask) {
+            applyObjectMask(grid, opacity, addMargin(objectMask, imageWidth, imageHeight), kinds);
+        }
     }
 
     const maxShade = Math.max(fill.r, fill.g, fill.b, 1);
@@ -1115,8 +1271,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
             labels![i] = 255;
         } else if (shadows[i]) {
             // On a dark fill, a colored reflection can differ more than a black shadow
-            opacity[i] = Math.min(255, 255 * differences[i] / maxShade);
+            opacity[i] = Math.max(opacity[i], Math.min(255, 255 * differences[i] / maxShade));
         }
     }
-    return {fill, width, height, opacity, labels};
+    return {fill, width, height, opacity, labels, isLight};
 }

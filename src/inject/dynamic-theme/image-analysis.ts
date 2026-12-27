@@ -9,7 +9,7 @@ import type {InkDetails} from './ink-analysis';
 
 // Results are stored for later visits. Increase this if other results are possible after a change, here
 // or in how the pixels are read, or if they are stored in another way, so that no old result is used
-export const IMAGE_ANALYSIS_VERSION = 7;
+export const IMAGE_ANALYSIS_VERSION = 8;
 
 export interface Cutout {
     fill: RGBA;
@@ -19,6 +19,8 @@ export interface Cutout {
     labelsURL: string | null;
     // Position of these two relative to the image
     position: Record<'x' | 'y' | 'width' | 'height', number>;
+    // Whether a model could find a better edge, see src/offscreen
+    canBeRefined: boolean;
 }
 
 export interface ImageAnalysis {
@@ -31,12 +33,12 @@ export interface ImageAnalysisRequest {
     canHaveCutout: boolean;
 }
 
-async function createCutout({data, width: imageWidth, height: imageHeight}: ImageData): Promise<Cutout | null> {
-    const cutout = analyzeCutout(data, imageWidth, imageHeight);
+export async function createCutout({data, width: imageWidth, height: imageHeight}: ImageData, objectMask?: Uint8Array): Promise<Cutout | null> {
+    const cutout = analyzeCutout(data, imageWidth, imageHeight, objectMask);
     if (!cutout) {
         return null;
     }
-    const {fill, width, height, opacity, labels} = cutout;
+    const {fill, width, height, opacity, labels, isLight} = cutout;
     return {
         fill,
         backgroundURL: await createMaskURL(fill, opacity.map((value) => 255 - value), width, height),
@@ -47,10 +49,11 @@ async function createCutout({data, width: imageWidth, height: imageHeight}: Imag
             width: width / imageWidth,
             height: height / imageHeight,
         },
+        canBeRefined: isLight && !objectMask,
     };
 }
 
-function readBitmap(bitmap: ImageBitmap) {
+export function readBitmap(bitmap: ImageBitmap) {
     const {width, height} = bitmap;
     const context = new OffscreenCanvas(width, height).getContext('2d', {willReadFrequently: true})!;
     context.drawImage(bitmap, 0, 0);

@@ -471,3 +471,109 @@ test('Ignores QR codes', () => {
     });
     expect(image.analyze()).toBeNull();
 });
+
+describe('With the mask of a model', () => {
+    const SIZE = 200;
+    const PALE: Color = [236, 236, 236];
+
+    type Rect = [x: number, y: number, width: number, height: number];
+    type Drawing = Array<[...Rect, color: Color | ((x: number, y: number) => Color)]>;
+
+    // The mask contains the found rectangles
+    function analyze(drawing: Drawing, found?: Rect[], certainty = 255) {
+        const isFound = (x: number, y: number) => found!.some(([left, top, width, height]) => {
+            return x >= left && x < left + width && y >= top && y < top + height;
+        });
+        const mask = found && Uint8Array.from({length: SIZE ** 2}, (_, i) => isFound(i % SIZE, Math.floor(i / SIZE)) ? certainty : 0);
+        const image = createTestImage((data, width, height) => analyzeCutout(data, width, height, mask), SIZE, SIZE);
+        image.fill(0, 0, SIZE, SIZE, WHITE);
+        drawing.forEach((shape) => image.fill(...shape));
+        const {opacity, labels, width, isLight} = image.analyze()!;
+        const getValues = (values: Uint8Array | null, points: Array<[x: number, y: number]>) => {
+            return points.map(([x, y]) => values?.[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+        };
+        return {
+            isLight,
+            getOpacity: (...points: Array<[x: number, y: number]>) => getValues(opacity, points),
+            getLabels: (...points: Array<[x: number, y: number]>) => getValues(labels, points),
+        };
+    }
+
+    const drawShadow = (x: number, y: number): Color => {
+        const shade = Math.min(255, 215 + Math.abs(x - 100) + 2 * (y - 120));
+        return [shade, shade, shade];
+    };
+
+    test('Follows the edge of the mask and removes shadows', () => {
+        const drawing: Drawing = [[50, 120, 100, 20, drawShadow], [60, 40, 80, 80, PALE]];
+        const points: Array<[number, number]> = [[58, 80], [60, 80], [100, 80], [139, 80], [141, 80], [100, 126]];
+        expect(analyze(drawing, [[60, 40, 80, 80]]).getOpacity(...points)).toEqual([0, 255, 255, 255, 0, 0]);
+        const {isLight, getOpacity} = analyze(drawing);
+        expect(isLight).toBe(true);
+        expect(getOpacity([100, 126])).toEqual([255]);
+    });
+
+    test('Keeps what looks like a shadow if it was found', () => {
+        const drawSoftObject = (x: number, y: number): Color => {
+            const shade = Math.max(0, 240 - 12 * Math.min(x - 60, 139 - x, y - 40, 119 - y));
+            return [240, shade, shade];
+        };
+        const drawing: Drawing = [[50, 120, 100, 20, drawShadow], [60, 40, 80, 80, drawSoftObject]];
+        const object: Rect = [60, 40, 80, 80];
+        const [opacity] = analyze(drawing, [object]).getOpacity([100, 126]);
+        expect(opacity).toBeGreaterThan(0);
+        expect(opacity).toBeLessThan(60);
+        expect(analyze(drawing, [object, [60, 120, 80, 15]]).getOpacity([100, 126])).toEqual([255]);
+    });
+
+    test('Ignores the mask for dark objects', () => {
+        const {isLight, getOpacity} = analyze([[60, 40, 80, 80, RED]], [[60, 40, 40, 80]]);
+        expect(isLight).toBe(false);
+        expect(getOpacity([70, 80], [130, 80])).toEqual([255, 255]);
+    });
+
+    test('Keeps missed objects', () => {
+        const {getOpacity} = analyze([[20, 40, 80, 80, PALE], [140, 50, 30, 30, PALE]], [[20, 40, 80, 80]]);
+        expect(getOpacity([18, 80], [60, 80], [130, 65], [141, 51], [155, 65], [168, 78])).toEqual([0, 255, 0, 255, 255, 255]);
+    });
+
+    test('Keeps missed badges at an object', () => {
+        const drawText = (x: number): Color => x % 4 < 2 ? [215, 215, 215] : PALE;
+        const drawing: Drawing = [[20, 40, 100, 100, PALE], [120, 40, 40, 20, [200, 240, 200]], [120, 80, 40, 20, drawText]];
+        expect(analyze(drawing, [[20, 40, 100, 100]]).getOpacity([140, 50], [140, 90], [140, 70])).toEqual([255, 255, 0]);
+    });
+
+    test('Keeps a pale disc around the found object', () => {
+        const drawDisc = (x: number, y: number): Color => (x - 100) ** 2 + (y - 100) ** 2 < 70 ** 2 ? [248, 248, 248] : WHITE;
+        const {getOpacity} = analyze([[0, 0, SIZE, SIZE, drawDisc], [90, 90, 20, 20, RED]], [[90, 90, 20, 20]]);
+        expect(getOpacity([100, 100], [100, 80], [100, 40], [100, 10])).toEqual([255, 255, 255, 0]);
+    });
+
+    test('Keeps even surfaces and smooth faces in a hole of the mask', () => {
+        const getHoleOpacity = (size: number, color: Color, face = PALE) => {
+            const end = 80 + size;
+            const frame: Rect[] = [[20, 20, 160, 60], [20, end, 160, 180 - end], [20, 80, 60, size], [end, 80, 180 - end, size]];
+            return analyze([[20, 20, 160, 160, face], [80, 80, size, size, color]], frame).getOpacity([80 + size / 2, 80 + size / 2])[0];
+        };
+        expect(getHoleOpacity(60, [254, 254, 254])).toBe(0);
+        expect(getHoleOpacity(60, [250, 250, 250])).toBe(255);
+        expect(getHoleOpacity(20, [250, 250, 250])).toBe(0);
+        expect(getHoleOpacity(20, [244, 244, 244], [244, 244, 244])).toBe(255);
+    });
+
+    test('Finds thin objects that look like text', () => {
+        const drawScrew = (_: number, y: number): Color => y % 4 === 0 ? [90, 90, 90] : [200, 200, 200];
+        const drawing: Drawing = [[20, 20, 120, 160, PALE], [160, 80, 4, 40, drawScrew]];
+        const screw: [number, number] = [161, 101];
+        const missed = analyze(drawing, [[20, 20, 120, 160]]);
+        expect([missed.getLabels(screw), missed.getOpacity(screw)]).toEqual([[255], [0]]);
+        const found = analyze(drawing, [[20, 20, 120, 160], [160, 80, 4, 40]]);
+        expect([found.getLabels(screw), found.getOpacity(screw)]).toEqual([[0], [255]]);
+    });
+
+    test('Ignores an uncertain mask in the background', () => {
+        const drawing: Drawing = [[60, 40, 80, 80, PALE]];
+        expect(analyze(drawing, [[60, 40, 120, 80]], 180).getOpacity([100, 80], [170, 80])).toEqual([232, 0]);
+        expect(analyze(drawing, [[60, 40, 120, 80]]).getOpacity([100, 80], [170, 80])).toEqual([255, 255]);
+    });
+});
