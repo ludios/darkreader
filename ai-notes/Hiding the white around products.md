@@ -69,6 +69,8 @@ Product photos on white are glaring boxes on a dark page (https://www.walmart.co
 
 ## Changing the rules
 
+Increase `IMAGE_ANALYSIS_VERSION`, as the results are stored: see [Remembering the analysis of images](<Remembering the analysis of images.md>).
+
 `collect.mjs`, `decide.mjs` and `sheet.mjs` in `ai-notes/images` cover cutouts too (`decision === "cutout"`). `shops.txt` has the pages of the numbers above, and at its end two with many white products; 15 of the first 50 refused headless Chrome or had no images. Every looser rule looked good on the images that it was made for: compare all changed images with the previous version before keeping one (`decide.mjs` lists those with any changed pixel).
 
 Use the pixels that the extension gets, as each way to scale an image gives others. In Chrome, images from other servers and those with more than 512×512 pixels go through `createImageBitmap()`, and the rest through `drawImage()`. Firefox, and `data:` and `blob:` URLs in both, always use `drawImage()`. A limit that was right in Chrome left the reflection of a cable white in Firefox.
