@@ -54,6 +54,7 @@ const MAX_SHADOW_PART = 0.35;
 const MAX_EVEN_SHADOW_PART = 0.05;
 const MIN_OPEN_SHADOW_PART = 0.28;
 const MIN_OPEN_SHADOW_PART_IN_RECTANGLE = 0.4;
+const MIN_SHARP_SHADE_EDGE_PART = 0.8;
 
 const MAX_BLACK_SHADE = 48;
 const MAX_BLACK_PART = 0.8;
@@ -535,15 +536,39 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
 
 type ShadeFinder = ReturnType<typeof createShadeFinder>;
 
+function hasSharpEdge({differences}: Grid, i: number, offset: number) {
+    return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= MIN_SHARP_DIFFERENCE);
+}
+
+// If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp
+function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, hole: Gap): Gap | null {
+    const {width, height} = grid;
+    const offsets = [-1, 1, -width, width];
+    const values = new Uint8Array(width * height);
+    hole.pixels.forEach((i) => values[i] = 1);
+    const pixels = Int32Array.from([...hole.pixels, ...findShade(hole.pixels, values, REFLECTION)]);
+    let edgesCount = 0;
+    let sharpCount = 0;
+    for (const i of pixels) {
+        for (const offset of offsets) {
+            if (!values[i + offset]) {
+                edgesCount++;
+                sharpCount += Number(hasSharpEdge(grid, i, offset));
+            }
+        }
+    }
+    return sharpCount >= MIN_SHARP_SHADE_EDGE_PART * edgesCount ? {...hole, thickness: getThickness(grid, values, pixels)} : null;
+}
+
 // Between the legs of a chair or inside of a handle, the background looks the same as around the object.
 // White parts of the object itself aren't as flat, have soft edges, are far from the background, or wind around text.
-function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[]) {
+function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[], shadeFinder: ShadeFinder) {
     const {width, height, unfilled, queue} = grid;
     const offsets = [-1, 1, -width, width];
-    let holes = gaps.filter(({pixels, thickness, exactPart, hasSharpEdges, isFlat, islandsCount, isWinding}) => {
+    let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
-            isFlat && exactPart >= 0.4 && hasSharpEdges && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
-    });
+            isFlat && exactPart >= 0.4 && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
+    }).map((gap) => gap.hasSharpEdges ? gap : measureShadedHole(grid, shadeFinder, gap)).filter((gap) => gap != null);
 
     // A hole can be behind another one
     let filledCount = 0;
@@ -821,8 +846,9 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         return null;
     }
     const {kinds, labelsCount} = objects;
-    fillHoles(grid, states, kinds, gaps);
-    const shadows = findShadows(grid, states, kinds, createShadeFinder(grid, states, kinds, fill));
+    const shadeFinder = createShadeFinder(grid, states, kinds, fill);
+    fillHoles(grid, states, kinds, gaps, shadeFinder);
+    const shadows = findShadows(grid, states, kinds, shadeFinder);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
 
     let objectCount = 0;
