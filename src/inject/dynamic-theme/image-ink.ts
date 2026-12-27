@@ -249,6 +249,9 @@ async function isStill(url: string) {
         return true;
     }
     const response = url.startsWith('data:') ? new Response(tryConvertDataURLToBlobSync(url)) : await fetch(url, {cache: 'force-cache'});
+    if (!response.ok) {
+        throw new Error(`Unable to load ${url}: ${response.status}`);
+    }
     return isStillImage(await readHeader(response));
 }
 
@@ -316,21 +319,24 @@ async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: 
     const isVector = matchesPath(url, svgRegex);
     // Drawing the displayed image decodes it again, which would block the page if the image is large
     const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || isVector;
+    let analysis: ImageAnalysis | null = null;
     try {
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again.
         // The element could have another image by now
         if (image.currentSrc === url && (isLocal || isFirefox || (isReadable && isFast))) {
-            const analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
-            return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
+            analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
-                return await analyzeElement(copy, width, height, false);
+                analysis = await analyzeElement(copy, width, height, false);
             }
         }
     } catch (err) {
         // If an SVG image contains HTML, Chrome can only read it from a data URL
         logInfo(`Unable to read the image ${url}`, err);
+    }
+    if (analysis) {
+        return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
     }
 
     const readable = await waitForOtherImages(() => loadReadableImage(url, pixelsCount, width, height));

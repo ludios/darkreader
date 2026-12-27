@@ -754,6 +754,22 @@ describe('IMAGE CACHE', () => {
         expect(lightPlot!.ink).toBeNull();
     });
 
+    it('should not remember an image if its file is unavailable', async () => {
+        spyOn(window, 'fetch').and.callFake(async () => new Response('Unavailable', {status: 503}));
+        const product = createSVG('<rect fill="white" width="100%" height="100%" />', '<rect fill="red" x="20" y="10" width="60" height="60" />');
+        const id = Math.random();
+        const urls = [images.plot, product].map((svg) => getURL(svg, id));
+        urls.forEach((url) => {
+            const image = addImage('');
+            image.crossOrigin = 'anonymous';
+            image.src = url;
+        });
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(container.firstElementChild!);
+        await timeout(1100);
+        expect(writtenKeys.filter((key) => key.includes(`id=${id}`))).toEqual([`${urls[0]} 100x80`]);
+    });
+
     it('should analyze the image if the background page fails', async () => {
         (chrome.runtime as any).sendMessage = () => {
             throw new Error('Extension context invalidated');
