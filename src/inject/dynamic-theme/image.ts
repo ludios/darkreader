@@ -311,7 +311,7 @@ export function isBlobURLCheckResultReady(): boolean {
 }
 
 function onCSPError(err: SecurityPolicyViolationEvent) {
-    if (err.blockedURI === 'blob') {
+    if (err.blockedURI === 'blob' && err.effectiveDirective === 'img-src') {
         isBlobURLSupported = false;
         document.removeEventListener('securitypolicyviolation', onCSPError);
     }
