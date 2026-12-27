@@ -600,6 +600,25 @@ describe('IMAGE CUTOUT', () => {
         expect(getCutoutFilter(image)).not.toBeNull();
     });
 
+    it('should handle an image that is moved to another root while its filter is loading', async () => {
+        const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+        const otherImage = addImage(product, shadowRoot);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(otherImage);
+        const image = addImage(createPNG(['white', 0, 0, 100, 80], ['red', 20, 10, 60, 58]));
+        const observer = new MutationObserver(() => {
+            if (document.querySelector('[id^="darkreader-cutout-"]')) {
+                observer.disconnect();
+                shadowRoot.append(image);
+            }
+        });
+        observer.observe(document.documentElement, {childList: true, subtree: true});
+        await waitForCutouts(image);
+        await timeout(50);
+        expect(image.getRootNode()).toBe(shadowRoot);
+        expect(getCutoutFilter(image)).not.toBeNull();
+    });
+
     it('should replace the filters of a previous version of the extension', async () => {
         const image = addImage(product);
         createOrUpdateDynamicTheme(theme, null, false);

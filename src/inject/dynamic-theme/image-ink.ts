@@ -571,6 +571,8 @@ async function changeImage(image: HTMLImageElement, url: string, {rect, aspectRa
         insertInkFilters(image);
     } else if (cutoutId) {
         image.setAttribute(CUTOUT_ATTR, cutoutId);
+        // The image could have been moved to another root while the filter was loading
+        insertCutoutFilter(image, cutoutId);
     }
 }
 
