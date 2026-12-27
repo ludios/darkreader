@@ -739,8 +739,11 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 const offset = offsets[k];
                 if (isBackground(i + offset)) {
                     edgesCount++;
-                    openCount++;
-                    outerPixels.push(i);
+                    // The edge of an object is a step, but a shadow begins softly
+                    if (differences[i - offset] - differences[i + offset] < MIN_SHADE_EDGE_STEP) {
+                        openCount++;
+                        outerPixels.push(i);
+                    }
                     continue;
                 }
                 if (shadows[i + offset] || states[i + offset] === OUTSIDE) {

@@ -210,7 +210,8 @@ test('Makes reflections transparent', () => {
     // A grainy part of the object has the same color
     const grainyImage = createImage();
     grainyImage.fill(10, 5, 80, 40, RED).fill(30, 38, 40, 23, (x, y) => {
-        const share = (y < 46 ? 60 + (x * 7 + y * 11) % 17 : 4 * (61 - y)) / 255;
+        const side = Math.min(1, (x - 29) / 6, (70 - x) / 6);
+        const share = (y < 46 ? 60 + (x * 7 + y * 11) % 17 : 4 * (61 - y) * side) / 255;
         return [255 - 35 * share, 255 - 255 * share, 255 - 255 * share];
     });
     const [grainy, smooth] = grainyImage.getOpacity([50, 42], [50, 50]);
@@ -250,6 +251,17 @@ test('Keeps the gray shading of a package', () => {
         return [shade, shade, shade];
     });
     expect(image.getOpacity([10, 40], [30, 40], [40, 40], [60, 40])).toEqual([0, 255, 255, 255]);
+});
+
+test('Keeps the shaded side of a white object', () => {
+    const image = createImage();
+    // It has a bright spot at the edge, where the shading begins like a shadow
+    image.fill(5, 10, 45, 60, RED).fill(60, 20, 30, 30, (x, y) => {
+        const depth = Math.min(x - 60, 89 - x, y - 20, 49 - y);
+        const shade = 255 - Math.min(4 * Math.floor(Math.hypot(x - 75, y - 20)), 20 + 3 * depth);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([55, 40], [65, 35], [75, 40], [85, 35])).toEqual([0, 255, 255, 255]);
 });
 
 test('Finds dark text and lines beside an object', () => {
