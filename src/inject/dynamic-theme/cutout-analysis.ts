@@ -301,8 +301,9 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
             const isOpen = states[i + offset] === FILLED;
             let isRim = false;
             let maxDifference = 0;
-            for (let step = 1; step <= 4; step++) {
-                maxDifference = Math.max(maxDifference, differences[i + step * offset] ?? 0);
+            // Beyond the outside is the other side of the image
+            for (let step = 1; step <= 4 && states[i + step * offset] !== OUTSIDE; step++) {
+                maxDifference = Math.max(maxDifference, differences[i + step * offset]);
                 isRim ||= !isOpen && maxDifference < MAX_RIM_DIFFERENCE && states[i + step * offset] === FILLED;
             }
             openCount += Number(isOpen);
@@ -940,6 +941,7 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     // A pale part of a white object looks like a hole, but its color isn't exact
     const getExactPart = (pixels: Int32Array) => pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0) / pixels.length;
     const gaps: Gap[] = [];
+    const openPixels: number[] = [];
     const values = new Uint8Array(pixelsCount);
     forEachPiece(grid, grid.unfilled, (i) => differences[i] <= MAX_FILL_DIFFERENCE && states[i] !== FILLED, (pixels) => {
         const gap = measureGap(grid, states, values, pixels, tolerance);
@@ -947,11 +949,13 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         // The light side of a white cable is narrow too, but has a slightly darker rim
         const isNarrow = thickness <= MAX_NARROW_GAP_THICKNESS && !(isLight && rimPart >= MIN_RIM_PART);
         if (openPart > 0 && (isNarrow || exactPart >= 0.6 || openPart >= 0.3)) {
-            pixels.forEach((i) => states[i] = FILLED);
+            pixels.forEach((i) => openPixels.push(i));
         } else if (pixels.length >= MIN_HOLE_AREA && (!isLight || getExactPart(pixels) >= MIN_EXACT_HOLE_PART)) {
             gaps.push({...gap, pixels: pixels.slice()});
         }
     });
+    // Filling a gap earlier would add rims to those next to it
+    openPixels.forEach((i) => states[i] = FILLED);
     const faces = isLight ? findFaces(grid, border, states) : [];
     faces.forEach((i) => states[i] = OBJECT);
 

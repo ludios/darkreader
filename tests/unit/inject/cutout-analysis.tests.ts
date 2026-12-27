@@ -99,6 +99,22 @@ test('Keeps the light side of a white cable', () => {
         return [shade, shade, shade];
     });
     expect(image.getOpacity([55, 25], [55, 34], [55, 40])).toEqual([0, 255, 255]);
+    // The pale side of a dark cable is a blurry edge
+    image.fill(10, 38, 80, 6, BLACK);
+    expect(image.getOpacity([55, 25], [55, 33], [55, 40])).toEqual([0, 0, 255]);
+});
+
+test('Fills narrow gaps in white objects', () => {
+    const side: Color = [225, 225, 225];
+    const gap: Color = [250, 250, 250];
+    // The thin line between the gaps isn't the rim of a cable
+    const comb = createImage();
+    comb.fill(30, 20, 40, 40, side).fill(60, 35, 10, 3, gap).fill(60, 38, 10, 2, [240, 240, 240]).fill(60, 40, 10, 3, gap);
+    expect(comb.getOpacity([40, 40], [64, 36], [64, 41])).toEqual([255, 0, 0]);
+    // The background is on the other side of the image
+    const hook = createImage();
+    hook.fill(0, 20, 40, 40, side).fill(4, 20, 36, 28, WHITE).fill(0, 36, 4, 8, gap);
+    expect(hook.getOpacity([2, 25], [2, 40], [20, 55])).toEqual([255, 0, 255]);
 });
 
 test('Keeps the pale faces of a white object', () => {
