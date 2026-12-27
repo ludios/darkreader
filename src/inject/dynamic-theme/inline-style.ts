@@ -580,6 +580,9 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                             return;
                         }
                         element.style.setProperty(property, value);
+                    } else {
+                        // With another theme, the value could be known at once
+                        element.style.removeProperty(property);
                     }
                 });
                 prevDeclarations = declarations;

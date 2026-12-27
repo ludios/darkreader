@@ -378,6 +378,32 @@ describe('IMAGE ANALYSIS', () => {
         }
     });
 
+    it('should correct icons in variables again after the correction was off', async () => {
+        const icon = svgToDataURL(images.darkTransparentIcon);
+        container.innerHTML = multiline(
+            '<style>',
+            `    :root { --icon: url("${icon}"); }`,
+            '    i { background-image: var(--icon); }',
+            '</style>',
+            `<i style='--icon: url("${icon}")'></i>`,
+        );
+        const element = container.querySelector('i')!;
+        const waitForCorrection = async () => {
+            for (let i = 0; i < 40 && !getComputedStyle(element).backgroundImage.includes('blob:'); i++) {
+                await timeout(50);
+            }
+            expect(getComputedStyle(element).backgroundImage).toContain('blob:');
+        };
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCorrection();
+
+        createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+        expect(getComputedStyle(element).backgroundImage).toContain(icon);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCorrection();
+    });
+
     it('should handle background-image with URL and gradient', async () => {
         container.innerHTML = multiline(
             '<style>',
