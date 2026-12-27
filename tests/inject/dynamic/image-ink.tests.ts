@@ -491,6 +491,18 @@ describe('IMAGE CUTOUT', () => {
         scrollTo(0, 0);
     });
 
+    it('should restore distant images that get a filter from the page', async () => {
+        container.innerHTML = `<div style="height: 500vh"></div><img src="${product}">`;
+        const image = container.querySelector('img')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        image.style.filter = 'grayscale(1)';
+        image.scrollIntoView();
+        await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
+        expect(getComputedStyle(image).filter).toBe('grayscale(1)');
+        scrollTo(0, 0);
+    });
+
     it('should restore distant images that turn out to be over a picture', async () => {
         container.innerHTML = multiline(
             '<div style="height: 500vh"></div>',

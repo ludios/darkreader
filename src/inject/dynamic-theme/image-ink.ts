@@ -164,6 +164,8 @@ function readPixels(image: HTMLImageElement, width: number, height: number) {
 
 const readingQueue = new AsyncQueue();
 const analysisCache = new Map<string, Promise<ImageAnalysis | null>>();
+// Data URLs would take too much memory as keys
+let dataURLAnalyses = new WeakMap<HTMLImageElement, {url: string; analysis: Promise<ImageAnalysis | null>}>();
 const originsAllowingCORS = new Map<string, Promise<boolean>>();
 
 async function analyzeElement(image: HTMLImageElement, width: number, height: number, canHaveCutout: boolean) {
@@ -342,13 +344,17 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
 }
 
 function getAnalysis(image: HTMLImageElement, url: string) {
-    let analysis = analysisCache.get(url);
+    const isDataURL = url.startsWith('data:');
+    const previous = dataURLAnalyses.get(image);
+    let analysis = isDataURL && previous?.url === url ? previous.analysis : analysisCache.get(url);
     if (!analysis) {
         analysis = loadAnalysis(image, url).catch((err) => {
             logWarn(`Unable to analyze the image ${url}`, err);
             return null;
         });
-        if (!url.startsWith('data:')) {
+        if (isDataURL) {
+            dataURLAnalyses.set(image, {url, analysis});
+        } else {
             analysisCache.set(url, analysis);
         }
     }
@@ -432,18 +438,14 @@ function isOverVisibleImage(image: HTMLImageElement, backdrops: Backdrop[]) {
     return backdrops.some(({element}) => element !== image && (element.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? true));
 }
 
-function isChanged(image: HTMLImageElement) {
-    return image.hasAttribute(INK_ATTR) || image.hasAttribute(CUTOUT_ATTR);
-}
-
 function restoreImage(image: Element) {
     image.removeAttribute(INK_ATTR);
     image.removeAttribute(CUTOUT_ATTR);
 }
 
 function shouldIgnoreImage(image: HTMLImageElement) {
-    // An image that has another filter is changed by the page or by a site fix
-    return !image.currentSrc || (!isChanged(image) && getComputedStyle(image).filter !== 'none');
+    // An image that has a filter is changed by the page or by a site fix
+    return !image.currentSrc || getComputedStyle(image).filter !== 'none';
 }
 
 function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageWidth: number) {
@@ -473,8 +475,6 @@ function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, s
     } else if (analysis?.cutout && aspectRatio && canHideFill(analysis.cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!)) {
         image.setAttribute(CUTOUT_ATTR, getCutoutId(url, analysis.cutout, aspectRatio));
         insertCutoutFilter(image);
-    } else {
-        restoreImage(image);
     }
 }
 
@@ -518,7 +518,6 @@ function createImageChecker() {
         const placement = getPlacement(image);
         placements.set(image, placement);
         if (!placement) {
-            restoreImage(image);
             return null;
         }
         return getAnalysis(image, url).then((analysis) => {
@@ -553,8 +552,11 @@ function onImagesDistant(entries: IntersectionObserverEntry[], observer: Interse
 }
 
 function onImagesNear(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
+    const images = takeIntersectingImages(entries, observer);
+    // The rules for changed images hide the filter and the background that they have on the page
+    images.forEach((image) => restoreImage(image));
     const checkImage = createImageChecker();
-    takeIntersectingImages(entries, observer).forEach((image) => {
+    images.forEach((image) => {
         distantImages.delete(image);
         checkImage(image);
     });
@@ -703,6 +705,7 @@ export function stopWatchingForImages(): void {
     stopImageWorkers();
     waitingImages.splice(0);
     analysisCache.clear();
+    dataURLAnalyses = new WeakMap();
     cleanCutouts();
     originsAllowingCORS.clear();
     downloadedSamples.clear();
