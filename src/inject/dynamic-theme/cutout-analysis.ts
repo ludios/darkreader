@@ -901,7 +901,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
             opacity[i] = 0;
             labels![i] = 255;
         } else if (shadows[i]) {
-            opacity[i] = 255 * differences[i] / maxShade;
+            // On a dark fill, a colored reflection can differ more than a black shadow
+            opacity[i] = Math.min(255, 255 * differences[i] / maxShade);
         }
     }
     return {fill, width, height, opacity, labels};

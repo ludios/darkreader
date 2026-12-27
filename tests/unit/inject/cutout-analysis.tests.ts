@@ -172,6 +172,16 @@ test('Makes reflections transparent', () => {
     expect(smooth).toBeLessThan(100);
 });
 
+test('Makes reflections on a dark color more transparent towards the outside', () => {
+    const image = createImage([50, 50, 50]);
+    image.fill(10, 5, 80, 40, [255, 0, 0]).fill(30, 45, 40, 20, (_, y) => {
+        const share = (65 - y) / 20;
+        return [50 + 80 * share, 50 - 50 * share, 50 - 50 * share];
+    });
+    const opacities = image.getOpacity([50, 46], [50, 50], [50, 54], [50, 58], [50, 62]);
+    expect(opacities).toEqual([...opacities].sort((a, b) => b - a));
+});
+
 test('Leaves no light pixels between an object and its shadow', () => {
     const image = createImage();
     image.fill(10, 5, 80, 40, RED).fill(20, 45, 60, 23, (_, y) => {
