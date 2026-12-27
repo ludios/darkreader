@@ -347,6 +347,15 @@ test('Makes narrow steep shadows transparent', () => {
     expect(getOpacity(200, 252)).toBeLessThan(60);
 });
 
+test('Keeps the white frame of a dark card', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    image.box(100, 100, 200, 200, 4, [243, 243, 243], RED);
+    const {opacity, width} = image.analyze()!;
+    const getOpacity = (x: number, y: number) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN];
+    expect([getOpacity(50, 50), getOpacity(102, 200), getOpacity(200, 102), getOpacity(200, 200)]).toEqual([0, 255, 255, 255]);
+});
+
 test('Makes the shadow of a thin cable transparent', () => {
     const image = createImage();
     image.fill(5, 5, 35, 70, RED).fill(40, 40, 50, 3, RED).fill(40, 43, 50, 12, (_, y) => {

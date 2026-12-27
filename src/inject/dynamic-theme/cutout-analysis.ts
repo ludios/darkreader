@@ -106,6 +106,7 @@ const MIN_SHARP_SHADE_EDGE_PART = 0.8;
 const MIN_SHADE_EDGE_STEP = 16;
 const MIN_STEEP_SHADOW_OPEN_PART = 0.1;
 const MIN_STEEP_SHADOW_DARK_EDGE_PART = 0.6;
+const MIN_STEEP_SHADOW_DARKNESS = 24;
 const MAX_STEEP_SHADOW_PART = 0.15;
 const MAX_STEEP_SHADOW_WIDTH = 4;
 
@@ -847,7 +848,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         }
         if (kind === STEEP_SHADOW) {
             const innerCount = edgesCount - backgroundCount;
-            return innerCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
+            // The white frame of a dark card is a narrow strip too
+            return maxDifference >= MIN_STEEP_SHADOW_DARKNESS && innerCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
                 sharpCount >= MIN_SHARP_SHADE_EDGE_PART * innerCount && darkCount >= MIN_STEEP_SHADOW_DARK_EDGE_PART * innerCount &&
                 pixels.length < MAX_STEEP_SHADOW_PART * objectArea && pixels.length <= MAX_STEEP_SHADOW_WIDTH * edgesCount;
         }
