@@ -25,7 +25,7 @@ Images:
 - White products on white keep a rough white outline. In Chrome, "Precise edges of pale products" finds their edges with an AI model on your computer. It's off by default, as it downloads 430 MB and needs a fast graphics card.
 - Images up to ten screens away are changed before you scroll to them. Up to 8 background threads do the work, and fewer on small or busy computers.
 - This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds. Diagrams, QR codes, black logos and black shapes on their own white background usually keep it.
-- Both can be turned off, for all websites or only for one, and so can Dark Reader's older changes of icons and CSS backgrounds: see "Images" on the theme page of the popup's new design. (On a computer, "Enable design prototype" on the "Advanced" tab of the developer tools turns that design on.) Rules like `INVERT` in site fixes still apply.
+- Both can be turned off, for all websites or only for one, and so can Dark Reader's older changes of icons and CSS backgrounds: see "Images" under "See all options" in the popup. (This is the popup's new design, which is on by default now. If you still have the old one, use "Enable design prototype" on the "Advanced" tab of the developer tools.) Rules like `INVERT` in site fixes still apply.
 - The results for the latest 500,000 images or so are stored (100-250 MB), so images that you have seen before change almost at once. The database has no addresses, only hashes of them, and private windows don't use it.
 - No more light boxes behind diagrams with black lines on Wikipedia.
 - Removed more than 80 `INVERT` rules. Some hid logos or turned photos into negatives, and the others changed colors and are no longer needed.
@@ -181,10 +181,7 @@ Automatically syncing the site fixes for every Dark Reader user was disabled bec
 However, this can be manually enabled with the following steps:
 
 1. Click on the Dark Reader extension icon.
-2. Click on the `Dev tools` button (in the bottom-right corner).
-3. Go to `Advanced` and click on the `Preview new design` button.
-4. Close the developer tools window and click on the Dark Reader extension icon again.
-5. Go to `Settings` -> `Advanced` and enable the `Synchronize sites fixes` setting.
+2. Go to `Settings` -> `Advanced` and enable the `Synchronize sites fixes` setting.
 
 To force a synchronization of the sites fixes (when the corresponding setting is enabled), perform the following steps:
 
@@ -207,10 +204,7 @@ The following instructions will guide you on how to disable those restrictions.
 Step 1: change Dark Reader's settings.
 
 1. Click on the Dark Reader extension icon.
-2. Click on the `Dev tools` button (in the bottom-right corner).
-3. Go to `Advanced` and click on the `Preview new design` button.
-4. Close the developer tools window and click on the Dark Reader extension icon again.
-5. Go to `Settings` -> `Advanced` and enable the `Enable on restricted pages` setting.
+2. Go to `Settings` -> `Advanced` and enable the `Enable on restricted pages` setting.
 
 Step 2: change Firefox's settings.
 

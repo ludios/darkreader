@@ -17,7 +17,7 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 - `ort.jspi.bundle.min.mjs` needs Chrome 137. The runtime adds 4.4 MB to the zip. The build fails if `node_modules/onnxruntime-web` is missing. The zip doesn't have the licenses of the runtime and of the libraries in it (MIT, Apache, BSD), which whoever publishes it would have to add.
 - Chrome on Linux with NVIDIA has WebGPU by default only since 147, on Wayland with a recent driver. Otherwise, `chrome://flags/#enable-unsafe-webgpu`. Without WebGPU, or if the download fails, a page keeps the first cutouts until it's reloaded or the option is turned off and on. If only one image or message fails, e.g. as the browser stopped the service worker during a download of more than 5 minutes, the page continues with the others.
 - Turning the option off doesn't delete the model.
-- The option is only in the new design of the popup, like the other options for images.
+- The option is only in the new design of the popup, like the other options for images. That design is on by default now, but profiles that have saved any settings before keep the value that they stored, which is mostly the old design.
 
 ## Models
 

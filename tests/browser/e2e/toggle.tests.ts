@@ -26,8 +26,7 @@ async function loadBasicPage(header: string) {
 }
 
 describe('Toggling the extension', () => {
-    const automationMenuSelector = '.header__more-settings-button';
-    const automationSystemSelector = '.header__more-settings__system-dark-mode__checkbox .checkbox__input';
+    const [onSelector, automationSelector, offSelector] = [2, 3, 4].map((i) => `.app-switch .multi-switch__option:nth-child(${i})`);
 
     it('should turn On/Off', async () => {
         await loadBasicPage('Toggle on/off');
@@ -41,7 +40,7 @@ describe('Toggling the extension', () => {
             ['a', 'color', 'rgb(51, 145, 255)'],
         ]);
 
-        await popupUtils.click('.toggle__off');
+        await popupUtils.click(offSelector);
         await timeout(500);
 
         await expectStyles([
@@ -53,7 +52,7 @@ describe('Toggling the extension', () => {
             ['a', 'color', 'rgb(0, 0, 238)'],
         ]);
 
-        await popupUtils.click('.toggle__on');
+        await popupUtils.click(onSelector);
         await timeout(500);
 
         await expectStyles([
@@ -81,8 +80,7 @@ describe('Toggling the extension', () => {
             ['a', 'color', 'rgb(51, 145, 255)'],
         ]);
 
-        await popupUtils.click(automationMenuSelector);
-        await popupUtils.click(automationSystemSelector);
+        await popupUtils.click(automationSelector);
 
         await expectStyles([
             ['document', 'background-color', 'rgba(0, 0, 0, 0)'],
@@ -120,7 +118,7 @@ describe('Toggling the extension', () => {
             ['a', 'color', 'rgb(0, 0, 238)'],
         ]);
 
-        await popupUtils.click(automationSystemSelector);
+        await popupUtils.click(onSelector);
 
         await expectStyles([
             ['document', 'background-color', 'rgb(24, 26, 27)'],
@@ -216,8 +214,7 @@ describe('Toggling the extension', () => {
         await emulateColorScheme('dark');
         await expectStyles(darkPageExpectations);
 
-        await popupUtils.click(automationMenuSelector);
-        await popupUtils.click(automationSystemSelector);
+        await popupUtils.click(automationSelector);
 
         await expectStyles(darkPageExpectations);
 
@@ -236,7 +233,7 @@ describe('Toggling the extension', () => {
         await expectStyles(lightPageExpectations);
         await expectStyles(lightSubframePageExpectations);
 
-        await popupUtils.click(automationSystemSelector);
+        await popupUtils.click(onSelector);
 
         await expectStyles(darkPageExpectations);
 

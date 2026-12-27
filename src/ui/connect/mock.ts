@@ -40,7 +40,7 @@ export function getMockData(override = {} as Partial<ExtensionData>): ExtensionD
                 behavior: 'OnOff',
                 mode: '',
             },
-            previewNewDesign: false,
+            previewNewDesign: true,
             previewNewestDesign: false,
             time: {
                 activation: '18:00',
