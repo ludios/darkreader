@@ -47,8 +47,8 @@ window.analyze = async (url) => {
     const cutout = ink ? null : analyzeCutout(data, canvas.width, canvas.height);
     const duration = performance.now() - start;
     const fill = cutout && [cutout.fill.r, cutout.fill.g, cutout.fill.b];
-    // Including the margin around the image
-    const hiddenPart = cutout && cutout.opacity.filter((opacity) => opacity < 128).length / cutout.opacity.length;
+    // Including the margin around the image. Labels are visible, but in another layer
+    const hiddenPart = cutout && cutout.opacity.filter((opacity, i) => opacity < 128 && !cutout.labels?.[i]).length / cutout.opacity.length;
     return {ink, fill, hiddenPart, naturalWidth, naturalHeight, duration};
 };`;
 
