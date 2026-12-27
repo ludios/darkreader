@@ -135,6 +135,28 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Makes reflections transparent', () => {
+    const image = createImage();
+    image.fill(10, 5, 80, 40, RED).fill(20, 45, 60, 25, (_, y) => {
+        const share = (70 - y) ** 2 / 1200;
+        return [255 - 35 * share, 255 - 255 * share, 255 - 255 * share];
+    });
+    const [object, dark, middle, light] = image.getOpacity([50, 40], [50, 46], [50, 55], [50, 65]);
+    expect(object).toBe(255);
+    expect(dark).toBeLessThan(255);
+    expect(middle).toBeLessThan(dark);
+    expect(light).toBeLessThan(20);
+    // A grainy part of the object has the same color
+    const grainyImage = createImage();
+    grainyImage.fill(10, 5, 80, 40, RED).fill(30, 38, 40, 23, (x, y) => {
+        const share = (y < 46 ? 60 + (x * 7 + y * 11) % 17 : 4 * (61 - y)) / 255;
+        return [255 - 35 * share, 255 - 255 * share, 255 - 255 * share];
+    });
+    const [grainy, smooth] = grainyImage.getOpacity([50, 42], [50, 50]);
+    expect(grainy).toBe(255);
+    expect(smooth).toBeLessThan(100);
+});
+
 test('Keeps the gray shading of a package', () => {
     const image = createImage();
     image.fill(25, 10, 50, 60, RED).fill(25, 20, 20, 36, (x) => {
