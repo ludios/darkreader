@@ -639,6 +639,37 @@ describe('IMAGE CUTOUT', () => {
         expect(getComputedStyle(image).filter).toBe('none');
     });
 
+    it('should keep the cutout until a larger version of the image is analyzed', async () => {
+        const file = tryConvertDataURLToBlobSync(product);
+        // As if the images weren't SVGs, which could be animated
+        spyOn(window, 'fetch').and.callFake(async () => new Response(file));
+        const getURL = (color: string, width: number) => {
+            const rects = `<rect fill="white" width="100" height="80" /><rect fill="${color}" x="20" y="10" width="60" height="60" />`;
+            return `${getEchoURL(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" width="+${width}" height="+${width * 0.8}">${rects}</svg>`, 'image/svg+xml')}&cors=1`;
+        };
+        const image = addImage('');
+        image.crossOrigin = 'anonymous';
+        image.src = getURL('red', 100);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+
+        const replace = async (url: string) => {
+            const id = image.getAttribute(CUTOUT_ATTR);
+            image.src = url;
+            await new Promise((resolve) => image.addEventListener('load', resolve, {once: true}));
+            let isKept = true;
+            await waitFor(() => {
+                isKept = isKept && image.hasAttribute(CUTOUT_ATTR);
+                return image.hasAttribute(CUTOUT_ATTR) && image.getAttribute(CUTOUT_ATTR) !== id;
+            });
+            return isKept;
+        };
+        expect(await replace(getURL('red', 200))).toBe(true);
+        expect(image.naturalWidth).toBe(200);
+        expect(await replace(getURL('blue', 100))).toBe(false);
+        expect(await replace(getURL('red', 100))).toBe(false);
+    });
+
     it('should follow the options of the theme', async () => {
         const plot = addImage(svgToDataURL(images.plot));
         const object = addImage(product);

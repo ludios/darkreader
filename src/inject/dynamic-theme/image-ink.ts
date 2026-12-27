@@ -615,7 +615,11 @@ function createImageChecker() {
         const isOutdated = () => image.currentSrc !== url || placements.get(image) !== placement;
         return placement && (async () => {
             const analysis = isOutdated() ? null : await getAnalysis(image, url);
-            if (analysis && !isOutdated()) {
+            if (isOutdated()) {
+                return;
+            }
+            restoreImage(image);
+            if (analysis) {
                 changeImage(image, url, placement, analysis);
                 // This isn't awaited, as the model can take longer than the other analyses
                 refineImage(image, url, placement, analysis, isOutdated);
@@ -652,11 +656,17 @@ function onImagesDistant(entries: IntersectionObserverEntry[], observer: Interse
 function onImagesNear(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
     const images = takeIntersectingImages(entries, observer);
     // The rules for changed images hide the filter and the background that they have on the page
+    const changes = images.map((image) => image.getAttributeNode(INK_ATTR) ?? image.getAttributeNode(CUTOUT_ATTR));
     images.forEach((image) => restoreImage(image));
-    const checkImage = createImageChecker();
-    images.forEach((image) => {
+    const analyses = images.map(createImageChecker());
+    images.forEach((image, i) => {
         distantImages.delete(image);
-        checkImage(image)?.();
+        const analyze = analyses[i];
+        if (analyze) {
+            // The white would flash up during the analysis
+            changes[i] && image.setAttributeNode(changes[i]);
+            analyze();
+        }
     });
 }
 
@@ -709,16 +719,38 @@ function queueImage(image: HTMLImageElement) {
 }
 
 let stopWatchingForBlockedCutouts: (() => void) | null = null;
-let watchedURLs = new WeakMap<HTMLImageElement, string>();
+
+interface WatchedImage {
+    url: string;
+    width: number;
+    height: number;
+}
+
+let watchedImages = new WeakMap<HTMLImageElement, WatchedImage>();
+
+function getURLWithoutSizes(url: string) {
+    // Longer numbers are IDs
+    return url.replace(/\d{2,}/g, (number) => number.length > 4 ? number : '');
+}
+
+// Shops often show a small image until a larger one is loaded, which only has other numbers in its URL
+function isOtherSize({url, width, height}: WatchedImage, {currentSrc, naturalWidth, naturalHeight}: HTMLImageElement) {
+    const isScaled = naturalWidth !== width && Math.abs((naturalWidth * height) / (naturalHeight * width) - 1) < 0.02;
+    return isScaled && getURLWithoutSizes(url) === getURLWithoutSizes(currentSrc);
+}
 
 function watchImage(image: HTMLImageElement) {
     const isLoaded = image.complete && image.naturalWidth > 2 && image.naturalHeight > 2;
     if (!visibilityObserver || !isLoaded) {
         return;
     }
-    if (watchedURLs.get(image) !== image.currentSrc) {
-        watchedURLs.set(image, image.currentSrc);
-        restoreImage(image);
+    const watched = watchedImages.get(image);
+    if (watched?.url !== image.currentSrc) {
+        watchedImages.set(image, {url: image.currentSrc, width: image.naturalWidth, height: image.naturalHeight});
+        // The change of the same picture in another size still fits until the new one is analyzed
+        if (!watched || !isOtherSize(watched, image)) {
+            restoreImage(image);
+        }
         queueImage(image);
     // The image could be moved from another root, or inserted again by a page that removed everything
     } else if (image.hasAttribute(INK_ATTR)) {
@@ -788,7 +820,7 @@ export function updateImageInkTheme(theme: Theme): void {
         }
         // The images keep their filters until they are checked
         watchedRoots.forEach((_, root) => {
-            root.querySelectorAll('img').forEach((image) => watchedURLs.has(image) && queueImage(image));
+            root.querySelectorAll('img').forEach((image) => watchedImages.has(image) && queueImage(image));
         });
     }
     watchedRoots.forEach(({filters, cutouts}) => {
@@ -808,7 +840,7 @@ export function removeImageInkInRoot(root: Document | ShadowRoot): void {
         watchedRoots.delete(root);
         root.querySelectorAll(`[${INK_ATTR}], [${CUTOUT_ATTR}]`).forEach((image) => {
             restoreImage(image);
-            watchedURLs.delete(image as HTMLImageElement);
+            watchedImages.delete(image as HTMLImageElement);
         });
     }
 }
@@ -824,7 +856,7 @@ export function stopWatchingForImages(): void {
     preparedAnalyses = [];
     runningAnalyses.clear();
     stopWatchingForBlockedCutouts?.();
-    watchedURLs = new WeakMap();
+    watchedImages = new WeakMap();
     placements = new WeakMap();
     readingQueue.stop();
     stopImageWorkers();
