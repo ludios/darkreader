@@ -323,7 +323,7 @@ function modifyBorderHSL({h, s, l, a = 1}: HSLA, poleFg: HSLA, poleBg: HSLA): HS
 
     // Semi-transparent light borders are mostly used on dark backgrounds
     // and would become invisible there, if darkened as much as opaque ones.
-    if (l > lx) {
+    if (l > lx && a < 1) {
         lx = Math.min(l, lx / a);
     }
 
