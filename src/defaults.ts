@@ -6,6 +6,7 @@ import type {ParsedColorSchemeConfig} from './utils/colorscheme-parser';
 import {isMacOS, isWindows, isCSSColorSchemePropSupported, isEdge, isMobile} from './utils/platform';
 
 declare const __CHROMIUM_MV3__: boolean;
+declare const __THUNDERBIRD__: boolean;
 declare const __PLUS__: boolean;
 
 export const DEFAULT_COLORS = {
@@ -105,7 +106,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
         latitude: null,
         longitude: null,
     },
-    previewNewDesign: true,
+    // The new design has no special cases for Thunderbird
+    previewNewDesign: !__THUNDERBIRD__,
     previewNewestDesign: false,
     enableForPDF: true,
     enableForProtectedPages: false,
