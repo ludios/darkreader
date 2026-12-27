@@ -123,8 +123,7 @@ https://github.com/user-attachments/assets/76a5d9bc-7553-4e50-acf5-5a9051cec152
 - Pick an incorrectly inverted element.
 - Choose a **[selector](https://developer.mozilla.org/docs/Web/CSS/CSS_Selectors)** for that element or all similar elements (for example, if it has `class="icon small"`, the selector may look like `.icon`).
 - Click the **Dark Reader icon** to open the extension's popup window.
-- Switch to the **More** tab.
-- Click the **⛭ All settings** button at the bottom.
+- Click the **Settings** button. (In the old design, switch to the **More** tab and click the **⛭ All settings** button at the bottom.)
 - Switch to the **Advanced** section on the left.
 - Click the **🛠️ Dev tools** button at the bottom.
 - (Optional but helpful) Switch to the **Per Site Editor** tab at the bottom and type in the domain name you wish to update or add.

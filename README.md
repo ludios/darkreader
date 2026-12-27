@@ -182,7 +182,7 @@ Automatically syncing the site fixes for every Dark Reader user was disabled bec
 However, this can be manually enabled with the following steps:
 
 1. Click on the Dark Reader extension icon.
-2. Go to `Settings` -> `Advanced` and enable the `Synchronize sites fixes` setting.
+2. Go to `Settings` (in the old design: `More` -> `All settings`) -> `Advanced` and enable the `Synchronize sites fixes` setting.
 
 To force a synchronization of the sites fixes (when the corresponding setting is enabled), perform the following steps:
 
@@ -205,7 +205,7 @@ The following instructions will guide you on how to disable those restrictions.
 Step 1: change Dark Reader's settings.
 
 1. Click on the Dark Reader extension icon.
-2. Go to `Settings` -> `Advanced` and enable the `Enable on restricted pages` setting.
+2. Go to `Settings` (in the old design: `More` -> `All settings`) -> `Advanced` and enable the `Enable on restricted pages` setting.
 
 Step 2: change Firefox's settings.
 
