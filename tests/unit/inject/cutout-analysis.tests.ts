@@ -297,6 +297,16 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Makes steep shadows in small images transparent', () => {
+    const image = createImage();
+    image.fill(20, 20, 60, 45, RED).fill(20, 65, 60, 8, (_, y) => {
+        const shade = 255 - [92, 79, 64, 49, 33, 18, 9, 4][y - 65];
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([50, 40])).toEqual([255]);
+    expect(image.getOpacity([50, 67])[0]).toBeLessThan(100);
+});
+
 test('Makes the shadow of a thin cable transparent', () => {
     const image = createImage();
     image.fill(5, 5, 35, 70, RED).fill(40, 40, 50, 3, RED).fill(40, 43, 50, 12, (_, y) => {
@@ -584,7 +594,7 @@ describe('With the mask of a model', () => {
 
     test('Keeps what looks like a shadow if it was found', () => {
         const drawSoftObject = (x: number, y: number): Color => {
-            const shade = Math.max(0, 240 - 12 * Math.min(x - 60, 139 - x, y - 40, 119 - y));
+            const shade = Math.max(0, 228 - 12 * Math.min(x - 60, 139 - x, y - 40, 119 - y));
             return [240, shade, shade];
         };
         const drawing: Drawing = [[50, 120, 100, 20, drawShadow], [60, 40, 80, 80, drawSoftObject]];

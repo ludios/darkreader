@@ -89,6 +89,7 @@ const MAX_HOLE_SHADE_RATIO = 10;
 const MAX_SHADOW_DIFFERENCE = 150;
 const MAX_REFLECTION_DIFFERENCE = 230;
 const MAX_SHADOW_STEP = 5;
+const MAX_SHADOW_SLOPE = 1800;
 const MAX_REFLECTION_SLOPE = 0.05;
 const MAX_REFLECTION_GRAIN = 2;
 const MAX_SHADOW_NOISE = 16;
@@ -575,6 +576,8 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
     };
 
     const darkness = new Uint8Array(width * height);
+    // The smaller the image is, the steeper are its gradients
+    const maxStep = Math.max(MAX_SHADOW_STEP, MAX_SHADOW_SLOPE / Math.sqrt(width * height));
     const queues = Array.from({length: 256}, () => [] as number[]);
     // Changes the values of the shade around the pixels from 0 to 1, and returns its pixels
     const findShade = (around: ArrayLike<number>, values: Uint8Array, kind: ShadeKind, canContain?: (i: number) => boolean) => {
@@ -588,7 +591,7 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
                 if (
                     states[j] < FILLED && !values[j] && kinds[j] !== LABEL && differences[j] <= maxDifference + MAX_SHADOW_NOISE &&
                     isDarker(j) && (kind === REFLECTION || isGray(j)) &&
-                    Math.abs(getAverage(j) - average) <= MAX_SHADOW_STEP + slope * average &&
+                    Math.abs(getAverage(j) - average) <= maxStep + slope * average &&
                     averages[j] <= maxDifference && (kind === REMAINDER || averages[j] >= darkness[i] - 2) &&
                     (!canContain || canContain(j))
                 ) {
