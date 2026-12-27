@@ -753,7 +753,7 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     while (isChanged) {
         // Objects with large holes are likelier to have small ones
         const minThickness = filledCount > MIN_LARGE_HOLES_PART * width * height ? 1 : 2;
-        const getMaxDistance = ({thickness, isWinding}: Gap) => isWinding ? 1.5 * thickness : Math.min(254, 4 * (thickness - minThickness));
+        const getMaxDistance = ({thickness, isWinding}: Gap) => Math.min(254, isWinding ? 1.5 * thickness : 4 * (thickness - minThickness));
         const maxDistance = Math.max(...holes.map(getMaxDistance));
         const distances = new Uint8Array(width * height);
         let count = 0;
