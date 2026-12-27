@@ -32,9 +32,9 @@ const MIN_LABEL_DIFFERENCE = 24;
 const MAX_LABEL_LIGHTNESS = 110;
 const MIN_LABEL_FILL_LIGHTNESS = 200;
 const MAX_LABEL_THICKNESS = 0.04;
-const MAX_LOGO_THICKNESS = 0.12;
-const MAX_LOGO_DENSITY = 0.42;
 const MAX_LABELS_COUNT = 8;
+const MAX_LETTER_THICKNESS = 0.12;
+const MAX_LETTERS_COUNT = 2;
 
 const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
@@ -48,7 +48,7 @@ const MAX_SHADOW_NOISE = 16;
 const MAX_SHADOW_PART = 0.35;
 const MAX_EVEN_SHADOW_PART = 0.05;
 
-const MAX_BLACK_LIGHTNESS = 48;
+const MAX_BLACK_SHADE = 48;
 const MAX_BLACK_PART = 0.8;
 const MAX_DARK_LIGHTNESS = 100;
 const MIN_INNER_PART = 0.2;
@@ -334,13 +334,8 @@ const PLAIN = 0;
 const RECTANGLE = 1;
 const LABEL = 2;
 
-interface Label {
-    pixels: Int32Array;
-    // Relative to the smaller side of the image
-    thickness: number;
-}
-
-// Finds text and lines, which have one dark color, and rectangles, which can contain anything
+// Finds text and lines, which have one dark color, and rectangles, which can contain anything.
+// Returns null if there is too much text
 function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
@@ -349,8 +344,8 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
     const fillColor = [fill.r, fill.g, fill.b];
     const canHaveLabels = 0.3 * fill.r + 0.59 * fill.g + 0.11 * fill.b >= MIN_LABEL_FILL_LIGHTNESS;
     const isLabelPixel = (i: number) => differences[i] > MIN_LABEL_DIFFERENCE;
-    const labels: Label[] = [];
-    let objectsCount = 0;
+    let labelsCount = 0;
+    let lettersCount = 0;
 
     forEachPiece(grid, (i) => states[i] !== FILLED, (pixels) => {
         let maxDifference = 0;
@@ -373,7 +368,6 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             }
             return;
         }
-        objectsCount++;
         const rowsCount = Math.floor(last / width) - Math.floor(first / width) + 1;
         const density = pixels.length / ((right - left + 1) * rowsCount);
         if (density > MIN_RECTANGLE_DENSITY && pixels.length > MIN_RECTANGLE_PART * pixelsCount) {
@@ -422,38 +416,21 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             }
         }
         if (otherCount <= 0.1 * labelCount && (mixedCount <= 0.2 * innerCount || innerCount < 0.2 * labelCount)) {
-            const copy = pixels.slice();
-            copy.forEach((i) => values[i] = 1);
-            labels.push({pixels: copy, thickness: getThickness(grid, values, copy) / Math.min(width, height)});
+            // Without the inside of an "O"
+            const ink = pixels.filter((i) => differences[i] > MAX_FILL_DIFFERENCE);
+            ink.forEach((i) => values[i] = 1);
+            const thickness = getThickness(grid, values, ink) / Math.min(width, height);
+            if (thickness <= MAX_LABEL_THICKNESS) {
+                labelsCount++;
+                pixels.forEach((i) => kinds[i] = LABEL);
+            } else if (thickness <= MAX_LETTER_THICKNESS) {
+                // One could also be a black object
+                lettersCount++;
+            }
         }
     });
 
-    const isLogo = labels.length > 0 && labels.length === objectsCount && labels.every(({thickness}) => thickness <= MAX_LOGO_THICKNESS);
-    const found = labels.filter(({thickness}) => isLogo || thickness <= MAX_LABEL_THICKNESS);
-    found.forEach(({pixels}) => pixels.forEach((i) => kinds[i] = LABEL));
-    return {kinds, isLogo, labelsCount: found.length};
-}
-
-// Phones couldn't read a light QR code or barcode
-function isDense({width, height, differences}: Grid, kinds: Uint8Array) {
-    let left = width;
-    let right = 0;
-    let top = height;
-    let bottom = 0;
-    let count = 0;
-    for (let y = CUTOUT_MARGIN; y < height - CUTOUT_MARGIN; y++) {
-        for (let x = CUTOUT_MARGIN; x < width - CUTOUT_MARGIN; x++) {
-            const i = y * width + x;
-            if (kinds[i] === LABEL && differences[i] > 127) {
-                count++;
-                left = Math.min(left, x);
-                right = Math.max(right, x);
-                top = Math.min(top, y);
-                bottom = Math.max(bottom, y);
-            }
-        }
-    }
-    return count > MAX_LOGO_DENSITY * (right - left + 1) * (bottom - top + 1);
+    return labelsCount <= MAX_LABELS_COUNT && lettersCount <= MAX_LETTERS_COUNT ? {kinds, labelsCount} : null;
 }
 
 // Between the legs of a chair or inside of a handle, the background looks the same as around the object.
@@ -763,11 +740,11 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         }
     });
 
-    const {kinds, isLogo, labelsCount} = classifyObjects(grid, states, fill);
-    const isDiagram = labelsCount > MAX_LABELS_COUNT && !isLogo;
-    if (isDiagram || (isLogo && isDense(grid, kinds))) {
+    const objects = classifyObjects(grid, states, fill);
+    if (!objects) {
         return null;
     }
+    const {kinds, labelsCount} = objects;
     fillHoles(grid, states, kinds, gaps);
     const shadows = findShadows(grid, states, kinds, fill);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
@@ -775,10 +752,11 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     let objectCount = 0;
     let innerCount = 0;
     let darkCount = 0;
+    let visibleCount = 0;
     let blackCount = 0;
     const isVisible = (i: number) => differences[i] > MAX_FILL_DIFFERENCE;
     for (const i of grid.unfilled) {
-        if (isBackground(i) || kinds[i] === LABEL || (!isVisible(i) && kinds[i] !== RECTANGLE)) {
+        if (isBackground(i) || (!isVisible(i) && kinds[i] !== RECTANGLE)) {
             continue;
         }
         const lightness = getLightness(data, i);
@@ -787,18 +765,15 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         // The colors at the edges are mixed with the fill
         if (kinds[i] === RECTANGLE || (isVisible(i - 2) && isVisible(i + 2) && isVisible(i - 2 * width) && isVisible(i + 2 * width))) {
             innerCount++;
-            blackCount += Number(lightness < MAX_BLACK_LIGHTNESS);
+            // A QR code has as much white as black
+            visibleCount += Number(isVisible(i));
+            blackCount += Number(Math.max(data[4 * i], data[4 * i + 1], data[4 * i + 2]) < MAX_BLACK_SHADE);
         }
     }
-    if (objectCount === 0 && labelsCount === 0) {
+    const isLineArt = innerCount < MIN_INNER_PART * objectCount ||
+        (innerCount < MIN_DARK_INNER_PART * objectCount && darkCount > MAX_THIN_DARK_PART * objectCount);
+    if (objectCount === 0 || isLineArt || blackCount > MAX_BLACK_PART * visibleCount) {
         return null;
-    }
-    if (objectCount > 0.01 * pixelsCount || labelsCount === 0) {
-        const isLineArt = innerCount < MIN_INNER_PART * objectCount ||
-            (innerCount < MIN_DARK_INNER_PART * objectCount && darkCount > MAX_THIN_DARK_PART * objectCount);
-        if (isLineArt || blackCount > MAX_BLACK_PART * innerCount) {
-            return null;
-        }
     }
 
     const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);

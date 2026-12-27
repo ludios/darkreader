@@ -128,14 +128,6 @@ test('Finds dark text and lines beside an object', () => {
     expect(image.getOpacity([5, 5], [50, 30])).toEqual([0, 255]);
 });
 
-test('Finds black logos', () => {
-    const image = createImage();
-    image.fill(20, 30, 4, 20, BLACK).fill(20, 46, 14, 4, BLACK).fill(44, 30, 4, 20, BLACK).fill(56, 30, 14, 4, BLACK);
-    expect(image.isLabel(21, 40)).toBe(true);
-    expect(image.isLabel(45, 40)).toBe(true);
-    expect(image.isLabel(35, 40)).toBe(false);
-});
-
 test('Ignores images without a border of one color', () => {
     const gradient = createImage((x, y) => [100 + x, 150 + y, 200]);
     expect(gradient.fill(30, 20, 40, 40, RED).analyze()).toBeNull();
@@ -178,12 +170,54 @@ test('Ignores diagrams', () => {
     expect(image.analyze()).toBeNull();
 });
 
-test('Ignores QR codes', () => {
+test('Ignores black logos', () => {
     const image = createImage();
-    image.fill(20, 10, 60, 60, (x, y) => {
-        const column = Math.floor(x / 4);
-        const row = Math.floor(y / 4);
-        return (column * row + column) % 5 < 2 ? BLACK : WHITE;
+    image.fill(20, 30, 4, 20, BLACK).fill(20, 46, 14, 4, BLACK).fill(44, 30, 4, 20, BLACK).fill(56, 30, 14, 4, BLACK);
+    expect(image.analyze()).toBeNull();
+});
+
+test('Ignores titles in black letters beside an object', () => {
+    const createCover = (lettersCount: number) => {
+        const image = createImage().fill(30, 5, 40, 30, RED);
+        for (let i = 0; i < lettersCount; i++) {
+            image.fill(10 + 22 * i, 45, 18, 8, BLACK).fill(15 + 22 * i, 45, 8, 24, BLACK);
+        }
+        return image;
+    };
+    // Two could be black objects
+    expect(createCover(2).analyze()).not.toBeNull();
+    expect(createCover(3).analyze()).toBeNull();
+});
+
+test('Ignores QR codes', () => {
+    const code = [
+        '####### #   # #######',
+        '#     # ## #  #     #',
+        '# ### # ##### # ### #',
+        '# ### # # # # # ### #',
+        '# ### #  #### # ### #',
+        '#     # # # # #     #',
+        '####### # # # #######',
+        '                     ',
+        '##  ###     #  # ####',
+        '   ##  # #  #   #    ',
+        '      ### # #   #    ',
+        '##  ##  #####    ### ',
+        '##  ### # ## ###    #',
+        '        #  ##  # ### ',
+        '#######   ##  # # # #',
+        '#     # #    ### ### ',
+        '# ### # ##  ###  ## #',
+        '# ### #   # ###    ##',
+        '# ### #     ## ## #  ',
+        '#     # #  ##  ## # #',
+        '####### ## #  ## ####',
+    ];
+    // The edges are gray after scaling
+    const isBlack = (x: number, y: number) => Number(code[Math.floor(y / 4.5) - 4]?.[Math.floor(x / 4.5) - 4] === '#');
+    const image = createTestImage(analyzeCutout, 130, 130).fill(0, 0, 130, 130, (x, y) => {
+        const shade = 255 - 255 * (isBlack(x, y) + isBlack(x + 0.5, y) + isBlack(x, y + 0.5) + isBlack(x + 0.5, y + 0.5)) / 4;
+        return [shade, shade, shade];
     });
     expect(image.analyze()).toBeNull();
 });
