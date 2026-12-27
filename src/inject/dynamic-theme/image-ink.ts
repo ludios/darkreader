@@ -660,7 +660,7 @@ function createImageChecker() {
             }
             const canBeRefined = getAllowedChange(placement, analysis).cutout?.canBeRefined && canRefineCutouts(currentTheme!);
             // The model could have found the edges in another size of the image already
-            if (!canBeRefined || !hasFinalCutout(image)) {
+            if (!canBeRefined || !hasFinalCutout(image, placement.fit!)) {
                 await changeImage(image, url, placement, analysis, isOutdated);
             }
             if (analysis && canBeRefined) {

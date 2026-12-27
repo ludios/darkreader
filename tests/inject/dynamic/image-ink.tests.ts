@@ -983,6 +983,23 @@ describe('IMAGE CUTOUT', () => {
             expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
         });
 
+        it('should not keep a refined cutout that does not fit anymore', async () => {
+            const refineInModel = chrome.runtime.sendMessage;
+            (chrome.runtime as any).sendMessage = ({type, data}: any, callback: (response: any) => void) => {
+                type === MessageTypeCStoBG.READ_IMAGE_CACHE ? callback([]) : refineInModel({type, data}, callback);
+            };
+            respond = refine;
+            const image = addScalableProduct('#ececec', 100);
+            image.style.padding = '10px';
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => isRefined(image));
+            respond = () => new Promise(() => {});
+            image.src = getScalableURL('#ececec', 200);
+            await waitFor(() => !isRefined(image));
+            expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+            expect(Number(getCutoutFilter(image)!.querySelector('feImage')!.getAttribute('width'))).toBeCloseTo(1.04 * 200 / 220);
+        });
+
         it('should remove a refined cutout at once if it is not allowed anymore', async () => {
             const refineInModel = chrome.runtime.sendMessage;
             (chrome.runtime as any).sendMessage = ({type, data}: any, callback: (response: any) => void) => {

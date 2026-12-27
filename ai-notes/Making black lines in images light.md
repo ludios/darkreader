@@ -40,7 +40,7 @@
 - CSS background images still use the older analysis in `image.ts`, which inverts the whole image or nothing.
 - Black pieces that aren't on top of an image (a list of chess pieces) become light too.
 - Dark images on a photo that is a CSS background are only recognized with `background-size: cover`.
-- After an image got within one screen of the visible part, it isn't checked again: moving it to a light panel, a background that gets dark after the page was loaded, or a much larger size (thicker lines need a wider blur) change nothing until its URL changes.
+- After an image got within one screen of the visible part, it isn't checked again: moving it to a light panel, a background that gets dark after the page was loaded, or a much larger size (thicker lines need a wider blur) change nothing until its URL changes. Images with padding are checked again when they are resized, because of their cutouts.
 - An invisible or transparent image or canvas over the page also counts as "a larger image", so the images inside of its area stay as they are, unless they are on an opaque panel.
 - A filter that the page sets later (hover, disabled) has no effect on a changed image, and an image that had a filter when it got near isn't checked again. The same goes for `INVERT` rules that are removed in the developer tools: reload the page.
 - A light picture that is a CSS background without `cover` isn't noticed.

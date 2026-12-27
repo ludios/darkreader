@@ -120,10 +120,10 @@ export function getCutoutId(url: string, cutout: Cutout, fit: CutoutFit): string
     return id;
 }
 
-/** Whether the image has a cutout that the model can't improve or has already improved */
-export function hasFinalCutout(image: Element): boolean {
-    const id = image.getAttribute(CUTOUT_ATTR);
-    return id ? cutouts.get(id)?.cutout.canBeRefined === false : false;
+/** Whether the image has a cutout that still fits, and that the model can't improve or has already improved */
+export function hasFinalCutout(image: Element, fit: CutoutFit): boolean {
+    const current = cutouts.get(image.getAttribute(CUTOUT_ATTR) ?? '');
+    return current != null && !current.cutout.canBeRefined && isSameFit(current.fit, fit);
 }
 
 const LUMINANCE = [0.2126, 0.7152, 0.0722];
