@@ -48,7 +48,8 @@ export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme)
 let areFiltersBlocked = false;
 
 export function areCutoutsAllowed(theme: Theme): boolean {
-    return theme.replaceImageBackgrounds && !areFiltersBlocked;
+    // Firefox before 113 can't compress the masks
+    return theme.replaceImageBackgrounds && !areFiltersBlocked && typeof CompressionStream === 'function';
 }
 
 // If the content security policy of the page blocks the data of a filter, the image stays as it is
