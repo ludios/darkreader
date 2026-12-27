@@ -185,6 +185,17 @@ test('Draws a clean outline around a white object', () => {
     expect(image.getOpacity([41, 38])).toEqual([0]);
 });
 
+test('Draws a sharp outline', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    image.fill(100, 100, 200, 200, (x, y) => (x + y) % 3 === 0 && Math.min(x, y) < 102 ? WHITE : [235, 235, 235]);
+    const {opacity, width} = image.analyze()!;
+    const row = opacity.subarray((CUTOUT_MARGIN + 200) * width, (CUTOUT_MARGIN + 200) * width + width / 2);
+    expect(row.indexOf(255) - row.findIndex((value) => value > 0)).toBeLessThan(2);
+    expect(row.subarray(row.indexOf(255)).every((value) => value === 255)).toBe(true);
+    expect(row.indexOf(255) - CUTOUT_MARGIN).toBeGreaterThan(90);
+});
+
 test('Finds the background inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);
