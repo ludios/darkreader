@@ -503,7 +503,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
         }
     });
 
-    return labelsCount <= MAX_LABELS_COUNT && lettersCount <= MAX_LETTERS_COUNT ? {kinds, labelsCount} : null;
+    return labelsCount <= MAX_LABELS_COUNT && lettersCount <= MAX_LETTERS_COUNT ? kinds : null;
 }
 
 const SHADOW = 0;
@@ -1022,7 +1022,10 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
     const labels = Array.from(grid.unfilled).filter(isLabel);
     forEachPiece(grid, labels, isObject, (pixels) => {
         if (pixels.filter((i) => getLightness(data, i) <= MAX_LABEL_LIGHTNESS).length < pixels.length / 2) {
-            pixels.forEach((i) => kinds[i] = 0);
+            pixels.forEach((i) => {
+                kinds[i] = 0;
+                opacity[i] = 255;
+            });
         }
     });
     const visible: number[] = [];
@@ -1205,11 +1208,10 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const faces = canHaveFaces ? findFaces(grid, border, states) : [];
     faces.forEach((i) => states[i] = OBJECT);
 
-    const objects = classifyObjects(grid, states, fill);
-    if (!objects) {
+    const kinds = classifyObjects(grid, states, fill);
+    if (!kinds) {
         return null;
     }
-    const {kinds, labelsCount} = objects;
     const shadeFinder = createShadeFinder(grid, states, kinds, fill);
     const holeShades = fillHoles(grid, states, kinds, gaps, shadeFinder);
     const shadows = new Uint8Array(pixelsCount);
@@ -1267,7 +1269,7 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     }
 
     const maxShade = Math.max(fill.r, fill.g, fill.b, 1);
-    const labels = labelsCount > 0 ? new Uint8Array(pixelsCount) : null;
+    const labels = grid.unfilled.some((i) => kinds[i] === LABEL) ? new Uint8Array(pixelsCount) : null;
     for (const i of grid.unfilled) {
         if (kinds[i] === LABEL) {
             opacity[i] = 0;

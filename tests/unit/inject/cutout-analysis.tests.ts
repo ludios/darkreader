@@ -568,7 +568,10 @@ describe('With the mask of a model', () => {
         const missed = analyze(drawing, [[20, 20, 120, 160]]);
         expect([missed.getLabels(screw), missed.getOpacity(screw)]).toEqual([[255], [0]]);
         const found = analyze(drawing, [[20, 20, 120, 160], [160, 80, 4, 40]]);
-        expect([found.getLabels(screw), found.getOpacity(screw)]).toEqual([[0], [255]]);
+        expect([found.getLabels(screw), found.getOpacity(screw)]).toEqual([[undefined], [255]]);
+        const uncertain = analyze(drawing, [[20, 20, 120, 160], [160, 80, 4, 40]], 180);
+        expect([uncertain.getLabels(screw), uncertain.getOpacity(screw)]).toEqual([[undefined], [232]]);
+        expect(uncertain.getOpacity([161, 100], [162, 100])).toEqual([232, 232]);
     });
 
     test('Ignores an empty mask', () => {
