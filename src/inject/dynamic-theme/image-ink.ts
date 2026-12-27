@@ -8,9 +8,10 @@ import {addReadyStateCompleteListener, createOptimizedTreeObserver, createSVGEle
 import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
-import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutout, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
-import type {Cutout} from './image-cutout';
-import {analyzeInk, INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
+import type {ImageAnalysis} from './image-analysis';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
+import {analyzeInWorker, stopImageWorkers} from './image-worker-pool';
+import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
 import {modifyForegroundColor} from './modify-colors';
 
@@ -138,14 +139,10 @@ function removeCutouts() {
     });
 }
 
-interface ImageAnalysis {
-    ink: InkDetails | null;
-    cutout: Cutout | null;
-}
-
 let canvas: HTMLCanvasElement | null = null;
 
-function readPixels(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
+// Throws an error if the image is from another origin
+function readPixels(image: HTMLImageElement, width: number, height: number) {
     canvas = canvas ?? document.createElement('canvas');
     // This also clears the canvas
     canvas.width = width;
@@ -161,26 +158,21 @@ function readPixels(image: HTMLImageElement | ImageBitmap, width: number, height
     }
 }
 
-// Throws an error if the image is from another origin
-async function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, height: number): Promise<ImageAnalysis> {
-    const pixels = readPixels(image, width, height);
-    const ink = analyzeInk(pixels.data, width, height);
-    return {ink, cutout: ink || !areCutoutsAllowed() ? null : await createCutout(pixels)};
-}
-
-const analysisQueue = new AsyncQueue();
+const readingQueue = new AsyncQueue();
 const analysisCache = new Map<string, Promise<ImageAnalysis | null>>();
 const originsAllowingCORS = new Map<string, Promise<boolean>>();
 
-function analyzeImageWhenIdle(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
-    return new Promise<ImageAnalysis>((resolve, reject) => {
-        analysisQueue.addTask(() => {
-            analyzeImage(image, width, height).then(resolve, reject);
-            if (!(image instanceof HTMLImageElement)) {
-                image.close();
+async function analyzeElement(image: HTMLImageElement, width: number, height: number, canHaveCutout: boolean) {
+    const pixels = await new Promise<ImageData>((resolve, reject) => {
+        readingQueue.addTask(() => {
+            try {
+                resolve(readPixels(image, width, height));
+            } catch (err) {
+                reject(err);
             }
         });
     });
+    return await analyzeInWorker({image: pixels, canHaveCutout});
 }
 
 // The browser takes the image from its cache, if the server allows other origins to read it. Otherwise
@@ -295,11 +287,7 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
         await loadImage(await readResponseAsDataURL(new Response(blob))) :
         // This decodes the image without blocking the page
         await createImageBitmap(blob, {resizeWidth: width, resizeHeight: height, resizeQuality: 'medium'});
-    return {image, canHaveCutout: isStillImage(header)};
-}
-
-function withoutCutout(analysis: ImageAnalysis): ImageAnalysis {
-    return {...analysis, cutout: null};
+    return {image, canHaveCutout: isStillImage(header) && areCutoutsAllowed()};
 }
 
 const MAX_ANALYSIS_PIXELS_COUNT = 512 * 256;
@@ -323,15 +311,15 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
     try {
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
         if (isLocal || isFirefox || (isReadable && isFast)) {
-            const analysis = await analyzeImageWhenIdle(image, width, height);
+            const analysis = await analyzeElement(image, width, height, areCutoutsAllowed());
             // Otherwise another image could be loaded while waiting
             if (image.currentSrc === url) {
-                return !analysis.cutout || await isStill(url) ? analysis : withoutCutout(analysis);
+                return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
             }
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
-                return withoutCutout(await analyzeImageWhenIdle(copy, width, height));
+                return await analyzeElement(copy, width, height, false);
             }
         }
     } catch (err) {
@@ -343,8 +331,10 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
     if (!readable) {
         return null;
     }
-    const analysis = await analyzeImageWhenIdle(readable.image, width, height);
-    return readable.canHaveCutout ? analysis : withoutCutout(analysis);
+    const {image: copy, canHaveCutout} = readable;
+    return copy instanceof HTMLImageElement ?
+        await analyzeElement(copy, width, height, canHaveCutout) :
+        await analyzeInWorker({image: copy, canHaveCutout});
 }
 
 function getAnalysis(image: HTMLImageElement, url: string) {
@@ -599,7 +589,8 @@ export function stopWatchingForImages(): void {
     visibilityObserver = null;
     stopWatchingForBlockedCutouts?.();
     watchedURLs = new WeakMap();
-    analysisQueue.stop();
+    readingQueue.stop();
+    stopImageWorkers();
     waitingImages.splice(0);
     analysisCache.clear();
     cleanCutouts();

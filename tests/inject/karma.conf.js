@@ -10,6 +10,7 @@ import rollupPluginIstanbul from 'rollup-plugin-istanbul';
 import typescript from 'typescript';
 
 import {absolutePath} from '../../tasks/paths.js';
+import rollupPluginSource from '../../tasks/rollup-plugin-source.js';
 
 import {createEchoServer} from './support/echo-server.js';
 
@@ -46,6 +47,7 @@ export function configureKarma(config, env) {
         },
         rollupPreprocessor: {
             plugins: [
+                rollupPluginSource(),
                 rollupPluginTypescript({
                     rootDir: absolutePath('.'),
                     typescript,

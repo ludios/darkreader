@@ -12,6 +12,7 @@ import {getDestDir, absolutePath} from './paths.js';
 import {PLATFORM} from './platform.js';
 import * as reload from './reload.js';
 const {PORT} = reload;
+import rollupPluginSource from './rollup-plugin-source.js';
 import {createTask} from './task.js';
 
 /** @typedef {import('chokidar').FSWatcher} FSWatcher */
@@ -127,6 +128,7 @@ async function bundleJS(/** @type {JSEntry} */entry, platform, debug, watch, log
                 preventAssignment: true,
                 'eval(': 'void(',
             }),
+            rollupPluginSource(),
             // @ts-expect-error This expression is not callable
             rollupPluginNodeResolve(),
             // @ts-expect-error This expression is not callable

@@ -11,6 +11,7 @@ import typescript from 'typescript';
 
 
 import {absolutePath} from './paths.js';
+import rollupPluginSource from './rollup-plugin-source.js';
 import {createTask} from './task.js';
 
 async function getVersion() {
@@ -30,6 +31,7 @@ async function bundleAPIModule({debug, watch}, moduleType, dest) {
             throw error;
         },
         plugins: [
+            rollupPluginSource(),
             // @ts-expect-error This expression is not callable
             rollupPluginTypescript({
                 rootDir: absolutePath('.'),

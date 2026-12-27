@@ -66,10 +66,11 @@ async function waitForInk(...elements: Element[]) {
     await waitFor(() => elements.every((element) => element.hasAttribute(INK_ATTR)));
 }
 
-// Images are analyzed in the order of their appearance
+// Images are analyzed in the order of their appearance, but several at once
 async function waitForPreviousImages(parent: ParentNode = container) {
     const image = addImage(svgToDataURL(createSVG(axes, `<!-- ${Math.random()} -->`)), parent);
     await waitForInk(image);
+    await timeout(100);
     image.remove();
 }
 
@@ -420,7 +421,6 @@ describe('IMAGE CUTOUT', () => {
         await Promise.all(Array.from(container.querySelectorAll('img'), (image) => image.decode()));
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForPreviousImages();
-        await timeout(100);
         expect(container.querySelector(`[${CUTOUT_ATTR}]`)).toBeNull();
     });
 
@@ -516,5 +516,27 @@ describe('IMAGE CUTOUT', () => {
         removeDynamicTheme();
         expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);
         expect(getComputedStyle(image).filter).toBe('none');
+    });
+
+    it('should work if the page blocks workers', async () => {
+        const NativeWorker = window.Worker;
+        let blockedWorkersCount = 0;
+        (window as any).Worker = class {
+            onerror: () => void;
+            constructor() {
+                blockedWorkersCount++;
+                setTimeout(() => this.onerror());
+            }
+            terminate() {}
+        };
+        try {
+            const elements = Array.from({length: 5}, () => addImage(product));
+            await waitFor(() => elements.every((image) => image.complete));
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForCutouts(...elements);
+            expect(blockedWorkersCount).toBeGreaterThan(0);
+        } finally {
+            window.Worker = NativeWorker;
+        }
     });
 });

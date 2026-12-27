@@ -1,45 +1,15 @@
 import type {Theme} from '../../definitions';
 import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
-import {createMaskURL} from '../../utils/png';
 import {createSVGElement} from '../utils/dom';
 
-import {analyzeCutout, CUTOUT_MARGIN} from './cutout-analysis';
+import type {Cutout} from './image-analysis';
 import {modifyBackgroundColor, modifyForegroundColor} from './modify-colors';
 
 // Product photos on white are light boxes on a dark page. If the color around the object is white, or the color
 // that the page had behind the image, a filter subtracts it, also from the mixed colors at the edges of the object.
 
 export const CUTOUT_ATTR = 'data-darkreader-cutout';
-
-export interface Cutout {
-    fill: RGBA;
-    // What has to be subtracted from the image
-    backgroundURL: string;
-    // Where dark text has to become light
-    labelsURL: string | null;
-    // Position of these two relative to the image
-    position: Record<'x' | 'y' | 'width' | 'height', number>;
-}
-
-export async function createCutout({data, width: imageWidth, height: imageHeight}: ImageData): Promise<Cutout | null> {
-    const cutout = analyzeCutout(data, imageWidth, imageHeight);
-    if (!cutout) {
-        return null;
-    }
-    const {fill, width, height, opacity, labels} = cutout;
-    return {
-        fill,
-        backgroundURL: await createMaskURL(fill, opacity.map((value) => 255 - value), width, height),
-        labelsURL: labels && await createMaskURL({r: 0, g: 0, b: 0}, labels, width, height),
-        position: {
-            x: -CUTOUT_MARGIN / imageWidth,
-            y: -CUTOUT_MARGIN / imageHeight,
-            width: width / imageWidth,
-            height: height / imageHeight,
-        },
-    };
-}
 
 const MIN_SIZE = 32;
 const aspectRatios: Record<string, string> = {
