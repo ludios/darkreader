@@ -426,11 +426,13 @@ describe('IMAGE CUTOUT', () => {
         expect(container.querySelector(`[${CUTOUT_ATTR}]`)).toBeNull();
     });
 
+    const photo = createPNG(['green', 0, 0, 100, 40], ['blue', 0, 40, 100, 40]);
+
+    function getJPEGURL(id: number, host: string) {
+        return `${getEchoURL(images.opaquePlot, 'image/svg+xml').replace('localhost:9966/echo', `${host}:9966/echo.jpg`)}&id=${id}`;
+    }
+
     it('should stop downloading photos from an origin that has nothing else', async () => {
-        const getJPEGURL = (id: number, host: string) => {
-            return `${getEchoURL(images.opaquePlot, 'image/svg+xml').replace('localhost:9966/echo', `${host}:9966/echo.jpg`)}&id=${id}`;
-        };
-        const photo = createPNG(['green', 0, 0, 100, 40], ['blue', 0, 40, 100, 40]);
         stubChromeRuntimeMessage();
         const downloads: string[] = [];
         const {sendMessage} = chrome.runtime;
@@ -456,6 +458,32 @@ describe('IMAGE CUTOUT', () => {
             expect(downloads.length).toBe(12);
             expect(container.querySelectorAll(`[${CUTOUT_ATTR}]`).length).toBe(12);
         } finally {
+            resetChromeRuntimeMessageStub();
+        }
+    });
+
+    it('should download photos from an origin where a product was found on an earlier visit', async () => {
+        const urls = Array.from({length: 12}, (_, i) => getJPEGURL(i, 'localhost'));
+        const analysis = {ink: null, cutout: {fill: {r: 255, g: 255, b: 255}, backgroundURL: product, labelsURL: null, position: {x: 0, y: 0, width: 1, height: 1}}};
+        stubChromeRuntimeMessage();
+        const {sendMessage} = chrome.runtime;
+        (chrome.runtime as any).id = 'test';
+        (chrome.runtime as any).sendMessage = (message: any, callback: (response: any) => void) => {
+            if (message.type === MessageTypeCStoBG.READ_IMAGE_CACHE) {
+                callback(message.data.map((key: string) => key.startsWith(`${urls[0]} `) ? analysis : null));
+            } else {
+                sendMessage(message);
+            }
+        };
+        try {
+            urls.forEach((url, i) => stubBackgroundFetchResponse(url, i < 9 ? photo : product));
+            createOrUpdateDynamicTheme(theme, null, false);
+            urls.slice(0, 9).forEach((url) => addImage(url));
+            await waitForCutouts(container.firstElementChild!);
+            await timeout(500);
+            await waitForCutouts(...urls.slice(9).map((url) => addImage(url)));
+        } finally {
+            delete (chrome.runtime as any).id;
             resetChromeRuntimeMessageStub();
         }
     });

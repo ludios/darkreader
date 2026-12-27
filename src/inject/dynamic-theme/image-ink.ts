@@ -266,6 +266,14 @@ const MAX_SAMPLES_COUNT = 8;
 const MAX_SAMPLED_ORIGINS_COUNT = 4;
 const downloadedSamples = new Map<string, Array<Promise<ImageAnalysis | null>>>();
 
+function hasWhiteAround(analysis: ImageAnalysis | null) {
+    return Boolean(analysis?.cutout && isWhite(analysis.cutout.fill));
+}
+
+function addDownloadedSample(origin: string, analysis: Promise<ImageAnalysis | null>) {
+    downloadedSamples.set(origin, [...downloadedSamples.get(origin) ?? [], analysis]);
+}
+
 // The background page downloads the image again, which isn't worth it for a site that only has photos
 async function shouldDownloadJPEG(url: string, origin: string) {
     const samples = downloadedSamples.get(origin) ?? [];
@@ -275,11 +283,10 @@ async function shouldDownloadJPEG(url: string, origin: string) {
         return false;
     }
     if (samples.length < MAX_SAMPLES_COUNT || samples.includes(analysis)) {
-        downloadedSamples.set(origin, [...samples, analysis]);
+        addDownloadedSample(origin, analysis);
         return true;
     }
-    const analyses = await Promise.all(samples);
-    return analyses.some((analysis) => analysis?.cutout && isWhite(analysis.cutout.fill));
+    return (await Promise.all(samples)).some(hasWhiteAround);
 }
 
 // Returns null if the image is opaque and nothing can be cut out
@@ -354,6 +361,9 @@ async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
     const key = `${url} ${naturalWidth}x${naturalHeight}`;
     const storedAnalysis = await readImageAnalysis(key);
     if (storedAnalysis) {
+        if (hasWhiteAround(storedAnalysis)) {
+            addDownloadedSample(new URL(url).origin, Promise.resolve(storedAnalysis));
+        }
         return storedAnalysis;
     }
     if (watchedRoots.size === 0) {
