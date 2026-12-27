@@ -1,7 +1,7 @@
 import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
-import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {cleanDynamicThemeCache, createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
 import {getEchoURL} from '../support/echo-client';
 import {multiline, timeout} from '../support/test-utils';
@@ -471,6 +471,20 @@ describe('IMAGE CUTOUT', () => {
         container.append(image);
         await waitFor(() => getCutoutFilter(image) !== null);
         expect(getCutoutFilter(image)).not.toBeNull();
+    });
+
+    it('should replace the filters of a previous version of the extension', async () => {
+        const image = addImage(product);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        cleanDynamicThemeCache();
+        image.remove();
+
+        const other = addImage(createPNG(['white', 0, 0, 100, 80], ['red', 5, 5, 40, 40]));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(other);
+        await waitForFilteredPixel(other, [2, 2], [0, 0, 0, 0]);
+        expect(getFilteredPixels(other, [10, 10], [60, 40])).toEqual([[255, 0, 0, 255], [0, 0, 0, 0]]);
     });
 
     it('should react to changed images and themes', async () => {

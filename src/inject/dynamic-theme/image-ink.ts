@@ -112,6 +112,8 @@ function insertInkFilters(image: HTMLImageElement): WatchedRoot | null {
         return null;
     }
     if (!watched.filters) {
+        // Those of a previous version of the extension have the same IDs
+        root.querySelectorAll('.darkreader--ink').forEach((filters) => filters.remove());
         watched.filters = createInkFiltersContainer(currentTheme!);
     }
     if (!root.contains(watched.filters)) {
