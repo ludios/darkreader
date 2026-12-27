@@ -486,7 +486,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
 }
 
 const SHADOW = 0;
-// Has the color of the object, and is steeper
+// Can have any color, and gets steeper towards the object
 const REFLECTION = 1;
 // Between a shadow and the object, it can be lighter again
 const REMAINDER = 2;
@@ -934,7 +934,7 @@ function sumAround(values: Int32Array, width: number, height: number, radius: nu
 }
 
 // The edge of a white object is ragged where it hardly differs from the fill, and the fill can get into it.
-// A smooth outline around its white parts hides both, but doesn't change its dark edges
+// A smooth outline around its white parts hides both. Dark parts don't need one
 function addOutline(grid: Grid, border: number[], opacity: Uint8Array, isObject: (i: number) => boolean, canCover: (i: number) => boolean) {
     const {width, height, differences, unfilled, queue} = grid;
     const pixelsCount = width * height;
