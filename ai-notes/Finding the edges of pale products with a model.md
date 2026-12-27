@@ -14,7 +14,7 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 - The file of BEN3 declares an input of 1024×1024, but calculates everything from the real size. So `object-model.ts` overwrites the two numbers in the file (`INPUT_SIZE_OFFSETS`, only right for this file). With 512, it's faster and small chairs stay. The masks have 1024×1024 anyway.
 - It returns three masks with scores. The one with the best score often leaves out products at the side, so the maximum of all is used.
 - `wasmPaths` must be `{wasm: url}`. With a prefix, ONNX Runtime looks for an `.mjs` file that the bundle doesn't need, and fails.
-- `ort.jspi.bundle.min.mjs` needs Chrome 137. The runtime adds 4.4 MB to the zip. The build silently leaves it out if `node_modules/onnxruntime-web` is missing.
+- `ort.jspi.bundle.min.mjs` needs Chrome 137. The runtime adds 4.4 MB to the zip. The build fails if `node_modules/onnxruntime-web` is missing.
 - Chrome on Linux with NVIDIA has WebGPU by default only since 147, on Wayland with a recent driver. Otherwise, `chrome://flags/#enable-unsafe-webgpu`. Without WebGPU, or if the download fails, a page keeps the first cutouts until it's reloaded or the option is turned off and on. If only one image or message fails, e.g. as the browser stopped the service worker during a download of more than 5 minutes, the page continues with the others.
 - The option is only in the new design of the popup, like the other options for images.
 

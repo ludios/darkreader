@@ -64,6 +64,9 @@ export function createCopyTask(srcDir, copyEntries) {
                 continue;
             }
             const files = await getPaths(`${srcDir}/${entry.path}`);
+            if (files.length === 0) {
+                throw new Error(`${srcDir}/${entry.path} is missing`);
+            }
             for (const file of files) {
                 for (const platform of enabledPlatforms) {
                     if (entry.platforms === undefined || entry.platforms.includes(platform)) {
