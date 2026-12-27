@@ -333,6 +333,22 @@ describe('IMAGE CUTOUT', () => {
 
     const product = createProduct('white');
 
+    // The numbers of the size have to be separate from those of the encoded quotes
+    function getScalableURL(color: string, width: number) {
+        const rects = `<rect fill="white" width="100" height="80" /><rect fill="${color}" x="20" y="10" width="60" height="60" />`;
+        return `${getEchoURL(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" width="+${width}" height="+${width * 0.8}">${rects}</svg>`, 'image/svg+xml')}&cors=1`;
+    }
+
+    function addScalableProduct(color: string, width: number) {
+        const file = tryConvertDataURLToBlobSync(product);
+        // As if the image wasn't an SVG, which could be animated
+        spyOn(window, 'fetch').and.callFake(async () => new Response(file));
+        const image = addImage('');
+        image.crossOrigin = 'anonymous';
+        image.src = getScalableURL(color, width);
+        return image;
+    }
+
     async function waitForCutouts(...elements: Element[]) {
         await waitFor(() => elements.every((element) => element.hasAttribute(CUTOUT_ATTR)));
     }
@@ -667,16 +683,7 @@ describe('IMAGE CUTOUT', () => {
     });
 
     it('should keep the cutout until a larger version of the image is analyzed', async () => {
-        const file = tryConvertDataURLToBlobSync(product);
-        // As if the images weren't SVGs, which could be animated
-        spyOn(window, 'fetch').and.callFake(async () => new Response(file));
-        const getURL = (color: string, width: number) => {
-            const rects = `<rect fill="white" width="100" height="80" /><rect fill="${color}" x="20" y="10" width="60" height="60" />`;
-            return `${getEchoURL(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 80" width="+${width}" height="+${width * 0.8}">${rects}</svg>`, 'image/svg+xml')}&cors=1`;
-        };
-        const image = addImage('');
-        image.crossOrigin = 'anonymous';
-        image.src = getURL('red', 100);
+        const image = addScalableProduct('red', 100);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
 
@@ -691,10 +698,10 @@ describe('IMAGE CUTOUT', () => {
             });
             return isKept;
         };
-        expect(await replace(getURL('red', 200))).toBe(true);
+        expect(await replace(getScalableURL('red', 200))).toBe(true);
         expect(image.naturalWidth).toBe(200);
-        expect(await replace(getURL('blue', 100))).toBe(false);
-        expect(await replace(getURL('red', 100))).toBe(false);
+        expect(await replace(getScalableURL('blue', 100))).toBe(false);
+        expect(await replace(getScalableURL('red', 100))).toBe(false);
     });
 
     it('should follow the options of the theme', async () => {
@@ -820,6 +827,37 @@ describe('IMAGE CUTOUT', () => {
             expect(requests.every(({width, height}) => width === 100 && height === 80)).toBe(true);
             await waitForFilteredPixel(images[0], [30, 40], [236, 236, 236, 255]);
             await waitForFilteredPixel(images[0], [70, 40], [0, 0, 0, 0]);
+        });
+
+        it('should keep a refined cutout until it is refined in another size', async () => {
+            const refineInModel = chrome.runtime.sendMessage;
+            (chrome.runtime as any).sendMessage = ({type, data}: any, callback: (response: any) => void) => {
+                type === MessageTypeCStoBG.READ_IMAGE_CACHE ? callback([]) : refineInModel({type, data}, callback);
+            };
+            respond = refine;
+            const image = addScalableProduct('#ececec', 100);
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => isRefined(image));
+
+            let start: () => void;
+            const started = new Promise<void>((resolve) => start = resolve);
+            respond = async () => {
+                await started;
+                return await refine();
+            };
+            const id = image.getAttribute(CUTOUT_ATTR);
+            image.src = getScalableURL('#ececec', 200);
+            await waitFor(() => requests.length === 2);
+            await timeout(50);
+            expect(image.getAttribute(CUTOUT_ATTR)).toBe(id);
+            start!();
+            await waitFor(() => image.getAttribute(CUTOUT_ATTR) !== id);
+            expect(isRefined(image)).toBe(true);
+
+            respond = async () => null;
+            image.src = getScalableURL('#ececec', 150);
+            await waitFor(() => requests.length === 3 && !isRefined(image));
+            expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
         });
 
         it('should keep the cutouts if the model is not available', async () => {

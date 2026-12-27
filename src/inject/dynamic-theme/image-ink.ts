@@ -577,10 +577,10 @@ async function changeImage(image: HTMLImageElement, url: string, {rect, aspectRa
 }
 
 async function refineImage(image: HTMLImageElement, url: string, placement: Placement, analysis: ImageAnalysis, isOutdated: () => boolean) {
-    if (!isOutdated() && analysis.cutout?.canBeRefined && image.hasAttribute(CUTOUT_ATTR) && canRefineCutouts(currentTheme!)) {
+    if (!isOutdated() && image.hasAttribute(CUTOUT_ATTR)) {
         const refined = await getRefinedAnalysis(image, url, analysis);
-        if (refined && !isOutdated()) {
-            changeImage(image, url, placement, refined, isOutdated);
+        if (!isOutdated()) {
+            changeImage(image, url, placement, refined ?? analysis, isOutdated);
         }
     }
 }
@@ -633,8 +633,12 @@ function createImageChecker() {
             if (isOutdated()) {
                 return;
             }
-            await changeImage(image, url, placement, analysis, isOutdated);
-            if (analysis) {
+            const canBeRefined = analysis?.cutout?.canBeRefined && canRefineCutouts(currentTheme!);
+            // The model could have found the edges in another size of the image already
+            if (!canBeRefined || !image.hasAttribute(CUTOUT_ATTR)) {
+                await changeImage(image, url, placement, analysis, isOutdated);
+            }
+            if (canBeRefined) {
                 // This isn't awaited, as the model can take longer than the other analyses
                 refineImage(image, url, placement, analysis, isOutdated);
             }
