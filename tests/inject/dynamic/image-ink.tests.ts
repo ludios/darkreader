@@ -410,6 +410,8 @@ describe('IMAGE CUTOUT', () => {
             `<div style="position: relative"><img src="${svgToDataURL(images.opaquePlot)}"><img src="${product}" style="left: 0; position: absolute"></div>`,
             '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAwCAMAAAB64Ok7AAAACVBMVEX////cAAAAAMiOEj+LAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAA8AAAAMAAAAAAAAAAAAAEAAgAAI93GcAAAACNJREFUeNrtyzERAAAIBKC3f2kbOHsKOwn8UCNZlmV5W4YrGiHgAtHthXVwAAAAGmZjVEwAAAABAAAAPAAAADAAAAAAAAAAAAABAAIAALiuLKQAAAAoZmRBVAAAAAJ42u3LsQ0AAAgDoMb/j/YDZ6Owk8APNZJlWZa3ZbiiAThQBaGElNqiAAAAAElFTkSuQmCC">',
         );
+        // An image has no size before it's loaded
+        await Promise.all(Array.from(container.querySelectorAll('img'), (image) => image.decode()));
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForPreviousImages();
         await timeout(100);
