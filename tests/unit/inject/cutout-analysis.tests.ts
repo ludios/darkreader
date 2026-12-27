@@ -90,6 +90,17 @@ test('Keeps white parts of an object', () => {
     expect(mug.getOpacity([10, 40], [50, 40])).toEqual([0, 255]);
 });
 
+test('Keeps the light side of a white cable', () => {
+    const shading = [8, 6, 5, 5, 6, 6, 7, 10, 14, 20, 27, 34, 40, 45];
+    const image = createImage();
+    image.fill(10, 30, 80, shading.length, (x, y) => {
+        // Scaling leaves gaps in the rim
+        const shade = 255 - (y === 30 && x % 10 === 0 ? 5 : shading[y - 30]);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([55, 25], [55, 34], [55, 40])).toEqual([0, 255, 255]);
+});
+
 test('Finds the background inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);

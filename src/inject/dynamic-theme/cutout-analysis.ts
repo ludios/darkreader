@@ -39,6 +39,9 @@ const MAX_LETTERS_COUNT = 2;
 const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
 const MAX_NARROW_GAP_THICKNESS = 4;
+const MAX_LIGHT_OBJECT_SHARP_EDGE_PART = 0.2;
+const MAX_RIM_DIFFERENCE = 24;
+const MIN_RIM_PART = 0.2;
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
@@ -234,6 +237,8 @@ interface Gap {
     thickness: number;
     // Which part of its outline is next to the fill
     openPart: number;
+    // The part of the edges that only a thin light line separates from the fill
+    rimPart: number;
     // Which part has the exact color of the fill, except at its edges
     exactPart: number;
     hasSharpEdges: boolean;
@@ -280,17 +285,22 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
     pixels.forEach((i) => values[i] = 1);
 
     let openCount = 0;
+    let rimCount = 0;
     const edgeDifferences: number[] = [];
     for (const i of pixels) {
         for (const offset of offsets) {
             if (values[i + offset]) {
                 continue;
             }
-            openCount += Number(states[i + offset] === FILLED);
+            const isOpen = states[i + offset] === FILLED;
+            let isRim = false;
             let maxDifference = 0;
             for (let step = 1; step <= 4; step++) {
                 maxDifference = Math.max(maxDifference, differences[i + step * offset] ?? 0);
+                isRim ||= !isOpen && maxDifference < MAX_RIM_DIFFERENCE && states[i + step * offset] === FILLED;
             }
+            openCount += Number(isOpen);
+            rimCount += Number(isRim);
             edgeDifferences.push(maxDifference);
         }
     }
@@ -338,6 +348,7 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
         pixels,
         thickness,
         openPart: openCount / edgesCount,
+        rimPart: rimCount / edgesCount,
         exactPart: exactCount / Math.max(1, notEdgeCount),
         hasSharpEdges: getQuantile(0.1) >= 8 && getQuantile(0.25) >= 12 && getQuantile(0.5) >= 18,
         isFlat: innerCount < 9 || maxCount >= 0.8 * innerCount,
@@ -551,6 +562,22 @@ type ShadeFinder = ReturnType<typeof createShadeFinder>;
 function hasSharpEdge({differences}: Grid, i: number, offset: number) {
     const minDifference = Math.max(MIN_SHARP_DIFFERENCE, differences[i] + MIN_SHADE_EDGE_STEP);
     return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= minDifference);
+}
+
+// White objects on white are easily mistaken for the fill. Few of their edges are sharp
+function isLightObject(grid: Grid, states: Uint8Array) {
+    const offsets = [-1, 1, -grid.width, grid.width];
+    let edgesCount = 0;
+    let sharpCount = 0;
+    for (const i of grid.unfilled) {
+        for (const offset of offsets) {
+            if (states[i - offset] === FILLED) {
+                edgesCount++;
+                sharpCount += Number(hasSharpEdge(grid, i - offset, offset));
+            }
+        }
+    }
+    return sharpCount < MAX_LIGHT_OBJECT_SHARP_EDGE_PART * edgesCount;
 }
 
 // If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp
@@ -861,12 +888,15 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     if (filledCount < MIN_FILL_PART * imageWidth * imageHeight) {
         return null;
     }
+    const isLight = isLightObject(grid, states);
     const gaps: Gap[] = [];
     const values = new Uint8Array(pixelsCount);
     forEachPiece(grid, grid.unfilled, (i) => differences[i] <= MAX_FILL_DIFFERENCE && states[i] !== FILLED, (pixels) => {
         const gap = measureGap(grid, states, values, pixels, tolerance);
-        const {thickness, openPart, exactPart} = gap;
-        if (openPart > 0 && (thickness <= MAX_NARROW_GAP_THICKNESS || exactPart >= 0.6 || openPart >= 0.3)) {
+        const {thickness, openPart, rimPart, exactPart} = gap;
+        // The light side of a white cable is narrow too, but has a slightly darker rim
+        const isNarrow = thickness <= MAX_NARROW_GAP_THICKNESS && !(isLight && rimPart >= MIN_RIM_PART);
+        if (openPart > 0 && (isNarrow || exactPart >= 0.6 || openPart >= 0.3)) {
             pixels.forEach((i) => states[i] = FILLED);
         } else if (pixels.length >= MIN_HOLE_AREA) {
             gaps.push({...gap, pixels: pixels.slice()});
