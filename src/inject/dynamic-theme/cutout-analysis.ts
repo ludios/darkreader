@@ -83,6 +83,9 @@ const MIN_SMOOTH_CUT_PART = 0.15;
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
+const MIN_WIDE_HOLE_THICKNESS = 0.05;
+const MIN_WIDE_HOLE_FLAT_PART = 0.9;
+const MAX_WIDE_HOLE_OUTLINE_PER_AREA = 200;
 const MIN_LARGE_HOLES_PART = 0.06;
 const MAX_HOLE_SHADE_RATIO = 10;
 
@@ -297,6 +300,8 @@ interface Gap {
     islandsCount: number;
     // Its outline is long, both for its area and for its thickness
     isWinding: boolean;
+    // Too wide and too even for the white around text
+    isWide: boolean;
     // The shadow of the object in the hole
     shade?: number[];
 }
@@ -331,7 +336,7 @@ function getThickness({width}: Grid, values: Uint8Array, pixels: Int32Array, onI
 
 // Describes an area that has about the color of the fill, but that the fill didn't reach
 function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: Int32Array, tolerance: number): Gap {
-    const {width, differences} = grid;
+    const {width, height, differences} = grid;
     const offsets = [-1, 1, -width, width];
     pixels.forEach((i) => values[i] = 1);
 
@@ -406,6 +411,8 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
         isFlat: innerCount < 9 || maxCount >= 0.8 * innerCount,
         islandsCount: 1 - balance,
         isWinding: edgesCount ** 2 > MAX_HOLE_OUTLINE_PER_AREA * pixels.length && edgesCount * thickness > MAX_HOLE_OUTLINE_PER_WIDTH * pixels.length,
+        isWide: thickness >= MIN_WIDE_HOLE_THICKNESS * Math.sqrt(width * height) && maxCount >= MIN_WIDE_HOLE_FLAT_PART * innerCount &&
+            edgesCount ** 2 <= MAX_WIDE_HOLE_OUTLINE_PER_AREA * pixels.length,
     };
 }
 
@@ -726,9 +733,9 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     const offsets = [-1, 1, -width, width];
     const shades: number[] = [];
     const values = new Uint8Array(width * height);
-    let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding}) => {
+    let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding, isWide}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
-            isFlat && exactPart >= MIN_EXACT_HOLE_PART && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
+            isFlat && exactPart >= MIN_EXACT_HOLE_PART && islandsCount <= MAX_HOLE_ISLANDS_COUNT && (!isWinding || isWide);
     }).map((gap) => gap.hasSharpEdges ? gap : measureShadedHole(grid, shadeFinder, values, gap)).filter((gap) => gap != null);
 
     // A hole can be behind another one
@@ -737,8 +744,8 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     while (isChanged) {
         // Objects with large holes are likelier to have small ones
         const minThickness = filledCount > MIN_LARGE_HOLES_PART * width * height ? 1 : 2;
-        const getMaxDistance = (thickness: number) => Math.min(254, 4 * (thickness - minThickness));
-        const maxDistance = Math.max(...holes.map((hole) => getMaxDistance(hole.thickness)));
+        const getMaxDistance = ({thickness, isWinding}: Gap) => isWinding ? 1.5 * thickness : Math.min(254, 4 * (thickness - minThickness));
+        const maxDistance = Math.max(...holes.map(getMaxDistance));
         const distances = new Uint8Array(width * height);
         let count = 0;
         for (const i of unfilled) {
@@ -765,8 +772,9 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
                 }
             }
         }
-        const remaining = holes.filter(({pixels, thickness, shade}) => {
-            const maxHoleDistance = getMaxDistance(thickness);
+        const remaining = holes.filter((hole) => {
+            const {pixels, shade} = hole;
+            const maxHoleDistance = getMaxDistance(hole);
             if (!pixels.some((i) => distances[i] <= maxHoleDistance)) {
                 return true;
             }

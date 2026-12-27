@@ -266,6 +266,20 @@ test('Finds the background behind the shadow inside of a ring', () => {
     expect(ball.getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
 });
 
+test('Finds the background in a wide hole with a long outline', () => {
+    const getOpacityOfHole = (left: number) => {
+        const image = createImage();
+        image.fill(3, 3, 80, 74, RED).fill(83, 57, 14, 20, RED).fill(left, 24, 20, 20, WHITE);
+        for (let x = left; x < left + 20; x += 4) {
+            image.fill(x, 44, 2, 16, WHITE);
+        }
+        return image.getOpacity([1, 1], [70, 10], [left + 10, 34]);
+    };
+    expect(getOpacityOfHole(8)).toEqual([0, 255, 0]);
+    // Far from the outside, it could be the white around text
+    expect(getOpacityOfHole(40)).toEqual([0, 255, 255]);
+});
+
 test('Keeps the white around text inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);
