@@ -21,7 +21,7 @@ import {removeImageInk, removeImageInkInRoot, stopWatchingForImages, updateImage
 import {getStyleInjectionMode, injectStyleAway, removeStyleContainer} from './injection';
 import {overrideInlineStyle, getInlineOverrideStyle, watchForInlineStyles, stopWatchingForInlineStyles, stopWatchingForInlineStylesInShadowRoot, INLINE_STYLE_SELECTOR} from './inline-style';
 import {changeMetaThemeColorWhenAvailable, restoreMetaThemeColor} from './meta-theme-color';
-import {clearColorModificationCache, modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, themeCacheKeys} from './modify-colors';
+import {clearColorModificationCache, modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifySolidBackgroundColor, themeCacheKeys} from './modify-colors';
 import {getModifiedUserAgentStyle, getModifiedFallbackStyle, cleanModificationCache, getSelectionColor, setFilterSelectorHandler} from './modify-css';
 import {clearColorPalette, getColorPalette, registerVariablesSheet, releaseVariablesSheet} from './palette';
 import {mediaFilterSelectors, cleanFilterSelectors, addFilterSelector} from './selectors';
@@ -940,6 +940,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                     const palette = getColorPalette();
                     clearColorPalette();
                     palette.background.forEach((color) => modifyBackgroundColor(color, theme!));
+                    palette.overlay.forEach((color) => modifySolidBackgroundColor(color, theme!));
                     palette.text.forEach((color) => modifyForegroundColor(color, theme!));
                     palette.border.forEach((color) => modifyBorderColor(color, theme!));
                 }

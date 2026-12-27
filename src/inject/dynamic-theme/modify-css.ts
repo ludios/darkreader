@@ -13,7 +13,7 @@ import {logWarn, logInfo} from '../utils/log';
 import {cssURLRegex, getCSSURLValue, getCSSBaseBath, getRuleMediaText} from './css-rules';
 import type {ImageDetails} from './image';
 import {getImageDetails, getFilteredImageURL, getSolidColorImageURL, cleanImageProcessingCache, requestBlobURLCheck, isBlobURLCheckResultReady, tryConvertDataURLToBlobURL} from './image';
-import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, clearColorModificationCache} from './modify-colors';
+import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor, modifyGradientColor, modifyShadowColor, modifySolidBackgroundColor, clearColorModificationCache} from './modify-colors';
 import {getSheetScope} from './style-scope';
 import type {CSSVariableModifier, VariablesStore} from './variables';
 
@@ -376,7 +376,7 @@ function getColorModifier(prop: string, value: string, rule: CSSStyleRule): stri
         ) {
             return (theme) => modifyForegroundColor(rgb, theme);
         }
-        return (theme) => modifyBackgroundColor(rgb, theme);
+        return (theme) => modifySolidBackgroundColor(rgb, theme);
     }
     if (prop.includes('border') || prop.includes('outline')) {
         return (theme) => modifyBorderColor(rgb, theme);

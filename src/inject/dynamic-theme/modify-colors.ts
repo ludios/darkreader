@@ -123,7 +123,7 @@ export function modifyColor(rgb: RGBA, theme: Theme): string {
 }
 
 function modifyAndRegisterColor(
-    type: 'background' | 'text' | 'border',
+    type: 'background' | 'overlay' | 'text' | 'border',
     rgb: RGBA,
     theme: Theme,
     modifier: (rgb: RGBA, theme: Theme) => string,
@@ -169,15 +169,9 @@ function modifyLightModeHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSL
     return {h: hx, s: sx, l: lx, a};
 }
 
-// Semi-transparent light colors are mostly used on dark backgrounds
-// and would become invisible there, if darkened as much as opaque ones.
-function limitDarkening(l: number, lx: number, a: number): number {
-    return l > lx && a < 1 ? Math.min(l, lx / a) : lx;
-}
-
 const MAX_BG_LIGHTNESS = 0.4;
 
-function modifyBgHSL({h, s, l, a = 1}: HSLA, pole: HSLA): HSLA {
+function modifyBgHSL({h, s, l, a}: HSLA, pole: HSLA): HSLA {
     const isDark = l < 0.5;
     const isBlue = h > 200 && h < 280;
     const isNeutral = s < 0.12 || (l > 0.8 && isBlue);
@@ -196,7 +190,7 @@ function modifyBgHSL({h, s, l, a = 1}: HSLA, pole: HSLA): HSLA {
     if (isNeutral) {
         const hx = pole.h;
         const sx = pole.s;
-        return {h: hx, s: sx, l: limitDarkening(l, lx, a), a};
+        return {h: hx, s: sx, l: lx, a};
     }
 
     let hx = h;
@@ -240,6 +234,40 @@ export function modifyBackgroundColor(rgb: RGBA, theme: Theme, shouldRegisterCol
         return _modifyBackgroundColor(rgb, theme);
     }
     return modifyAndRegisterColor('background', rgb, theme, _modifyBackgroundColor);
+}
+
+// Light backgrounds of a low opacity are mostly used on dark pages
+// and would become invisible there, if darkened as much as opaque ones.
+function isLightOverlay({r, g, b, a = 1}: RGBA): boolean {
+    return a > 0 && a < 0.5 && Math.max(r, g, b) + Math.min(r, g, b) > 255;
+}
+
+function modifyOverlayHSL(hsl: HSLA, pole: HSLA): HSLA {
+    const modified = modifyBgHSL(hsl, pole);
+    // Add as much light as the opaque background color has
+    const lx = Math.min(hsl.l, pole.l / hsl.a!);
+    return {...modified, l: Math.max(modified.l, lx)};
+}
+
+function _modifyOverlayColor(rgb: RGBA, theme: Theme) {
+    if (theme.mode === 0 || __PLUS__) {
+        return _modifyBackgroundColor(rgb, theme);
+    }
+    return modifyColorWithCache(rgb, theme, modifyOverlayHSL, getBgPole(theme));
+}
+
+/**
+ * For backgrounds that have a single color.
+ * Gradients and shadows would get light bands and outlines on light pages.
+ */
+export function modifySolidBackgroundColor(rgb: RGBA, theme: Theme, shouldRegisterColorVariable = true): string {
+    if (!isLightOverlay(rgb)) {
+        return modifyBackgroundColor(rgb, theme, shouldRegisterColorVariable);
+    }
+    if (!shouldRegisterColorVariable) {
+        return _modifyOverlayColor(rgb, theme);
+    }
+    return modifyAndRegisterColor('overlay', rgb, theme, _modifyOverlayColor);
 }
 
 const MIN_FG_LIGHTNESS = 0.55;
@@ -325,7 +353,13 @@ function modifyBorderHSL({h, s, l, a = 1}: HSLA, poleFg: HSLA, poleBg: HSLA): HS
         }
     }
 
-    const lx = limitDarkening(l, scale(l, 0, 1, 0.5, 0.2), a);
+    let lx = scale(l, 0, 1, 0.5, 0.2);
+
+    // Semi-transparent light borders are mostly used on dark backgrounds
+    // and would become invisible there, if darkened as much as opaque ones.
+    if (l > lx && a < 1) {
+        lx = Math.min(l, lx / a);
+    }
 
     return {h: hx, s: sx, l: lx, a};
 }

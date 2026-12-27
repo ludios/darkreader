@@ -4,7 +4,7 @@ import {getRGBValues, parseColorWithCache} from '../../utils/color';
 import {getParenthesesRange} from '../../utils/text';
 
 import {iterateColorRules, iterateColorRuleDeclarations, iterateCSSDeclarations} from './css-rules';
-import {modifyBackgroundColor, modifyBorderColor, modifyForegroundColor} from './modify-colors';
+import {modifyBorderColor, modifyForegroundColor, modifySolidBackgroundColor} from './modify-colors';
 import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
 
@@ -999,7 +999,7 @@ function handleRawColorValue(
 }
 
 function tryModifyBgColor(color: string, theme: Theme) {
-    return handleRawColorValue(color, theme, modifyBackgroundColor);
+    return handleRawColorValue(color, theme, modifySolidBackgroundColor);
 }
 
 function tryModifyTextColor(color: string, theme: Theme) {

@@ -173,17 +173,36 @@ describe('STYLE ELEMENTS', () => {
         }
     });
 
-    it('should keep semi-transparent light backgrounds visible', () => {
+    it('should keep light backgrounds of a low opacity visible', () => {
+        const setBackground = (css: string, background: string) => {
+            container.innerHTML = `<style>${css} h1 { background: ${background}; }</style><h1>Background</h1>`;
+        };
+        const getStyle = () => getComputedStyle(container.querySelector('h1')!);
         for (const [color, expected] of [
             ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.08)'],
-            ['rgba(255, 255, 255, 0.5)', 'rgba(48, 52, 54, 0.5)'],
+            ['rgba(255, 255, 255, 0.4)', 'rgba(60, 65, 68, 0.4)'],
+            ['rgba(255, 255, 255, 0.5)', 'rgba(24, 26, 27, 0.5)'],
             ['rgb(255, 255, 255)', 'rgb(24, 26, 27)'],
         ]) {
-            container.innerHTML = `<style>h1 { background-color: ${color}; }</style><h1>Background</h1>`;
-            createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
-            expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).withContext(color).toBe(expected);
-            removeDynamicTheme();
+            for (const [css, value] of [['', color], [`:root { --bg: ${color}; }`, 'var(--bg)']]) {
+                setBackground(css, value);
+                createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+                expect(getStyle().backgroundColor).withContext(value).toBe(expected);
+                removeDynamicTheme();
+            }
         }
+
+        // Only the palette is updated when the colors of the theme change
+        setBackground('', 'rgba(255, 255, 255, 0.4)');
+        createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+        createOrUpdateDynamicTheme({...DEFAULT_THEME, darkSchemeBackgroundColor: '#000000'}, null, false);
+        expect(getStyle().backgroundColor).toBe('rgba(0, 0, 0, 0.4)');
+        removeDynamicTheme();
+
+        // Gradients would get light bands
+        setBackground('', 'linear-gradient(rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.4), white)');
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getStyle().backgroundImage).toBe('linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.4), rgb(0, 0, 0))');
     });
 
     it('should override style with @import', async () => {

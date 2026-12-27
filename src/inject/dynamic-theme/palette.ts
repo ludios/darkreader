@@ -6,6 +6,10 @@ interface RegisteredColor {
         value: string;
         variable: string;
     };
+    overlay?: {
+        value: string;
+        variable: string;
+    };
     text?: {
         value: string;
         variable: string;
@@ -16,10 +20,11 @@ interface RegisteredColor {
     };
 }
 
-type ColorType = 'background' | 'border' | 'text';
+type ColorType = 'background' | 'overlay' | 'border' | 'text';
 
 interface ColorPalette {
     background: RGBA[];
+    overlay: RGBA[];
     border: RGBA[];
     text: RGBA[];
 }
@@ -54,12 +59,12 @@ function shouldDefineVariable(variable: string) {
 
 export function registerVariablesSheet(sheet: CSSStyleSheet, fixesCSS?: string): void {
     variablesSheet = sheet;
-    variablesInFixes = new Set(fixesCSS?.match(/--darkreader-(background|text|border)-[\da-f]+/g));
+    variablesInFixes = new Set(fixesCSS?.match(/--darkreader-(background|overlay|text|border)-[\da-f]+/g));
     const rule = getVariablesRule();
     if (!rule) {
         return;
     }
-    const types: ColorType[] = ['background', 'text', 'border'];
+    const types: ColorType[] = ['background', 'overlay', 'text', 'border'];
     registeredColors.forEach((registered) => {
         types.forEach((type) => {
             if (registered[type] && shouldDefineVariable(registered[type].variable)) {
@@ -112,12 +117,16 @@ export function registerColor(type: ColorType, parsed: RGBA, value: string): str
 
 export function getColorPalette(): ColorPalette {
     const background: RGBA[] = [];
+    const overlay: RGBA[] = [];
     const border: RGBA[] = [];
     const text: RGBA[] = [];
 
     registeredColors.forEach((registered) => {
         if (registered.background) {
             background.push(registered.parsed);
+        }
+        if (registered.overlay) {
+            overlay.push(registered.parsed);
         }
         if (registered.border) {
             border.push(registered.parsed);
@@ -127,7 +136,7 @@ export function getColorPalette(): ColorPalette {
         }
     });
 
-    return {background, border, text};
+    return {background, overlay, border, text};
 }
 
 export function clearColorPalette(): void {
