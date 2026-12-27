@@ -9,6 +9,7 @@
 - An image isn't analyzed if it has a filter (so all `INVERT` fixes win), if its background isn't dark, or if it's over a larger image, video or canvas (a black pawn became white on Wikipedia's chess boards), except when an ancestor with an opaque background hides that (jsdelivr.com has a hidden picture behind its panels).
 - A site fix keeps the lines black with `filter: none !important`. `IGNORE IMAGE ANALYSIS` is only for background images: it used to count here too, but 28 sites use it with `*` for their backgrounds (Facebook, BBC, iFixit), and Wikimedia for the checkerboards of galleries, so the logos on Commons stayed black.
 - The rule for the filter is `:where([data-darkreader-ink=…]) {… !important}`. It has to win over `filter: none` of pages (every image on Wix sites, inline styles), but lose to every `!important` of a site fix.
+- The theme options of the popup's "Images" group (new design only): `correctDiagrams` is this, `replaceImageBackgrounds` is for [cutouts](<Hiding the white around products.md>), and `correctIconsAndBackdrops` is for the older analysis in `image.ts` (CSS backgrounds and inline SVG logos, but not gradients, which `IGNORE IMAGE ANALYSIS` skips too). Images are analyzed for ink even if only cutouts are on, so that no option changes what another one does. A new option that is on by default needs `fillThemeDefaults()`, as imported settings don't have it.
 - Images are read when they get within one viewport of the visible part, each URL once.
 
 ## Traps

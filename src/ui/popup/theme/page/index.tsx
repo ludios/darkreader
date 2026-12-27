@@ -5,6 +5,7 @@ import type {Theme, ViewProps} from '../../../../definitions';
 import {ThemeEngine} from '../../../../generators/theme-engines';
 import type {ParsedColorSchemeConfig} from '../../../../utils/colorscheme-parser';
 import {isURLEnabled, isURLInList} from '../../../../utils/url';
+import {CheckButton} from '../../../controls';
 import {
     BackgroundColor,
     Brightness,
@@ -124,6 +125,31 @@ function ColorsGroup({theme, change, colorSchemes}: ColorsGroupProps) {
     );
 }
 
+function ImagesGroup({theme, change}: ThemeGroupProps) {
+    return (
+        <Array>
+            <CheckButton
+                checked={theme.correctDiagrams}
+                label="Diagram correction"
+                description="Make black lines in images light"
+                onChange={(correctDiagrams) => change({correctDiagrams})}
+            />
+            <CheckButton
+                checked={theme.replaceImageBackgrounds}
+                label="Background replacement"
+                description="Hide the white around products"
+                onChange={(replaceImageBackgrounds) => change({replaceImageBackgrounds})}
+            />
+            <CheckButton
+                checked={theme.correctIconsAndBackdrops}
+                label="Icon & backdrop correction"
+                description="Invert dark icons, darken light backgrounds"
+                onChange={(correctIconsAndBackdrops) => change({correctIconsAndBackdrops})}
+            />
+        </Array>
+    );
+}
+
 interface FontGroupsProps extends ThemeGroupProps {
     fonts: string[];
     viewProps: ViewProps;
@@ -179,6 +205,9 @@ export default function ThemePage(props: ViewProps) {
                 </Collapsible.Group>
                 <Collapsible.Group id="colors" label="Colors">
                     <ColorsGroup theme={theme} change={change} colorSchemes={props.data.colorScheme} />
+                </Collapsible.Group>
+                <Collapsible.Group id="images" label="Images">
+                    <ImagesGroup theme={theme} change={change} />
                 </Collapsible.Group>
                 <Collapsible.Group id="font" label="Font & more">
                     <FontGroup theme={theme} fonts={props.fonts!} viewProps={props} change={change} />
