@@ -47,6 +47,7 @@ const MIN_FACE_PART = 0.01;
 const MAX_FACE_OPEN_PART = 0.15;
 const MIN_STEPPED_FACE_PART = 0.1;
 const MIN_FACE_STEP_PART = 0.3;
+const MIN_EXACT_HOLE_PART = 0.4;
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
@@ -660,7 +661,7 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     const values = new Uint8Array(width * height);
     let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
-            isFlat && exactPart >= 0.4 && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
+            isFlat && exactPart >= MIN_EXACT_HOLE_PART && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
     }).map((gap) => gap.hasSharpEdges ? gap : measureShadedHole(grid, shadeFinder, values, gap)).filter((gap) => gap != null);
 
     // A hole can be behind another one
@@ -933,6 +934,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         return null;
     }
     const isLight = isLightObject(grid, states);
+    // A pale part of a white object looks like a hole, but its color isn't exact
+    const getExactPart = (pixels: Int32Array) => pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0) / pixels.length;
     const gaps: Gap[] = [];
     const values = new Uint8Array(pixelsCount);
     forEachPiece(grid, grid.unfilled, (i) => differences[i] <= MAX_FILL_DIFFERENCE && states[i] !== FILLED, (pixels) => {
@@ -942,7 +945,7 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         const isNarrow = thickness <= MAX_NARROW_GAP_THICKNESS && !(isLight && rimPart >= MIN_RIM_PART);
         if (openPart > 0 && (isNarrow || exactPart >= 0.6 || openPart >= 0.3)) {
             pixels.forEach((i) => states[i] = FILLED);
-        } else if (pixels.length >= MIN_HOLE_AREA) {
+        } else if (pixels.length >= MIN_HOLE_AREA && (!isLight || getExactPart(pixels) >= MIN_EXACT_HOLE_PART)) {
             gaps.push({...gap, pixels: pixels.slice()});
         }
     });

@@ -114,6 +114,19 @@ test('Keeps the pale faces of a white object', () => {
     expect(adapter.getOpacity([10, 40], [50, 15], [50, 40])).toEqual([0, 0, 255]);
 });
 
+test('Keeps a pale face inside of a closed edge', () => {
+    const image = createImage();
+    image.box(30, 10, 40, 50, 2, [225, 225, 225], [251, 251, 251]).fill(58, 10, 12, 50, [225, 225, 225]);
+    // The outer part of a shadow is as light
+    image.fill(20, 60, 60, 20, (_, y) => {
+        const shade = 240 + Math.floor(0.75 * (y - 60));
+        return [shade, shade, shade];
+    });
+    const [object, shadow] = image.getOpacity([50, 40], [50, 74]);
+    expect(object).toBe(255);
+    expect(shadow).toBeLessThan(20);
+});
+
 test('Finds the background inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);
