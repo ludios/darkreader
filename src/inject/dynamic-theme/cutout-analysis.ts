@@ -1015,6 +1015,9 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
     const isObject = (i: number) => mask[i] >= 128;
     const isLabel = (i: number) => kinds[i] === LABEL;
     const isVisible = (i: number) => opacity[i] >= 128 && !isLabel(i);
+    if (!grid.unfilled.some(isObject)) {
+        return;
+    }
     // Thin objects look like text, e.g. screws
     const labels = Array.from(grid.unfilled).filter(isLabel);
     forEachPiece(grid, labels, isObject, (pixels) => {
