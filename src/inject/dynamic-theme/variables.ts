@@ -380,7 +380,7 @@ export class VariablesStore {
                 return modified;
             };
         }
-        if (property.startsWith('border') || property.startsWith('outline')) {
+        if (isBorderColorProperty(property)) {
             return (theme) => {
                 return replaceCSSVariablesNames(
                     sourceValue,
@@ -388,6 +388,10 @@ export class VariablesStore {
                     (fallback) => tryModifyBorderColor(fallback, theme),
                 );
             };
+        }
+        if (property.startsWith('border') || property.startsWith('outline')) {
+            // The override of a shorthand, e.g. `border`, would win over the original rule
+            return () => sourceValue;
         }
         return null;
     }
@@ -644,7 +648,7 @@ export class VariablesStore {
             this.iterateVarDeps(value, (v) => this.resolveVariableType(v, VAR_TYPE_BG_COLOR));
         } else if (isTextColorProperty(property)) {
             this.iterateVarDeps(value, (v) => this.resolveVariableType(v, VAR_TYPE_TEXT_COLOR));
-        } else if (property.startsWith('border') || property.startsWith('outline')) {
+        } else if (isBorderColorProperty(property)) {
             this.iterateVarDeps(value, (v) => this.resolveVariableType(v, VAR_TYPE_BORDER_COLOR));
         } else if (property === 'background' || property === 'background-image') {
             this.iterateVarDeps(value, (v) => {
@@ -946,6 +950,12 @@ const textColorProps = [
 
 function isTextColorProperty(property: string) {
     return textColorProps.includes(property);
+}
+
+const nonColorBorderPropRegex = /-(collapse|offset|outset|radius|repeat|slice|spacing|style|width)$/;
+
+function isBorderColorProperty(property: string) {
+    return (property.startsWith('border') || property.startsWith('outline')) && !nonColorBorderPropRegex.test(property);
 }
 
 function parseRawColorValue(input: string) {

@@ -792,6 +792,42 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(140, 255, 140)');
     });
 
+    it('should keep variables that are not colors in border styles and sizes', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --border-style {',
+            '        syntax: "*";',
+            '        inherits: false;',
+            '        initial-value: solid;',
+            '    }',
+            '    :root {',
+            '        --border-color: #ff0000;',
+            '        --width: 3px;',
+            '    }',
+            '    h1 {',
+            '        border-bottom-style: var(--border-style);',
+            '        border-bottom-width: 1px;',
+            '    }',
+            '    h2 {',
+            '        border: 1px solid var(--border-color);',
+            '    }',
+            '    h2 {',
+            '        border-bottom-width: var(--width);',
+            '    }',
+            '</style>',
+            '<h1>Style with variable</h1>',
+            '<h2>Width with variable</h2>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const h1Style = getComputedStyle(container.querySelector('h1')!);
+        expect(h1Style.borderBottomStyle).toBe('solid');
+        expect(h1Style.borderBottomWidth).toBe('1px');
+        const h2Style = getComputedStyle(container.querySelector('h2')!);
+        expect(h2Style.borderBottomColor).toBe('rgb(179, 0, 0)');
+        expect(h2Style.borderTopWidth).toBe('1px');
+        expect(h2Style.borderBottomWidth).toBe('3px');
+    });
+
     it('should handle variables that have variables inside', () => {
         container.innerHTML = multiline(
             '<style>',
