@@ -399,6 +399,23 @@ test('Finds an object with soft edges in two corners', () => {
     expect(image.getOpacity([90, 10], [50, 40], [10, 70])).toEqual([0, 255, 0]);
 });
 
+test('Finds an object that leaves only the corners of the image', () => {
+    const getObjectColor = (x: number, y: number): Color => [220, x, y];
+    const image = createImage();
+    image.fill(0, 5, WIDTH, HEIGHT - 10, getObjectColor).fill(8, 0, WIDTH - 16, HEIGHT, getObjectColor);
+    expect(image.getOpacity([0, 0], [99, 79], [50, 0], [0, 40], [50, 40])).toEqual([0, 0, 255, 255, 255]);
+    // It covers one of them
+    image.fill(0, 0, 8, 5, getObjectColor);
+    expect(image.analyze()).toBeNull();
+    // The corners of a photo are white, but its edges are soft
+    const photo = createImage((x, y) => {
+        const distance = Math.min(x, WIDTH - 1 - x) + Math.min(y, HEIGHT - 1 - y);
+        const share = Math.min(1, Math.max(0, distance - 4) / 30);
+        return [255 - 155 * share, 255 - 105 * share, 255 - 55 * share];
+    });
+    expect(photo.analyze()).toBeNull();
+});
+
 test('Ignores transparent images', () => {
     expect(createImage([255, 255, 255, 0]).fill(30, 20, 40, 40, RED).analyze()).toBeNull();
 });

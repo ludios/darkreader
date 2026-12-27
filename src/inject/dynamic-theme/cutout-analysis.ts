@@ -22,9 +22,11 @@ const MIN_TOLERATED_PART = 0.93;
 const MIN_FILL_BORDER_PART = 0.5;
 const MIN_FLAT_BORDER_PART = 0.5;
 const MIN_FILL_PART = 0.04;
+const MIN_CORNERS_FILL_PART = 0.004;
 const MIN_FILL_CORNERS_COUNT = 3;
 const MIN_EXACT_SIDE_PART = 0.3;
 const MIN_SHARP_EDGE_PART = 0.75;
+const MIN_TIGHT_SHARP_EDGE_PART = 0.45;
 const MIN_SHARP_DIFFERENCE = 64;
 
 const MAX_SPECK_PART = 0.0005;
@@ -180,6 +182,10 @@ function getMostCommonColor(data: Uint8ClampedArray, pixels: number[]): RGBA | n
         }
     }
     return {r: color >> 16, g: (color >> 8) & 255, b: color & 255, a: 1};
+}
+
+function getColorDifference(data: Uint8ClampedArray, i: number, {r, g, b}: RGBA) {
+    return Math.max(Math.abs(data[4 * i] - r), Math.abs(data[4 * i + 1] - g), Math.abs(data[4 * i + 2] - b));
 }
 
 function getLightness(data: Uint8ClampedArray, i: number) {
@@ -1161,18 +1167,21 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
     const border = getBorder(grid);
-    const fill = getMostCommonColor(data, border);
-    if (!fill) {
+    const borderColor = getMostCommonColor(data, border);
+    if (!borderColor) {
         return null;
     }
 
-    const {r, g, b} = fill;
-    const getDifference = (i: number) => {
-        return Math.max(Math.abs(data[4 * i] - r), Math.abs(data[4 * i + 1] - g), Math.abs(data[4 * i + 2] - b));
-    };
-    const fillBorder = border.filter((i) => getDifference(i) <= MAX_FILL_DIFFERENCE);
-    const flatBorderCount = fillBorder.filter((i) => getDifference(i) <= FILL_TOLERANCES[0]).length;
-    if (fillBorder.length < MIN_FILL_BORDER_PART * border.length || flatBorderCount < MIN_FLAT_BORDER_PART * fillBorder.length) {
+    const corners = [border[0], border[1], border[2 * imageWidth - 2], border[2 * imageWidth - 1]];
+    const getBorderPart = (color: RGBA) => border.filter((i) => getColorDifference(data, i, color) <= MAX_FILL_DIFFERENCE);
+    // An object can cover most of the border, but then has to leave all corners
+    const isTight = getBorderPart(borderColor).length < MIN_FILL_BORDER_PART * border.length;
+    const fill = isTight ? getMostCommonColor(data, corners)! : borderColor;
+    const getDifference = (i: number) => getColorDifference(data, i, fill);
+    const fillBorder = getBorderPart(fill);
+    const isFlat = fillBorder.filter((i) => getDifference(i) <= FILL_TOLERANCES[0]).length >= MIN_FLAT_BORDER_PART * fillBorder.length;
+    const fillCornersCount = corners.filter((i) => getDifference(i) <= MAX_FILL_DIFFERENCE).length;
+    if ((isTight || !isFlat) && fillCornersCount < 4) {
         return null;
     }
 
@@ -1193,7 +1202,9 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
             filledCount += Number(states[i] === FILLED);
         }
     }
-    if (filledCount < MIN_FILL_PART * imageWidth * imageHeight) {
+    const filledPart = filledCount / (imageWidth * imageHeight);
+    const isDoubtful = isTight || !isFlat || filledPart < MIN_FILL_PART;
+    if (filledPart < MIN_CORNERS_FILL_PART || (isDoubtful && fillCornersCount < 4)) {
         return null;
     }
     const isWhite = isWhiteObject(grid);
@@ -1264,9 +1275,11 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     }
 
     const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);
+    // A photo with white corners
+    if (isDoubtful && sharpEdgePart < (isFlat ? MIN_TIGHT_SHARP_EDGE_PART : MIN_SHARP_EDGE_PART)) {
+        return null;
+    }
     // A portrait on a light wall, or a photo with a white sky
-    const corners = [border[0], border[1], border[2 * imageWidth - 2], border[2 * imageWidth - 1]];
-    const fillCornersCount = corners.filter((i) => differences[i] <= MAX_FILL_DIFFERENCE).length;
     // Cables can cover the corners, but leave some of the fill at each side
     const exactCounts = [0, 0, 0, 0];
     border.forEach((i, n) => exactCounts[n % 2 + (n < 2 * imageWidth ? 0 : 2)] += Number(differences[i] <= MAX_EXACT_DIFFERENCE));
