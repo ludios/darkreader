@@ -40,6 +40,8 @@ const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
 const MAX_NARROW_GAP_THICKNESS = 4;
 const MAX_HOLE_ISLANDS_COUNT = 1;
+const MAX_HOLE_OUTLINE_PER_AREA = 74;
+const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
 const MIN_LARGE_HOLES_PART = 0.06;
 
 const MAX_SHADOW_DIFFERENCE = 150;
@@ -231,6 +233,8 @@ interface Gap {
     hasSharpEdges: boolean;
     isFlat: boolean;
     islandsCount: number;
+    // Its outline is long, both for its area and for its thickness
+    isWinding: boolean;
 }
 
 // Peels the piece like an onion. Its pixels must have the value 1, and get the value 2
@@ -283,7 +287,8 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
         }
     }
     edgeDifferences.sort((a, b) => a - b);
-    const getQuantile = (part: number) => edgeDifferences[Math.floor(part * edgeDifferences.length)];
+    const edgesCount = edgeDifferences.length;
+    const getQuantile = (part: number) => edgeDifferences[Math.floor(part * edgesCount)];
 
     // The shading of a white object isn't flat
     const counts = new Array<number>(MAX_FILL_DIFFERENCE + 3).fill(0);
@@ -324,11 +329,12 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
     return {
         pixels,
         thickness,
-        openPart: openCount / edgeDifferences.length,
+        openPart: openCount / edgesCount,
         exactPart: exactCount / Math.max(1, notEdgeCount),
         hasSharpEdges: getQuantile(0.1) >= 8 && getQuantile(0.25) >= 12 && getQuantile(0.5) >= 18,
         isFlat: innerCount < 9 || maxCount >= 0.8 * innerCount,
         islandsCount: 1 - balance,
+        isWinding: edgesCount ** 2 > MAX_HOLE_OUTLINE_PER_AREA * pixels.length && edgesCount * thickness > MAX_HOLE_OUTLINE_PER_WIDTH * pixels.length,
     };
 }
 
@@ -436,13 +442,13 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
 }
 
 // Between the legs of a chair or inside of a handle, the background looks the same as around the object.
-// White parts of the object itself aren't as flat, have soft edges, or are far from the background.
+// White parts of the object itself aren't as flat, have soft edges, are far from the background, or wind around text.
 function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[]) {
     const {width, height, unfilled, queue} = grid;
     const offsets = [-1, 1, -width, width];
-    let holes = gaps.filter(({pixels, thickness, exactPart, hasSharpEdges, isFlat, islandsCount}) => {
+    let holes = gaps.filter(({pixels, thickness, exactPart, hasSharpEdges, isFlat, islandsCount, isWinding}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
-            isFlat && exactPart >= 0.4 && hasSharpEdges && islandsCount <= MAX_HOLE_ISLANDS_COUNT;
+            isFlat && exactPart >= 0.4 && hasSharpEdges && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
     });
 
     // A hole can be behind another one

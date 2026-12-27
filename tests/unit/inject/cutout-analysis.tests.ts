@@ -113,6 +113,15 @@ test('Keeps the white around text inside of a ring', () => {
     expect(image.getOpacity([5, 5], [50, 8], [50, 40])).toEqual([0, 255, 255]);
 });
 
+test('Keeps the white around a barcode', () => {
+    const image = createImage();
+    image.fill(80, 10, 15, 60, RED).box(20, 20, 60, 36, 6, [150, 150, 150], WHITE);
+    for (let x = 42; x < 74; x += 4) {
+        image.fill(x, 26, 2, 20, BLACK);
+    }
+    expect(image.getOpacity([10, 40], [32, 38], [60, 48])).toEqual([0, 255, 255]);
+});
+
 test('Makes shadows transparent', () => {
     const image = createImage();
     image.fill(20, 60, 60, 20, (_, y) => {
