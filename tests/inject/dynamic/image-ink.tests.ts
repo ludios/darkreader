@@ -924,7 +924,8 @@ describe('IMAGE CUTOUT', () => {
                 expect(isRefined(image)).toBe(refineImageCutouts);
             };
             await visit(true);
-            await waitFor(() => Object.keys(stored).length === 2);
+            // An earlier spec can store its results now
+            await waitFor(() => Object.keys(stored).filter((key) => key.startsWith(url)).length === 2);
             await visit(false);
             await visit(true);
             expect(requests.length).toBe(1);
