@@ -317,9 +317,9 @@ interface LoadedImage extends ImageAnalysisRequest {
     isUnchecked: boolean;
 }
 
-// Returns null if there is nothing to find in the image
-async function loadPixels(image: HTMLImageElement, url: string): Promise<LoadedImage | null> {
-    const {naturalWidth, naturalHeight} = image;
+// Returns null if there is nothing to find in the image. The element could have another image by now, so it isn't
+// asked for the size
+async function loadPixels(image: HTMLImageElement, url: string, naturalWidth: number, naturalHeight: number): Promise<LoadedImage | null> {
     const pixelsCount = naturalWidth * naturalHeight;
     if (matchesPath(url, jpegRegex) && !canUseOpaqueImage(pixelsCount)) {
         return null;
@@ -335,8 +335,7 @@ async function loadPixels(image: HTMLImageElement, url: string): Promise<LoadedI
     // Drawing the displayed image decodes it again, which would block the page if the image is large
     const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || isVector;
     try {
-        // In Firefox, extensions can read all displayed images, while fetching an image downloads it again.
-        // The element could have another image by now
+        // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
         if (image.currentSrc === url && (isLocal || isFirefox || (isReadable && isFast))) {
             const canHaveCutout = areCutoutsAllowed(currentTheme!);
             return {image: await readElement(image, width, height), canHaveCutout, isUnchecked: true};
@@ -359,8 +358,8 @@ async function loadPixels(image: HTMLImageElement, url: string): Promise<LoadedI
     return {image: copy instanceof HTMLImageElement ? await readElement(copy, width, height) : copy, canHaveCutout, isUnchecked: false};
 }
 
-async function loadAnalysis(image: HTMLImageElement, url: string): Promise<ImageAnalysis | null> {
-    const loaded = await loadPixels(image, url);
+async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: number, naturalHeight: number): Promise<ImageAnalysis | null> {
+    const loaded = await loadPixels(image, url, naturalWidth, naturalHeight);
     if (!loaded) {
         return null;
     }
@@ -369,12 +368,9 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
     return analysis.cutout && isUnchecked && !await isStill(url) ? {...analysis, cutout: null} : analysis;
 }
 
-function getCacheKey({naturalWidth, naturalHeight}: HTMLImageElement, url: string) {
-    return `${url} ${naturalWidth}x${naturalHeight}`;
-}
-
 async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
-    const key = getCacheKey(image, url);
+    const {naturalWidth, naturalHeight} = image;
+    const key = `${url} ${naturalWidth}x${naturalHeight}`;
     const storedAnalysis = await readImageAnalysis(key);
     if (storedAnalysis) {
         if (hasWhiteAround(storedAnalysis)) {
@@ -387,7 +383,7 @@ async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
         return null;
     }
     const canHaveCutout = areCutoutsAllowed(currentTheme!);
-    const analysis = await loadAnalysis(image, url);
+    const analysis = await loadAnalysis(image, url, naturalWidth, naturalHeight);
     // The theme can change while waiting. If cutouts aren't allowed, nobody has looked for one
     if (analysis && (analysis.ink || (canHaveCutout && areCutoutsAllowed(currentTheme!)))) {
         storeImageAnalysis(key, analysis);
@@ -416,9 +412,10 @@ function getAnalysis(image: HTMLImageElement, url: string) {
 const refinedAnalyses = new WeakMap<ImageAnalysis, Promise<ImageAnalysis | null>>();
 
 async function refineAnalysis(image: HTMLImageElement, url: string, analysis: ImageAnalysis) {
-    const key = getCacheKey(image, url);
+    const {naturalWidth, naturalHeight} = image;
+    const key = `${url} ${naturalWidth}x${naturalHeight}`;
     const cutout = await refineCutout(async () => {
-        const loaded = watchedRoots.size > 0 ? await loadPixels(image, url) : null;
+        const loaded = watchedRoots.size > 0 ? await loadPixels(image, url, naturalWidth, naturalHeight) : null;
         return loaded && ('data' in loaded.image ? loaded.image : readBitmap(loaded.image));
     });
     if (!cutout) {

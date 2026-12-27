@@ -841,7 +841,7 @@ describe('IMAGE CACHE', () => {
 
     it('should not mix up images that are replaced during the lookup', async () => {
         const id = Math.random();
-        const [url, nextURL] = [getURL(images.plot, id), getURL(images.lightPlot, id)];
+        const [url, nextURL] = [getURL(images.plot, id), getURL('<svg xmlns="http://www.w3.org/2000/svg" width="3" height="3" />', id)];
         const image = addImage('');
         image.crossOrigin = 'anonymous';
         image.src = url;
@@ -855,11 +855,11 @@ describe('IMAGE CACHE', () => {
             sendMessage(message, callback);
         };
         createOrUpdateDynamicTheme(theme, null, false);
-        const keys = [url, nextURL].map((url) => `${url} 100x80`);
+        const keys = [`${url} 100x80`, `${nextURL} 3x3`];
         await waitFor(() => keys.every((key) => writtenKeys.includes(key)));
-        const [plot, lightPlot] = await readImageCache(keys);
+        const [plot, nextImage] = await readImageCache(keys);
         expect(plot!.ink).not.toBeNull();
-        expect(lightPlot!.ink).toBeNull();
+        expect(nextImage!.ink).toBeNull();
     });
 
     it('should not remember an image if its file is unavailable', async () => {
