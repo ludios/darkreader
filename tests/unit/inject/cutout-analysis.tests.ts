@@ -104,6 +104,15 @@ test('Finds the background inside of a ring', () => {
     expect(image.getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
 });
 
+test('Keeps the white around text inside of a ring', () => {
+    const image = createImage((x, y) => {
+        const radius = Math.hypot(x - 50, y - 40);
+        return radius > 28 && radius < 36 ? RED : WHITE;
+    });
+    image.fill(38, 30, 5, 20, BLACK).fill(57, 30, 5, 20, BLACK);
+    expect(image.getOpacity([5, 5], [50, 8], [50, 40])).toEqual([0, 255, 255]);
+});
+
 test('Makes shadows transparent', () => {
     const image = createImage();
     image.fill(20, 60, 60, 20, (_, y) => {
