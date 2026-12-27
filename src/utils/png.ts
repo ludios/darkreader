@@ -26,6 +26,10 @@ async function compress(data: Uint8Array<ArrayBuffer>) {
     return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
+// Rounding makes the file less than half as large. An opacity can only get higher, as the masks
+// hide something light: too much can't be seen on a dark page, but too little can
+const OPACITY_STEP = 17;
+
 /**
  * Creates the data URL of an image that has one color, and an opacity (0-255) for each pixel.
  * With a canvas it would take longer, and Firefox can add noise to what is read from it.
@@ -35,14 +39,17 @@ export async function createMaskURL({r, g, b}: RGBA, opacity: Uint8Array, width:
     const view = new DataView(header.buffer);
     view.setUint32(0, width);
     view.setUint32(4, height);
-    // 8 bits per pixel, which are an index of the palette
-    header.set([8, 3], 8);
-    const palette = Uint8Array.from({length: 3 * 256}, (_, i) => [r, g, b][i % 3]);
-    const transparency = Uint8Array.from({length: 256}, (_, i) => i);
+    // 4 bits per pixel, which are an index of the palette
+    header.set([4, 3], 8);
+    const palette = Uint8Array.from({length: 3 * 16}, (_, i) => [r, g, b][i % 3]);
+    const transparency = Uint8Array.from({length: 16}, (_, i) => OPACITY_STEP * i);
     // There is a zero before each row
-    const rows = new Uint8Array((width + 1) * height);
-    for (let y = 0; y < height; y++) {
-        rows.set(opacity.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
+    const rowSize = 1 + Math.ceil(width / 2);
+    const rows = new Uint8Array(rowSize * height);
+    for (let i = 0; i < opacity.length; i++) {
+        const x = i % width;
+        const row = (i - x) / width;
+        rows[row * rowSize + 1 + (x >> 1)] |= Math.ceil(opacity[i] / OPACITY_STEP) << (x % 2 === 0 ? 4 : 0);
     }
 
     const chunks = [
