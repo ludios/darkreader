@@ -47,8 +47,8 @@ export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme)
 
 let areFiltersBlocked = false;
 
-export function areCutoutsAllowed(): boolean {
-    return !areFiltersBlocked;
+export function areCutoutsAllowed(theme: Theme): boolean {
+    return theme.replaceImageBackgrounds && !areFiltersBlocked;
 }
 
 // If the content security policy of the page blocks the data of a filter, the image stays as it is

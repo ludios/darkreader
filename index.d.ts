@@ -117,6 +117,24 @@ declare namespace DarkReader {
          * Default true
          */
         styleSystemControls: boolean;
+        /**
+         * Specifies if black lines and text in transparent images become light.
+         * Only in dark mode.
+         * Default true
+         */
+        correctDiagrams: boolean;
+        /**
+         * Specifies if the white around objects in images becomes transparent.
+         * Only in dark mode.
+         * Default true
+         */
+        replaceImageBackgrounds: boolean;
+        /**
+         * Specifies if dark icons and logos are inverted, and light
+         * background images are darkened or hidden.
+         * Default true
+         */
+        correctIconsAndBackdrops: boolean;
     }
 
     /**

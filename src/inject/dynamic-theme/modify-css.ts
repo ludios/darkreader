@@ -635,7 +635,11 @@ export function getBgImageModifier(
                 return `url("${url}")`;;
             }
 
-            return (theme: Theme): Promise<string | null> => {
+            return (theme: Theme): string | Promise<string | null> => {
+                if (!theme.correctIconsAndBackdrops) {
+                    // The original text has the escaped quotes of a data URL
+                    return isURLEmpty || url.startsWith('data:') ? urlValue : `url("${url}")`;
+                }
                 let waitingSelector: string | null = null;
                 let resolveWaiting: (() => void) | null = null;
                 const promise = modifyURL(theme, (selector, resolve) => {

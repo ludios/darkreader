@@ -73,6 +73,9 @@ export interface Theme {
     lightColorScheme: string;
     darkColorScheme: string;
     immediateModify: boolean;
+    correctDiagrams: boolean;
+    replaceImageBackgrounds: boolean;
+    correctIconsAndBackdrops: boolean;
 }
 
 export interface CustomSiteConfig {

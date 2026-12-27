@@ -291,7 +291,7 @@ describe('INLINE STYLES', () => {
         });
     });
 
-    it('should update SVG logos when the mode changes', async () => {
+    it('should update SVG logos when the mode or the correction of icons changes', async () => {
         container.innerHTML = multiline(
             '<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
             '    <path fill="#111111" d="M0 0h4v4z"></path>',
@@ -309,14 +309,16 @@ describe('INLINE STYLES', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForInversion();
 
-        createOrUpdateDynamicTheme({...theme, mode: 0}, null, false);
-        await timeout(0);
-        expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
-        expect(path.hasAttribute('data-darkreader-inline-fill')).toBeTrue();
+        for (const options of [{mode: 0 as const}, {correctIconsAndBackdrops: false}]) {
+            createOrUpdateDynamicTheme({...theme, ...options}, null, false);
+            await timeout(0);
+            expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
+            expect(path.hasAttribute('data-darkreader-inline-fill')).toBeTrue();
 
-        createOrUpdateDynamicTheme(theme, null, false);
-        await waitForInversion();
-        expect(path.hasAttribute('data-darkreader-inline-fill')).toBeFalse();
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForInversion();
+            expect(path.hasAttribute('data-darkreader-inline-fill')).toBeFalse();
+        }
     });
 
     it('should restore the palette when the page removes the variables style', async () => {

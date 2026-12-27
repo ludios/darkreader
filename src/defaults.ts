@@ -40,6 +40,9 @@ export const DEFAULT_THEME: Theme = {
     lightColorScheme: 'Default',
     darkColorScheme: 'Default',
     immediateModify: false,
+    correctDiagrams: true,
+    replaceImageBackgrounds: true,
+    correctIconsAndBackdrops: true,
 };
 
 if (__PLUS__) {

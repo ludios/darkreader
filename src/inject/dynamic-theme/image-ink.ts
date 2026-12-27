@@ -98,6 +98,10 @@ function createInkFiltersContainer(theme: Theme) {
 
 let currentTheme: Theme | null = null;
 
+function canChangeImages(theme: Theme) {
+    return theme.mode === 1 && (theme.correctDiagrams || theme.replaceImageBackgrounds);
+}
+
 interface WatchedRoot {
     filters: SVGSVGElement | null;
     cutouts: Set<string>;
@@ -249,7 +253,7 @@ const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
 
 // There is no ink in an opaque image, but an object could be cut out
 function canUseOpaqueImage(pixelsCount: number) {
-    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && areCutoutsAllowed();
+    return pixelsCount <= MAX_CUTOUT_PIXELS_COUNT && areCutoutsAllowed(currentTheme!);
 }
 
 const MAX_SAMPLES_COUNT = 8;
@@ -287,7 +291,7 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
         await loadImage(await readResponseAsDataURL(new Response(blob))) :
         // This decodes the image without blocking the page
         await createImageBitmap(blob, {resizeWidth: width, resizeHeight: height, resizeQuality: 'medium'});
-    return {image, canHaveCutout: isStillImage(header) && areCutoutsAllowed()};
+    return {image, canHaveCutout: isStillImage(header) && areCutoutsAllowed(currentTheme!)};
 }
 
 const MAX_ANALYSIS_PIXELS_COUNT = 512 * 256;
@@ -311,7 +315,7 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
     try {
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
         if (isLocal || isFirefox || (isReadable && isFast)) {
-            const analysis = await analyzeElement(image, width, height, areCutoutsAllowed());
+            const analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
             // Otherwise another image could be loaded while waiting
             if (image.currentSrc === url) {
                 return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
@@ -461,12 +465,12 @@ interface Placement {
 let placements = new WeakMap<HTMLImageElement, Placement | null>();
 
 function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
-    if (analysis?.ink) {
+    if (analysis?.ink && currentTheme!.correctDiagrams) {
         // The element can be wider than the image ("object-fit: contain")
         const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
         image.setAttribute(INK_ATTR, getInkFilterName(analysis.ink, imageWidth));
         insertInkFilters(image);
-    } else if (analysis?.cutout && aspectRatio && canHideFill(analysis.cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed()) {
+    } else if (analysis?.cutout && aspectRatio && canHideFill(analysis.cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!)) {
         image.setAttribute(CUTOUT_ATTR, getCutoutId(url, analysis.cutout, aspectRatio));
         insertCutoutFilter(image);
     } else {
@@ -504,7 +508,8 @@ function createImageChecker() {
             return null;
         }
         const aspectRatio = hasPicture || isOverVisibleImage(image, backdrops) ? null : getCutoutAspectRatio(image, rect);
-        return aspectRatio || !matchesPath(image.currentSrc, jpegRegex) ? {rect, aspectRatio, surfaceColor} : null;
+        const canHaveInk = currentTheme!.correctDiagrams && !matchesPath(image.currentSrc, jpegRegex);
+        return aspectRatio || canHaveInk ? {rect, aspectRatio, surfaceColor} : null;
     };
 
     // Returns null if there is nothing to wait for
@@ -627,7 +632,7 @@ function watchImagesInside(node: Element | Document | ShadowRoot) {
 }
 
 export function watchForImages(root: Document | ShadowRoot): void {
-    if (currentTheme?.mode !== 1) {
+    if (!currentTheme || !canChangeImages(currentTheme)) {
         return;
     }
     if (!visibilityObserver) {
@@ -649,8 +654,13 @@ export function watchForImages(root: Document | ShadowRoot): void {
 }
 
 export function updateImageInkTheme(theme: Theme): void {
+    const optionsChanged = currentTheme != null && (
+        theme.correctDiagrams !== currentTheme.correctDiagrams ||
+        theme.replaceImageBackgrounds !== currentTheme.replaceImageBackgrounds
+    );
     currentTheme = theme;
-    if (theme.mode !== 1) {
+    // The analyses depend on the options, so all images are checked again when the roots are watched again
+    if (optionsChanged || !canChangeImages(theme)) {
         removeImageInk();
     }
     watchedRoots.forEach(({filters, cutouts}) => {

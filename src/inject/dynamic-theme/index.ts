@@ -223,7 +223,7 @@ function getInversionStyleValue(): string {
     const buildGroupRules = (media: string): string[] => {
         const group: string[] = [];
         const configSelectors = media === '' && fixes && Array.isArray(fixes.invert) ? fixes.invert : [];
-        const filterSelectors = mediaFilterSelectors.get(media);
+        const filterSelectors = theme!.correctIconsAndBackdrops ? mediaFilterSelectors.get(media) : undefined;
 
         if (configSelectors.length > 0 || (filterSelectors && filterSelectors.invert.size > 0)) {
             buildInversionRules(group, configSelectors, filterSelectors, theme!);

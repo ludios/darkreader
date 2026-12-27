@@ -331,6 +331,36 @@ describe('IMAGE ANALYSIS', () => {
         expect(info.lightness).toBe(1);
     });
 
+    it('should only change gradients if the correction of icons and backdrops is off', async () => {
+        container.innerHTML = multiline(
+            '<style>',
+            getSVGImageCSS(images.darkTransparentIcon, 16, 16, 'i'),
+            `    h1 { background-image: url('data:image/svg+xml;utf8,${images.largeLightImage.replaceAll('\n', '')}'), linear-gradient(red, white); }`,
+            '</style>',
+            '<h1>Dark icon <i></i></h1>',
+        );
+        const icon = container.querySelector('i')!;
+        const heading = container.querySelector('h1')!;
+        const iconImage = getComputedStyle(icon).backgroundImage;
+        const [headingImage] = getComputedStyle(heading).backgroundImage.split(', linear-gradient');
+        const isIconChanged = () => getComputedStyle(icon).backgroundImage !== iconImage;
+
+        createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+        await timeout(100);
+        expect(isIconChanged()).toBeFalse();
+        expect(getComputedStyle(heading).backgroundImage).toBe(`${headingImage}, linear-gradient(rgb(204, 0, 0), rgb(0, 0, 0))`);
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        for (let i = 0; i < 40 && !isIconChanged(); i++) {
+            await timeout(50);
+        }
+        const info = await getBgImageInfo(getComputedStyle(icon).backgroundImage);
+        expect(info.lightness).toBe(1);
+
+        createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+        expect(isIconChanged()).toBeFalse();
+    });
+
     it('should handle background-image with URL and gradient', async () => {
         container.innerHTML = multiline(
             '<style>',
@@ -510,6 +540,33 @@ describe('IMAGE ANALYSIS', () => {
             await waitForEvent('__darkreader__test__asyncQueueComplete');
             const filter = getComputedStyle(container.querySelector('i')!).filter;
             expect(filter).toBe('invert(1) hue-rotate(180deg) contrast(0.9)');
+        });
+
+        it('should remove filters when the correction of icons and backdrops is turned off', async () => {
+            container.innerHTML = multiline(
+                '<style>',
+                `    :root { --icon: url("${darkURL}"); }`,
+                `    i { background: url("${darkURL}") no-repeat; }`,
+                '    b { background: var(--icon) no-repeat; }',
+                '</style>',
+                '<h1>Icons <i></i> <b></b></h1>',
+            );
+            const getFilters = () => ['i', 'b'].map((selector) => getComputedStyle(container.querySelector(selector)!).filter);
+            const waitForFilters = async () => {
+                for (let i = 0; i < 40 && getFilters().includes('none'); i++) {
+                    await timeout(50);
+                }
+                expect(getFilters()).not.toContain('none');
+            };
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForFilters();
+
+            createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+            await timeout(100);
+            expect(getFilters()).toEqual(['none', 'none']);
+
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForFilters();
         });
 
         it('should not apply filters to light icons', async () => {

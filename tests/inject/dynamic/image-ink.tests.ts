@@ -568,6 +568,30 @@ describe('IMAGE CUTOUT', () => {
         expect(getComputedStyle(image).filter).toBe('none');
     });
 
+    it('should follow the options of the theme', async () => {
+        const plot = addImage(svgToDataURL(images.plot));
+        const object = addImage(product);
+        createOrUpdateDynamicTheme({...theme, correctDiagrams: false}, null, false);
+        await waitForCutouts(object);
+        await timeout(100);
+        expect(getComputedStyle(plot).filter).toBe('none');
+
+        createOrUpdateDynamicTheme({...theme, replaceImageBackgrounds: false}, null, false);
+        await waitForInk(plot);
+        await timeout(100);
+        expect(getComputedStyle(object).filter).toBe('none');
+
+        createOrUpdateDynamicTheme({...theme, correctDiagrams: false, replaceImageBackgrounds: false}, null, false);
+        await timeout(100);
+        expect(getComputedStyle(plot).filter).toBe('none');
+        expect(getComputedStyle(object).filter).toBe('none');
+        expect(document.querySelector('.darkreader--ink')).toBeNull();
+
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(plot);
+        await waitForCutouts(object);
+    });
+
     it('should work if the page blocks workers', async () => {
         const NativeWorker = window.Worker;
         let blockedWorkersCount = 0;

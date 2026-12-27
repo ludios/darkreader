@@ -69,6 +69,7 @@ export const themeCacheKeys: Array<keyof Theme> = [
     'darkSchemeTextColor',
     'lightSchemeBackgroundColor',
     'lightSchemeTextColor',
+    'correctIconsAndBackdrops',
 ];
 extendThemeCacheKeys(themeCacheKeys);
 
