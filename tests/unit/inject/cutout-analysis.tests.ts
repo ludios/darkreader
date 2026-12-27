@@ -214,6 +214,14 @@ test('Finds the background behind the shadow inside of a ring', () => {
     expect(createRing(RED, 28).getOpacity([50, 20])[0]).toBeLessThan(100);
     // The shading of a white object
     expect(createRing([205, 205, 205]).getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
+    // A white object with a dark edge at the hole
+    const handle = createImage((x, y) => {
+        const radius = Math.hypot(x - 50, y - 40);
+        const shade = radius > 38 ? 255 : radius > 26 ? 225 : radius > 24 ? 60 : 255 - 3 * Math.max(0, radius - 12);
+        return [shade, shade, shade];
+    });
+    expect(handle.getOpacity([50, 40], [50, 8])).toEqual([0, 255]);
+    expect(handle.getOpacity([50, 20])[0]).toBeLessThan(100);
     // The highlight on a black object
     const ball = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);

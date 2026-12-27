@@ -739,13 +739,11 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     return shades;
 }
 
-// Much of the outline of a shadow is next to the fill
-function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {averages, isGrainy, findShade}: ShadeFinder, holeShades: number[]) {
+// Much of the outline of a shadow is next to the fill.
+// Sets the shadows to 3, which those in holes already are, and to 1 and 2 where one could be
+function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {averages, isGrainy, findShade}: ShadeFinder, holeShades: number[], shadows: Uint8Array) {
     const {width, height, differences, unfilled, queue} = grid;
     const offsets = [-1, 1, -width, width];
-    // 3 in shadows, 1 and 2 where one could be
-    const shadows = new Uint8Array(width * height);
-    holeShades.forEach((i) => shadows[i] = 3);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] === 3;
     const objectArea = unfilled.reduce((count, i) => count + Number(states[i] !== FILLED), 0);
 
@@ -842,7 +840,6 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
     }
     const smoothPixels = findShades(around, REFLECTION, (i) => isReflection[i] === 1 && !isGrainy(i));
     findShades(shadowPixels.concat(smoothPixels), REMAINDER);
-    return shadows;
 }
 
 // The pixels at the edge of the object are mixed with the fill. Compares them with those behind to find out how much
@@ -1059,9 +1056,12 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const {kinds, labelsCount} = objects;
     const shadeFinder = createShadeFinder(grid, states, kinds, fill);
     const holeShades = fillHoles(grid, states, kinds, gaps, shadeFinder);
+    const shadows = new Uint8Array(pixelsCount);
+    holeShades.forEach((i) => shadows[i] = 3);
     // The shading of white objects and faces looks like a shadow, and losing a part of it is worse than keeping a shadow
-    const canHaveShadows = !isWhite && faces.length === 0;
-    const shadows = canHaveShadows ? findShadows(grid, states, kinds, shadeFinder, holeShades) : new Uint8Array(pixelsCount);
+    if (!isWhite && faces.length === 0) {
+        findShadows(grid, states, kinds, shadeFinder, holeShades, shadows);
+    }
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
 
     let objectCount = 0;
