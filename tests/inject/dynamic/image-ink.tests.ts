@@ -618,21 +618,29 @@ describe('IMAGE CUTOUT', () => {
 
     it('should handle an image that is moved to another root while its filter is loading', async () => {
         const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+        shadowRoot.innerHTML = '<style>.box { padding: 5px; }</style>';
         const otherImage = addImage(product, shadowRoot);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(otherImage);
-        const image = addImage(createPNG(['white', 0, 0, 100, 80], ['red', 20, 10, 60, 58]));
+        const images = [57, 58].map((height) => addImage(createPNG(['white', 0, 0, 100, 80], ['red', 20, 10, 60, height])));
+        const [image, imageInBox] = images;
+        imageInBox.classList.add('box');
         const observer = new MutationObserver(() => {
-            if (document.querySelector('[id^="darkreader-cutout-"]')) {
+            if (document.querySelectorAll('[id^="darkreader-cutout-"]').length === 2) {
                 observer.disconnect();
-                shadowRoot.append(image);
+                shadowRoot.append(...images);
             }
         });
         observer.observe(document.documentElement, {childList: true, subtree: true});
-        await waitForCutouts(image);
-        await timeout(50);
+        try {
+            await waitForCutouts(image);
+            await timeout(100);
+        } finally {
+            observer.disconnect();
+        }
         expect(image.getRootNode()).toBe(shadowRoot);
         expect(getCutoutFilter(image)).not.toBeNull();
+        expect(imageInBox.hasAttribute(CUTOUT_ATTR)).toBe(false);
     });
 
     it('should replace the filters of a previous version of the extension', async () => {

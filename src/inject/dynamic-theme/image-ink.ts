@@ -565,9 +565,15 @@ async function changeImage(image: HTMLImageElement, url: string, placement: Plac
     const {ink, cutout} = getAllowedChange(placement, analysis);
     const cutoutId = cutout && getCutoutId(url, cutout, aspectRatio!);
     if (cutoutId) {
+        const root = image.getRootNode();
         await insertCutoutFilter(image, cutoutId);
         // The page can also have blocked the filter
         if (isOutdated() || !areCutoutsAllowed(currentTheme!)) {
+            return;
+        }
+        if (image.getRootNode() !== root) {
+            // Another root has no such filter, and can have other styles
+            queueImage(image);
             return;
         }
     }
@@ -579,8 +585,6 @@ async function changeImage(image: HTMLImageElement, url: string, placement: Plac
         insertInkFilters(image);
     } else if (cutoutId) {
         image.setAttribute(CUTOUT_ATTR, cutoutId);
-        // The image could have been moved to another root while the filter was loading
-        insertCutoutFilter(image, cutoutId);
     }
 }
 
