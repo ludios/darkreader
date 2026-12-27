@@ -45,6 +45,7 @@ Bug fixes:
 - Switching between dark and light mode also updates SVG logos.
 - The brightness, contrast, sepia and grayscale sliders also change images that site fixes invert, and the theme color of the page, as soon as you release them.
 - Fewer wrong colors after a page deletes or reorders its CSS rules, or loads its CSS variables late.
+- Thin lines and faint boxes on pages that are dark already, such as x.com, don't disappear anymore, and neither do the borders of websites made with Tailwind 4.
 
 This fork isn't in any extension store. To install it, run `npm install` and `npm run build` with Node.js 22 or later, then:
 
