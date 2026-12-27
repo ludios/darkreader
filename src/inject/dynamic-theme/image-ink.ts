@@ -746,15 +746,17 @@ interface WatchedImage {
 
 let watchedImages = new WeakMap<HTMLImageElement, WatchedImage>();
 
-function getURLWithoutSizes(url: string) {
-    // Longer numbers are IDs
-    return url.replace(/\d{2,}/g, (number) => number.length > 4 ? number : '');
-}
-
-// Shops often show a small image until a larger one is loaded, which only has other numbers in its URL
+// Shops often show a small image until a larger one is loaded. Only the numbers for the size differ in their URLs,
+// and at least one of the images has exactly that width or height
 function isOtherSize({url, width, height}: WatchedImage, {currentSrc, naturalWidth, naturalHeight}: HTMLImageElement) {
-    const isScaled = naturalWidth !== width && Math.abs((naturalWidth * height) / (naturalHeight * width) - 1) < 0.02;
-    return isScaled && getURLWithoutSizes(url) === getURLWithoutSizes(currentSrc);
+    const hasSameProportions = Math.abs((naturalWidth * height) / (naturalHeight * width) - 1) < 0.02;
+    if (!hasSameProportions || !url.startsWith('http') || !currentSrc.startsWith('http')) {
+        return false;
+    }
+    const [parts, newParts] = [url, currentSrc].map((url) => url.split(/(\d+)/));
+    return parts.length === newParts.length && parts.every((part, i) => {
+        return part === newParts[i] || [width, height].includes(Number(part)) || [naturalWidth, naturalHeight].includes(Number(newParts[i]));
+    });
 }
 
 function watchImage(image: HTMLImageElement) {

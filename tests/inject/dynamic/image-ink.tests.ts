@@ -689,19 +689,19 @@ describe('IMAGE CUTOUT', () => {
 
         const replace = async (url: string) => {
             const id = image.getAttribute(CUTOUT_ATTR);
-            image.src = url;
-            await new Promise((resolve) => image.addEventListener('load', resolve, {once: true}));
             let isKept = true;
-            await waitFor(() => {
-                isKept = isKept && image.hasAttribute(CUTOUT_ATTR);
-                return image.hasAttribute(CUTOUT_ATTR) && image.getAttribute(CUTOUT_ATTR) !== id;
-            });
+            const observer = new MutationObserver(() => isKept = isKept && image.hasAttribute(CUTOUT_ATTR));
+            observer.observe(image, {attributeFilter: [CUTOUT_ATTR]});
+            image.src = url;
+            await waitFor(() => image.hasAttribute(CUTOUT_ATTR) && image.getAttribute(CUTOUT_ATTR) !== id);
+            observer.disconnect();
             return isKept;
         };
         expect(await replace(getScalableURL('red', 200))).toBe(true);
         expect(image.naturalWidth).toBe(200);
         expect(await replace(getScalableURL('blue', 100))).toBe(false);
-        expect(await replace(getScalableURL('red', 100))).toBe(false);
+        expect(await replace(`${getScalableURL('red', 100)}&product=1234`)).toBe(false);
+        expect(await replace(`${getScalableURL('red', 200)}&product=5678`)).toBe(false);
     });
 
     it('should follow the options of the theme', async () => {
