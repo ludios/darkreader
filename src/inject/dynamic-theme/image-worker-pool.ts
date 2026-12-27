@@ -58,6 +58,10 @@ function adjustTasksCount(duration: number) {
         Math.min(MAX_WORKERS_COUNT, maxTasksCount + 1 / maxTasksCount);
 }
 
+export function getMaxTasksCount(): number {
+    return areWorkersBlocked ? 1 : Math.floor(maxTasksCount);
+}
+
 function startWorker() {
     workerURL = workerURL ?? URL.createObjectURL(new Blob([workerSource], {type: 'text/javascript'}));
     const worker = new Worker(workerURL);
@@ -77,7 +81,7 @@ function startWorker() {
 }
 
 function runTasks() {
-    while (waitingTasks.length > startingWorkers.size && startingWorkers.size + busyWorkers.size < Math.floor(maxTasksCount)) {
+    while (waitingTasks.length > startingWorkers.size && startingWorkers.size + busyWorkers.size < getMaxTasksCount()) {
         const worker = idleWorkers.pop();
         if (!worker) {
             startWorker();

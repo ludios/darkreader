@@ -458,6 +458,56 @@ describe('IMAGE CUTOUT', () => {
         }
     });
 
+    it('should change images before they are scrolled into view', async () => {
+        container.innerHTML = multiline(
+            '<div style="height: 500vh"></div>',
+            `<img src="${product}">`,
+            '<div style="height: 500px; overflow: auto">',
+            `    <div style="height: 2000px"></div><img src="${product}">`,
+            '</div>',
+            '<div style="height: 1000vh"></div>',
+            `<img src="${product}">`,
+        );
+        const [distant, scrolled, tooDistant] = container.querySelectorAll('img');
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(distant, scrolled);
+        await timeout(100);
+        expect(tooDistant.hasAttribute(CUTOUT_ATTR)).toBe(false);
+        tooDistant.scrollIntoView();
+        await waitForCutouts(tooDistant);
+        scrollTo(0, 0);
+    });
+
+    it('should check distant images again when they get near', async () => {
+        container.innerHTML = `<div style="height: 500vh"></div><img src="${product}" style="filter: blur(5px)">`;
+        const image = container.querySelector('img')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForPreviousImages();
+        image.style.filter = '';
+        await timeout(100);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(false);
+        image.scrollIntoView();
+        await waitForCutouts(image);
+        scrollTo(0, 0);
+    });
+
+    it('should restore distant images that turn out to be over a picture', async () => {
+        container.innerHTML = multiline(
+            '<div style="height: 500vh"></div>',
+            '<div style="position: relative">',
+            `    <img src="${product}" style="left: 0; position: absolute">`,
+            '</div>',
+        );
+        const image = container.querySelector('img')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        const picture = addImage(svgToDataURL(images.opaquePlot), image.parentElement!);
+        await waitFor(() => picture.complete);
+        image.scrollIntoView();
+        await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
+        scrollTo(0, 0);
+    });
+
     it('should not override an important filter', async () => {
         const image = addImage(product);
         image.classList.add('original');

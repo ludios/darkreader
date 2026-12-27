@@ -10,7 +10,7 @@ import {logInfo, logWarn} from '../utils/log';
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import type {ImageAnalysis} from './image-analysis';
 import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
-import {analyzeInWorker, stopImageWorkers} from './image-worker-pool';
+import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
 import {modifyForegroundColor} from './modify-colors';
@@ -428,9 +428,18 @@ function isOverVisibleImage(image: HTMLImageElement, backdrops: Backdrop[]) {
     return backdrops.some(({element}) => element !== image && (element.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) ?? true));
 }
 
+function isChanged(image: HTMLImageElement) {
+    return image.hasAttribute(INK_ATTR) || image.hasAttribute(CUTOUT_ATTR);
+}
+
+function restoreImage(image: Element) {
+    image.removeAttribute(INK_ATTR);
+    image.removeAttribute(CUTOUT_ATTR);
+}
+
 function shouldIgnoreImage(image: HTMLImageElement) {
-    // An image that has a filter is changed by the page or by a site fix
-    return !image.currentSrc || getComputedStyle(image).filter !== 'none';
+    // An image that has another filter is changed by the page or by a site fix
+    return !image.currentSrc || (!isChanged(image) && getComputedStyle(image).filter !== 'none');
 }
 
 function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageWidth: number) {
@@ -441,24 +450,48 @@ function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageW
     return String(INK_BLURS.find((blur) => thickness <= blur * MAX_THICKNESS_TO_BLUR) ?? INK_BLURS.at(-1));
 }
 
-function onImagesVisible(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
+interface Placement {
+    rect: DOMRect;
+    // It's null if nothing can be cut out
+    aspectRatio: string | null;
+    surfaceColor: RGBA | null;
+}
+
+// Results of the latest checks
+let placements = new WeakMap<HTMLImageElement, Placement | null>();
+
+function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
+    if (analysis?.ink) {
+        // The element can be wider than the image ("object-fit: contain")
+        const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
+        image.setAttribute(INK_ATTR, getInkFilterName(analysis.ink, imageWidth));
+        insertInkFilters(image);
+    } else if (analysis?.cutout && aspectRatio && canHideFill(analysis.cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed()) {
+        image.setAttribute(CUTOUT_ATTR, getCutoutId(url, analysis.cutout, aspectRatio));
+        insertCutoutFilter(image);
+    } else {
+        restoreImage(image);
+    }
+}
+
+// The styles and positions that it reads are cached, so it has to be used at once
+function createImageChecker() {
     const surroundingsCache = new Map<Element, Surroundings>();
     const backdropsCache = new Map<Node, Backdrop[]>();
-    entries.filter(({isIntersecting}) => isIntersecting).forEach(({target}) => {
-        observer.unobserve(target);
-        const image = target as HTMLImageElement;
-        const url = image.currentSrc;
+
+    // Returns null if the image has to stay as it is
+    const getPlacement = (image: HTMLImageElement): Placement | null => {
         if (shouldIgnoreImage(image)) {
-            return;
+            return null;
         }
 
         const {isDark, isInverted, surface, surfaceColor, hasPicture} = getSurroundings(image, surroundingsCache);
         if (!isDark && !isReadyStateComplete()) {
             // The style that makes the background dark can still be loading
-            addReadyStateCompleteListener(() => visibilityObserver?.observe(image));
+            addReadyStateCompleteListener(() => distanceObserver?.observe(image));
         }
         if (!isDark || isInverted) {
-            return;
+            return null;
         }
 
         const root = image.getRootNode() as Document | ShadowRoot;
@@ -468,34 +501,94 @@ function onImagesVisible(entries: IntersectionObserverEntry[], observer: Interse
         const rect = image.getBoundingClientRect();
         const backdrops = getBackdropsAt(rect, surface, backdropsCache.get(root)!);
         if (isInsideBackdrop(rect, backdrops)) {
-            return;
+            return null;
         }
         const aspectRatio = hasPicture || isOverVisibleImage(image, backdrops) ? null : getCutoutAspectRatio(image, rect);
-        if (!aspectRatio && matchesPath(url, jpegRegex)) {
-            return;
-        }
+        return aspectRatio || !matchesPath(image.currentSrc, jpegRegex) ? {rect, aspectRatio, surfaceColor} : null;
+    };
 
-        // The theme could be removed while waiting
-        const isOutdated = () => image.currentSrc !== url || observer !== visibilityObserver;
-        getAnalysis(image, url).then((analysis) => {
-            if (!analysis || isOutdated()) {
-                return;
-            }
-            const {ink, cutout} = analysis;
-            if (ink) {
-                // The element can be wider than the image ("object-fit: contain")
-                const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
-                image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
-                insertInkFilters(image);
-            } else if (cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed()) {
-                image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, aspectRatio));
-                insertCutoutFilter(image);
+    // Returns null if there is nothing to wait for
+    return (image: HTMLImageElement): Promise<void> | null => {
+        const url = image.currentSrc;
+        const placement = getPlacement(image);
+        placements.set(image, placement);
+        if (!placement) {
+            restoreImage(image);
+            return null;
+        }
+        return getAnalysis(image, url).then((analysis) => {
+            // The theme could be removed while waiting
+            if (image.currentSrc === url && placements.get(image) === placement) {
+                changeImage(image, url, placement, analysis);
             }
         });
+    };
+}
+
+let distanceObserver: IntersectionObserver | null = null;
+let visibilityObserver: IntersectionObserver | null = null;
+// Images that the user could scroll to. They are checked when the page has nothing else to do, and again when
+// they get near, as the page could have changed by then
+const distantImages = new Set<HTMLImageElement>();
+const analyzedDistantImages = new Set<HTMLImageElement>();
+let isWaitingForIdle = false;
+
+function takeIntersectingImages(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
+    const images = entries.filter(({isIntersecting}) => isIntersecting).map(({target}) => target as HTMLImageElement);
+    images.forEach((image) => observer.unobserve(image));
+    return images;
+}
+
+function onImagesDistant(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
+    takeIntersectingImages(entries, observer).forEach((image) => {
+        distantImages.add(image);
+        visibilityObserver!.observe(image);
+    });
+    checkDistantImages();
+}
+
+function onImagesNear(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
+    const checkImage = createImageChecker();
+    takeIntersectingImages(entries, observer).forEach((image) => {
+        distantImages.delete(image);
+        checkImage(image);
     });
 }
 
-let visibilityObserver: IntersectionObserver | null = null;
+function onIdle(callback: (hasTime: () => boolean) => void) {
+    if (typeof requestIdleCallback === 'function') {
+        requestIdleCallback((deadline) => callback(() => deadline.timeRemaining() > 0));
+    } else {
+        setTimeout(() => callback(() => true), 100);
+    }
+}
+
+function checkDistantImages() {
+    if (isWaitingForIdle || distantImages.size === 0 || analyzedDistantImages.size >= getMaxTasksCount()) {
+        return;
+    }
+    isWaitingForIdle = true;
+    onIdle((hasTime) => {
+        isWaitingForIdle = false;
+        const checkImage = createImageChecker();
+        for (const image of distantImages) {
+            if (!hasTime() || analyzedDistantImages.size >= getMaxTasksCount()) {
+                break;
+            }
+            distantImages.delete(image);
+            const analysis = checkImage(image);
+            if (analysis) {
+                analyzedDistantImages.add(image);
+                analysis.finally(() => {
+                    analyzedDistantImages.delete(image);
+                    checkDistantImages();
+                });
+            }
+        }
+        checkDistantImages();
+    });
+}
+
 let stopWatchingForBlockedCutouts: (() => void) | null = null;
 let watchedURLs = new WeakMap<HTMLImageElement, string>();
 
@@ -506,11 +599,11 @@ function watchImage(image: HTMLImageElement) {
     }
     if (watchedURLs.get(image) !== image.currentSrc) {
         watchedURLs.set(image, image.currentSrc);
-        image.removeAttribute(INK_ATTR);
-        image.removeAttribute(CUTOUT_ATTR);
+        restoreImage(image);
         // An observer only reports the elements that it doesn't know
         visibilityObserver.unobserve(image);
-        visibilityObserver.observe(image);
+        distanceObserver!.unobserve(image);
+        distanceObserver!.observe(image);
     // The image could be moved from another root, or inserted again by a page that removed everything
     } else if (image.hasAttribute(INK_ATTR)) {
         insertInkFilters(image);
@@ -538,7 +631,8 @@ export function watchForImages(root: Document | ShadowRoot): void {
         return;
     }
     if (!visibilityObserver) {
-        visibilityObserver = new IntersectionObserver(onImagesVisible, {rootMargin: '100%'});
+        distanceObserver = new IntersectionObserver(onImagesDistant, {rootMargin: '1000%', scrollMargin: '1000%'});
+        visibilityObserver = new IntersectionObserver(onImagesNear, {rootMargin: '100%', scrollMargin: '100%'});
         // In Chrome, the policy of the page isn't for the URLs that an extension sets
         stopWatchingForBlockedCutouts = isFirefox ? watchForBlockedCutouts(removeCutouts) : null;
     }
@@ -575,8 +669,7 @@ export function removeImageInkInRoot(root: Document | ShadowRoot): void {
         watchedRoots.get(root)!.filters?.remove();
         watchedRoots.delete(root);
         root.querySelectorAll(`[${INK_ATTR}], [${CUTOUT_ATTR}]`).forEach((image) => {
-            image.removeAttribute(INK_ATTR);
-            image.removeAttribute(CUTOUT_ATTR);
+            restoreImage(image);
             watchedURLs.delete(image as HTMLImageElement);
         });
     }
@@ -585,10 +678,15 @@ export function removeImageInkInRoot(root: Document | ShadowRoot): void {
 export function stopWatchingForImages(): void {
     watchedRoots.forEach((_, root) => stopWatchingRoot(root));
     watchedRoots.clear();
+    distanceObserver?.disconnect();
+    distanceObserver = null;
     visibilityObserver?.disconnect();
     visibilityObserver = null;
+    distantImages.clear();
+    analyzedDistantImages.clear();
     stopWatchingForBlockedCutouts?.();
     watchedURLs = new WeakMap();
+    placements = new WeakMap();
     readingQueue.stop();
     stopImageWorkers();
     waitingImages.splice(0);
