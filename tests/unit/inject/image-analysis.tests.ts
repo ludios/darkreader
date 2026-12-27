@@ -5,10 +5,16 @@ import {IMAGE_ANALYSIS_VERSION} from '../../../src/inject/dynamic-theme/image-an
 
 test('The version changes together with the analysis', () => {
     const hash = createHash('sha256');
-    ['inject/dynamic-theme/cutout-analysis.ts', 'inject/dynamic-theme/image-analysis.ts', 'inject/dynamic-theme/ink-analysis.ts', 'utils/png.ts'].forEach((file) => {
+    [
+        'inject/dynamic-theme/cutout-analysis.ts',
+        'inject/dynamic-theme/image-analysis.ts',
+        'inject/dynamic-theme/ink-analysis.ts',
+        'offscreen/object-model.ts',
+        'utils/png.ts',
+    ].forEach((file) => {
         hash.update(readFileSync(`src/${file}`));
     });
     // The results are stored for later visits. If an image could get another result now, increase
     // IMAGE_ANALYSIS_VERSION. In any case, update these two values
-    expect([IMAGE_ANALYSIS_VERSION, hash.digest('hex').slice(0, 12)]).toEqual([9, '074f1201afad']);
+    expect([IMAGE_ANALYSIS_VERSION, hash.digest('hex').slice(0, 12)]).toEqual([9, 'd9a1265e5c9f']);
 });

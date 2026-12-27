@@ -2,7 +2,7 @@
 
 The results for `<img>`s ([black lines](<Making black lines in images light.md>), [white around products](<Hiding the white around products.md>), or nothing) are kept for later visits, also after a restart. `src/background/image-cache.ts` stores them in the IndexedDB of the extension, `src/inject/dynamic-theme/image-cache.ts` asks for them, and `readOrLoadAnalysis()` in `image-ink.ts` decides what is worth storing. `refineAnalysis()` stores the cutouts [of the model](<Finding the edges of pale products with a model.md>) in addition, with " refined" at the end of the key.
 
-**After a change of the analysis, increase `IMAGE_ANALYSIS_VERSION`** in `image-analysis.ts`, also if the change is in how `image-ink.ts` reads the pixels, or how `src/background/image-cache.ts` stores the results. `tests/unit/inject/image-analysis.tests.ts` fails after every change of `image-analysis.ts`, `cutout-analysis.ts`, `ink-analysis.ts` and `png.ts`, as a reminder, but not for `image-ink.ts`; if the results stay the same (comments, speed), only update its hash.
+**After a change of the analysis, increase `IMAGE_ANALYSIS_VERSION`** in `image-analysis.ts`, also if the change is in how `image-ink.ts` reads the pixels, or how `src/background/image-cache.ts` stores the results. `tests/unit/inject/image-analysis.tests.ts` fails after every change of `image-analysis.ts`, `cutout-analysis.ts`, `ink-analysis.ts`, `object-model.ts` and `png.ts`, as a reminder, but not for `image-ink.ts`; if the results stay the same (comments, speed), only update its hash.
 
 ## How it works
 

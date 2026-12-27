@@ -4,7 +4,7 @@ const MODEL_URL = 'https://huggingface.co/PramaLLC/BEN3/resolve/65375e59851e9ce5
 const FALLBACK_URL = 'https://ludios.org/mirror/huggingface/BEN3/ben3.onnx';
 const MODEL_HASH = 'a8aee342cb7742e95cf1a3251201608e0978701c6ddc39598ca1b6fce7ccd4f3';
 // Where the file contains the width and height of the input, 1024 as 80 08. It takes any multiple of 16. With 512,
-// it's 4 times as fast and misses less small products
+// it's 4 times as fast and misses fewer small products
 const INPUT_SIZE_OFFSETS = [431727263, 431727268];
 const INPUT_SIZE = 512;
 const CACHE_NAME = 'models';
@@ -47,10 +47,14 @@ async function loadModel() {
         console.warn(err);
         return downloadModel(FALLBACK_URL);
     });
-    for (const {url} of await cache.keys()) {
-        await cache.delete(url);
+    try {
+        for (const {url} of await cache.keys()) {
+            await cache.delete(url);
+        }
+        await cache.put(MODEL_URL, new Response(model));
+    } catch (err) {
+        console.warn('Unable to store the model', err);
     }
-    await cache.put(MODEL_URL, new Response(model));
     return model;
 }
 
@@ -81,15 +85,9 @@ function resize(image: ImageData, width: number, height: number) {
     return context.getImageData(0, 0, width, height);
 }
 
-/** Returns a mask of the object: 0-255 for each pixel */
-export async function findObject(image: ImageData): Promise<Uint8Array> {
-    // The download could work the next time
+async function runModel(image: ImageData) {
     starting = starting ?? startModel();
-    const {runtime, session} = await starting.catch((err) => {
-        starting = null;
-        throw err;
-    });
-
+    const {runtime, session} = await starting;
     const {data} = resize(image, INPUT_SIZE, INPUT_SIZE);
     const pixelsCount = INPUT_SIZE ** 2;
     const input = new Float32Array(3 * pixelsCount);
@@ -111,4 +109,15 @@ export async function findObject(image: ImageData): Promise<Uint8Array> {
         mask.data[4 * i + 3] = 255;
     }
     return resize(mask, image.width, image.height).data.filter((_, i) => i % 4 === 0) as unknown as Uint8Array;
+}
+
+/** Returns a mask of the object: 0-255 for each pixel */
+export async function findObject(image: ImageData): Promise<Uint8Array> {
+    try {
+        return await runModel(image);
+    } catch (err) {
+        // The next time, the download could work, or the graphics card could be back
+        starting = null;
+        throw err;
+    }
 }
