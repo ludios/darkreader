@@ -558,7 +558,7 @@ export function getBgImageModifier(
             const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
             const baseURL = (parentStyleSheet && parentStyleSheet.href) ?
                 getCSSBaseBath(parentStyleSheet.href) :
-                ownerNode?.baseURI || location.origin;
+                ownerNode?.baseURI || document.baseURI;
             url = getAbsoluteURL(baseURL, url);
 
             async function modifyURL(theme: Theme, onWaitForSelector: (selector: string, resolve: () => void) => void): Promise<string | null> {

@@ -361,6 +361,23 @@ describe('IMAGE ANALYSIS', () => {
         expect(isIconChanged()).toBeFalse();
     });
 
+    it('should resolve URLs in inline styles against the document', async () => {
+        const base = document.createElement('base');
+        base.href = '/nested/';
+        document.head.append(base);
+        document.body.style.backgroundImage = 'url("icon.svg")';
+        const backgroundImage = getComputedStyle(document.body).backgroundImage;
+        try {
+            expect(backgroundImage).toContain('/nested/icon.svg');
+            createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+            expect(getComputedStyle(document.body).backgroundImage).toBe(backgroundImage);
+        } finally {
+            removeDynamicTheme();
+            document.body.removeAttribute('style');
+            base.remove();
+        }
+    });
+
     it('should handle background-image with URL and gradient', async () => {
         container.innerHTML = multiline(
             '<style>',
