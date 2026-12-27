@@ -1072,9 +1072,6 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
     const isObject = (i: number) => mask[i] >= 128;
     const isLabel = (i: number) => kinds[i] === LABEL;
     const isVisible = (i: number) => opacity[i] >= 128 && !isLabel(i);
-    if (!grid.unfilled.some(isObject)) {
-        return;
-    }
     // Thin objects look like text, e.g. screws
     const labels = Array.from(grid.unfilled).filter(isLabel);
     forEachPiece(grid, labels, isObject, (pixels) => {
@@ -1331,8 +1328,10 @@ export function analyzeCutout(
         return null;
     }
 
+    const mask = objectMask ? addMargin(objectMask, imageWidth, imageHeight) : null;
+    const hasMask = mask !== null && grid.unfilled.some((i) => mask[i] >= 128);
     // The faint edges were those of a shadow. A mask is better than both ways
-    if (isLight && !isWhite && !objectMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
+    if (isLight && !isWhite && !hasMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
         const details = analyzeCutout(imageData, imageWidth, imageHeight, undefined, false);
         if (details) {
             return {...details, isLight};
@@ -1340,8 +1339,8 @@ export function analyzeCutout(
     }
     if (isLight) {
         addOutline(grid, border, opacity, (i) => !isBackground(i) && kinds[i] !== LABEL, (i) => states[i] !== OUTSIDE && shadows[i] === 0 && kinds[i] !== LABEL);
-        if (objectMask) {
-            applyObjectMask(grid, opacity, addMargin(objectMask, imageWidth, imageHeight), kinds);
+        if (hasMask) {
+            applyObjectMask(grid, opacity, mask, kinds);
         }
     }
 

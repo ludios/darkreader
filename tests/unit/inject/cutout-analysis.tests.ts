@@ -738,6 +738,14 @@ describe('With the mask of a model', () => {
         const drawing: Drawing = [[60, 60, 80, 80, [248, 248, 248]]];
         const points: Array<[number, number]> = [[40, 100], [61, 100], [100, 100]];
         expect(analyze(drawing, []).getOpacity(...points)).toEqual([0, 255, 255]);
+
+        // The shadow has more faint edges than the object, which then gets no outline
+        const drawStripes = (x: number): Color => {
+            const shade = 255 - ([6, 14, 20, 14, 6][x % 8] ?? 0);
+            return [shade, shade, shade];
+        };
+        const drawingWithShadow: Drawing = [[50, 50, 100, 70, RED], [95, 42, 10, 8, PALE], [50, 120, 100, 40, drawStripes]];
+        expect(analyze(drawingWithShadow, []).getOpacity([100, 40], [100, 46], [100, 100])).toEqual([0, 255, 255]);
     });
 
     test('Ignores an uncertain mask in the background', () => {
