@@ -770,6 +770,21 @@ describe('IMAGE CACHE', () => {
         expect(writtenKeys.filter((key) => key.includes(`id=${id}`))).toEqual([`${urls[0]} 100x80`]);
     });
 
+    it('should not analyze images after the theme was removed', async () => {
+        const image = addImage('');
+        image.crossOrigin = 'anonymous';
+        image.src = getURL(images.plot, Math.random());
+        const {sendMessage} = chrome.runtime;
+        (chrome.runtime as any).sendMessage = (message: any, callback: any) => {
+            removeDynamicTheme();
+            sendMessage(message, callback);
+        };
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitFor(() => image.complete);
+        await timeout(1500);
+        expect(writtenKeys.filter((key) => key.startsWith(image.src))).toEqual([]);
+    });
+
     it('should analyze the image if the background page fails', async () => {
         (chrome.runtime as any).sendMessage = () => {
             throw new Error('Extension context invalidated');

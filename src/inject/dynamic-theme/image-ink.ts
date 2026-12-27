@@ -356,6 +356,10 @@ async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
     if (storedAnalysis) {
         return storedAnalysis;
     }
+    if (watchedRoots.size === 0) {
+        // The theme was removed during the lookup
+        return null;
+    }
     const canHaveCutout = areCutoutsAllowed(currentTheme!);
     const analysis = await loadAnalysis(image, url, naturalWidth, naturalHeight);
     // The theme can change while waiting. If cutouts aren't allowed, nobody has looked for one
