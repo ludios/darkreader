@@ -747,7 +747,7 @@ describe('IMAGE CACHE', () => {
         // Another spec could have analyzed an image just before
         const getWrittenKeys = () => writtenKeys.filter((key) => key.includes(`id=${id}`)).sort();
         await visit();
-        await waitFor(() => getWrittenKeys().length > 0);
+        await waitFor(() => getWrittenKeys().length === 2);
         expect(getWrittenKeys()).toEqual([getURL(images.lightPlot, id), getURL(images.plot, id)].map((url) => `${url} 100x80`).sort());
         expect(foundCount).toBe(0);
 
