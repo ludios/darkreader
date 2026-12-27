@@ -53,7 +53,7 @@ export async function readImageAnalysis(key: string): Promise<ImageAnalysis | nu
 function sendNewAnalyses() {
     const data = newAnalyses;
     newAnalyses = {};
-    if (chrome.runtime?.id) {
+    if (chrome.runtime?.id && Object.keys(data).length > 0) {
         chrome.runtime.sendMessage<MessageCStoBG>({type: MessageTypeCStoBG.WRITE_IMAGE_CACHE, data});
     }
 }
@@ -62,6 +62,8 @@ export function storeImageAnalysis(key: string, analysis: ImageAnalysis): void {
     if (canBeStored(key)) {
         if (Object.keys(newAnalyses).length === 0) {
             setTimeout(sendNewAnalyses, WRITING_DELAY);
+            // The user could leave the page before
+            addEventListener('pagehide', sendNewAnalyses, {once: true});
         }
         newAnalyses[key] = analysis;
     }
