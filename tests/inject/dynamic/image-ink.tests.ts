@@ -722,7 +722,8 @@ describe('IMAGE CUTOUT', () => {
                     callback(refinement);
                     delete (chrome.runtime as any).lastError;
                 } else {
-                    sendMessage({type, data}, callback as any);
+                    // There is none if an earlier spec stores its results now
+                    sendMessage?.({type, data}, callback as any);
                 }
             };
         });
