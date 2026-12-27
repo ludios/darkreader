@@ -3,7 +3,9 @@ import {readImageCache, writeImageCache} from '../../../src/background/image-cac
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {cleanDynamicThemeCache, createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {tryConvertDataURLToBlobSync} from '../../../src/inject/dynamic-theme/image';
 import {createCutout} from '../../../src/inject/dynamic-theme/image-analysis';
+import type {ImageAnalysis} from '../../../src/inject/dynamic-theme/image-analysis';
 import type {ImagePixels, Refinement} from '../../../src/inject/dynamic-theme/image-model';
 import {MessageTypeCStoBG} from '../../../src/utils/message';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
@@ -830,6 +832,43 @@ describe('IMAGE CUTOUT', () => {
             await timeout(200);
             expect(images.map(isRefined)).toEqual([false, false, false]);
             expect(requests.length).toBe(2);
+        });
+
+        it('should store both cutouts', async () => {
+            const file = tryConvertDataURLToBlobSync(paleProduct);
+            const product = createSVG('<rect fill="white" width="100%" height="100%" />', '<rect fill="#ececec" x="20" y="10" width="60" height="60" />');
+            const url = `${getEchoURL(product, 'image/svg+xml')}&cors=1&id=${Math.random()}`;
+            // As if the image wasn't an SVG, which could be animated
+            spyOn(window, 'fetch').and.callFake(async () => new Response(file));
+            respond = refine;
+            const stored: Record<string, ImageAnalysis> = {};
+            const refineInModel = chrome.runtime.sendMessage;
+            (chrome.runtime as any).sendMessage = ({type, data}: any, callback: (response: any) => void) => {
+                if (type === MessageTypeCStoBG.READ_IMAGE_CACHE) {
+                    callback(data.map((key: string) => stored[key] ?? null));
+                } else if (type === MessageTypeCStoBG.WRITE_IMAGE_CACHE) {
+                    Object.assign(stored, data);
+                } else {
+                    refineInModel({type, data}, callback);
+                }
+            };
+            const visit = async (refineImageCutouts: boolean) => {
+                removeDynamicTheme();
+                container.innerHTML = '';
+                const image = addImage('');
+                image.crossOrigin = 'anonymous';
+                image.src = url;
+                createOrUpdateDynamicTheme({...theme, refineImageCutouts}, null, false);
+                await waitForCutouts(image);
+                await waitFor(() => isRefined(image) === refineImageCutouts);
+                await timeout(100);
+                expect(isRefined(image)).toBe(refineImageCutouts);
+            };
+            await visit(true);
+            await waitFor(() => Object.keys(stored).length === 2);
+            await visit(false);
+            await visit(true);
+            expect(requests.length).toBe(1);
         });
     });
 });

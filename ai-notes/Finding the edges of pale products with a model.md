@@ -4,7 +4,7 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 
 ## How it works
 
-- `analyzeCutout()` reports `isLight`, which is a third of the cut-out images of shops and a tenth of ordinary products. Only these use the model. The first cutout is shown at once, and the better one replaces it (`refineImage()` in `image-ink.ts`) and is stored for later visits.
+- `analyzeCutout()` reports `isLight`, which is a third of the cut-out images of shops and a tenth of ordinary products. Only these use the model. The first cutout is shown at once, and the better one replaces it (`refineImage()` in `image-ink.ts`). Both are stored for later visits, each under its own key, so turning the option off brings back the first ones.
 - The content script sends the pixels that it has analyzed (at most 512×256) to the background page, which opens the offscreen document (`src/offscreen`) and relays them. The mask is as good as from the whole image (0.7% of the pixels differ), so nothing is downloaded again. The offscreen document closes itself after a minute, which frees the graphics memory.
 - The model is BEN3 in ONNX Runtime Web. It's downloaded once (432 MB, checked with SHA-256) from its official repository, or from the user's mirror on ludios.org if that fails, and kept in the Cache API of the extension.
 - `applyObjectMask()` combines both: the model decides about edges, holes and shadows. It misses badges ("6 Pack"), discs behind products, text and glowing lights, so what it misses stays if it's colorful or full of edges, a separate object, a large even surface in a frame (a whiteboard), or if the mask cuts through a smooth surface. Where the analysis sees background, the model has to be sure (75% and more), or there is gray haze between thin prongs.
@@ -16,7 +16,6 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 - `wasmPaths` must be `{wasm: url}`. With a prefix, ONNX Runtime looks for an `.mjs` file that the bundle doesn't need, and fails.
 - `ort.jspi.bundle.min.mjs` needs Chrome 137. The runtime adds 4.4 MB to the zip. The build silently leaves it out if `node_modules/onnxruntime-web` is missing.
 - Chrome on Linux with NVIDIA has WebGPU by default only since 147, on Wayland with a recent driver. Otherwise, `chrome://flags/#enable-unsafe-webgpu`. Without WebGPU, or if the download fails, a page keeps the first cutouts until it's reloaded or the option is turned off and on. If only one image or message fails, e.g. as the browser stopped the service worker during a download of more than 5 minutes, the page continues with the others.
-- Cutouts that were refined earlier are used even when the option is off.
 - The option is only in the new design of the popup, like the other options for images.
 
 ## Models

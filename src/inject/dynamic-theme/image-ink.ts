@@ -413,7 +413,12 @@ let refinedAnalyses = new WeakMap<ImageAnalysis, Promise<ImageAnalysis | null>>(
 
 async function refineAnalysis(image: HTMLImageElement, url: string, analysis: ImageAnalysis) {
     const {naturalWidth, naturalHeight} = image;
-    const key = `${url} ${naturalWidth}x${naturalHeight}`;
+    // The first analysis is still needed when the option is turned off
+    const key = `${url} ${naturalWidth}x${naturalHeight} refined`;
+    const storedAnalysis = await readImageAnalysis(key);
+    if (storedAnalysis) {
+        return storedAnalysis;
+    }
     const cutout = await refineCutout(async () => {
         const isNeeded = watchedRoots.size > 0 && canRefineCutouts(currentTheme!);
         const loaded = isNeeded ? await loadPixels(image, url, naturalWidth, naturalHeight) : null;
