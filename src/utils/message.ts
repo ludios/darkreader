@@ -45,6 +45,8 @@ export enum MessageTypeCStoBG {
     DARK_THEME_DETECTED = 'cs-bg-dark-theme-detected',
     DARK_THEME_NOT_DETECTED = 'cs-bg-dark-theme-not-detected',
     FETCH = 'cs-bg-fetch',
+    READ_IMAGE_CACHE = 'cs-bg-read-image-cache',
+    WRITE_IMAGE_CACHE = 'cs-bg-write-image-cache',
     DOCUMENT_CONNECT = 'cs-bg-document-connect',
     DOCUMENT_FORGET = 'cs-bg-document-forget',
     DOCUMENT_FREEZE = 'cs-bg-document-freeze',

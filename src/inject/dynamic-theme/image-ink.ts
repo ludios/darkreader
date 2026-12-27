@@ -9,6 +9,7 @@ import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import type {ImageAnalysis} from './image-analysis';
+import {readImageAnalysis, storeImageAnalysis} from './image-cache';
 import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
@@ -247,12 +248,8 @@ async function isStill(url: string) {
     if (matchesPath(url, jpegRegex)) {
         return true;
     }
-    try {
-        const response = url.startsWith('data:') ? new Response(tryConvertDataURLToBlobSync(url)) : await fetch(url, {cache: 'force-cache'});
-        return isStillImage(await readHeader(response));
-    } catch (err) {
-        return false;
-    }
+    const response = url.startsWith('data:') ? new Response(tryConvertDataURLToBlobSync(url)) : await fetch(url, {cache: 'force-cache'});
+    return isStillImage(await readHeader(response));
 }
 
 const MAX_CUTOUT_PIXELS_COUNT = isFirefox ? 1024 ** 2 : 2048 ** 2;
@@ -304,14 +301,14 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
 const MAX_ANALYSIS_PIXELS_COUNT = 512 * 256;
 const MAX_SYNC_DECODING_PIXELS_COUNT = 512 * 512;
 
-async function loadAnalysis(image: HTMLImageElement, url: string): Promise<ImageAnalysis | null> {
-    const pixelsCount = image.naturalWidth * image.naturalHeight;
+async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: number, naturalHeight: number): Promise<ImageAnalysis | null> {
+    const pixelsCount = naturalWidth * naturalHeight;
     if (matchesPath(url, jpegRegex) && !canUseOpaqueImage(pixelsCount)) {
         return null;
     }
     const scale = Math.min(1, Math.sqrt(MAX_ANALYSIS_PIXELS_COUNT / pixelsCount));
-    const width = Math.max(1, Math.round(image.naturalWidth * scale));
-    const height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const width = Math.max(1, Math.round(naturalWidth * scale));
+    const height = Math.max(1, Math.round(naturalHeight * scale));
 
     const {origin, protocol} = new URL(url);
     const isLocal = protocol === 'data:' || protocol === 'blob:';
@@ -320,8 +317,9 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
     // Drawing the displayed image decodes it again, which would block the page if the image is large
     const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || isVector;
     try {
-        // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
-        if (isLocal || isFirefox || (isReadable && isFast)) {
+        // In Firefox, extensions can read all displayed images, while fetching an image downloads it again.
+        // The element could have another image by now
+        if (image.currentSrc === url && (isLocal || isFirefox || (isReadable && isFast))) {
             const analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
             return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
         } else if (isVector) {
@@ -345,12 +343,28 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
         await analyzeInWorker({image: copy, canHaveCutout});
 }
 
+async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
+    const {naturalWidth, naturalHeight} = image;
+    const key = `${url} ${naturalWidth}x${naturalHeight}`;
+    const storedAnalysis = await readImageAnalysis(key);
+    if (storedAnalysis) {
+        return storedAnalysis;
+    }
+    const canHaveCutout = areCutoutsAllowed(currentTheme!);
+    const analysis = await loadAnalysis(image, url, naturalWidth, naturalHeight);
+    // The theme can change while waiting. If cutouts aren't allowed, nobody has looked for one
+    if (analysis && (analysis.ink || (canHaveCutout && areCutoutsAllowed(currentTheme!)))) {
+        storeImageAnalysis(key, analysis);
+    }
+    return analysis;
+}
+
 function getAnalysis(image: HTMLImageElement, url: string) {
     const isDataURL = url.startsWith('data:');
     const previous = dataURLAnalyses.get(image);
     let analysis = isDataURL && previous?.url === url ? previous.analysis : analysisCache.get(url);
     if (!analysis) {
-        analysis = loadAnalysis(image, url).catch((err) => {
+        analysis = readOrLoadAnalysis(image, url).catch((err) => {
             logWarn(`Unable to analyze the image ${url}`, err);
             return null;
         });

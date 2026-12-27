@@ -1,7 +1,9 @@
 import '../support/polyfills';
+import {readImageCache, writeImageCache} from '../../../src/background/image-cache';
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {cleanDynamicThemeCache, createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {MessageTypeCStoBG} from '../../../src/utils/message';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
 import {getEchoURL} from '../support/echo-client';
 import {multiline, timeout} from '../support/test-utils';
@@ -669,5 +671,98 @@ describe('IMAGE CUTOUT', () => {
         } finally {
             window.Worker = NativeWorker;
         }
+    });
+});
+
+describe('IMAGE CACHE', () => {
+    const {sendMessage} = chrome.runtime;
+    const writtenKeys: string[] = [];
+    let foundCount = 0;
+
+    beforeEach(() => {
+        writtenKeys.splice(0);
+        foundCount = 0;
+        (chrome.runtime as any).id = 'test';
+        (chrome.runtime as any).sendMessage = async ({type, data}: any, callback: (response: any) => void) => {
+            if (type === MessageTypeCStoBG.READ_IMAGE_CACHE) {
+                const analyses = await readImageCache(data);
+                foundCount += analyses.filter(Boolean).length;
+                callback(analyses);
+            } else if (type === MessageTypeCStoBG.WRITE_IMAGE_CACHE) {
+                await writeImageCache(data);
+                writtenKeys.push(...Object.keys(data));
+            }
+        };
+    });
+
+    afterEach(() => {
+        delete (chrome.runtime as any).id;
+        chrome.runtime.sendMessage = sendMessage;
+    });
+
+    const getURL = (svg: string, id: number) => `${getEchoURL(svg, 'image/svg+xml')}&cors=1&id=${id}`;
+
+    it('should use the analysis of an earlier visit', async () => {
+        const id = Math.random();
+        const visit = async () => {
+            const [plot, lightPlot, dataImage] = [getURL(images.plot, id), getURL(images.lightPlot, id), svgToDataURL(images.plot)].map((url) => {
+                const image = addImage('');
+                image.crossOrigin = 'anonymous';
+                image.src = url;
+                return image;
+            });
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForInk(plot, dataImage);
+            expect(plot.getAttribute(INK_ATTR)).toBe('all');
+            expect(lightPlot.hasAttribute(INK_ATTR)).toBe(false);
+        };
+        // Another spec could have analyzed an image just before
+        const getWrittenKeys = () => writtenKeys.filter((key) => key.includes(`id=${id}`)).sort();
+        await visit();
+        await waitFor(() => getWrittenKeys().length > 0);
+        expect(getWrittenKeys()).toEqual([getURL(images.lightPlot, id), getURL(images.plot, id)].map((url) => `${url} 100x80`).sort());
+        expect(foundCount).toBe(0);
+
+        removeDynamicTheme();
+        container.innerHTML = '';
+        await visit();
+        expect(foundCount).toBe(2);
+        await timeout(1100);
+        expect(getWrittenKeys().length).toBe(2);
+    });
+
+    it('should not mix up images that are replaced during the lookup', async () => {
+        const id = Math.random();
+        const [url, nextURL] = [getURL(images.plot, id), getURL(images.lightPlot, id)];
+        const image = addImage('');
+        image.crossOrigin = 'anonymous';
+        image.src = url;
+        await waitFor(() => image.complete && image.naturalWidth > 0);
+        const {sendMessage} = chrome.runtime;
+        (chrome.runtime as any).sendMessage = async (message: any, callback: any) => {
+            if (image.src === url) {
+                image.src = nextURL;
+                await waitFor(() => image.complete && image.currentSrc === nextURL);
+            }
+            sendMessage(message, callback);
+        };
+        createOrUpdateDynamicTheme(theme, null, false);
+        const keys = [url, nextURL].map((url) => `${url} 100x80`);
+        await waitFor(() => keys.every((key) => writtenKeys.includes(key)));
+        const [plot, lightPlot] = await readImageCache(keys);
+        expect(plot!.ink).not.toBeNull();
+        expect(lightPlot!.ink).toBeNull();
+    });
+
+    it('should analyze the image if the background page fails', async () => {
+        (chrome.runtime as any).sendMessage = () => {
+            throw new Error('Extension context invalidated');
+        };
+        const image = addImage('');
+        image.crossOrigin = 'anonymous';
+        image.src = getURL(images.plot, Math.random());
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForInk(image);
+        expect(image.getAttribute(INK_ATTR)).toBe('all');
     });
 });

@@ -25,6 +25,7 @@ Images:
 - Images up to ten screens away are changed before you scroll to them. Up to 8 background threads do the work, and fewer on small or busy computers.
 - This needs no site fixes. It covers `<img>` elements, but not CSS backgrounds. Diagrams, QR codes, black logos and black shapes on their own white background usually keep it.
 - Both can be turned off, for all websites or only for one, and so can Dark Reader's older changes of icons and CSS backgrounds: see "Images" on the theme page of the popup's new design. (On a computer, "Enable design prototype" on the "Advanced" tab of the developer tools turns that design on.) Rules like `INVERT` in site fixes still apply.
+- The results for the latest 500,000 images or so are stored (100-250 MB), so images that you have seen before change almost at once. The database has no addresses, only hashes of them, and private windows add nothing to it.
 - No more light boxes behind diagrams with black lines on Wikipedia.
 - Removed more than 80 `INVERT` rules. Some hid logos or turned photos into negatives, and the others changed colors and are no longer needed.
 

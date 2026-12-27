@@ -6,6 +6,7 @@ import {StateManager} from '../utils/state-manager';
 import {getActiveTab, queryTabs} from '../utils/tabs';
 import {getURLHostOrProtocol} from '../utils/url';
 import IconManager from './icon-manager';
+import {connectToImageCache, readImageCache, writeImageCache} from './image-cache';
 
 import {makeFirefoxHappy} from './make-firefox-happy';
 import {ASSERT, logInfo, logWarn} from './utils/log';
@@ -55,6 +56,8 @@ enum DocumentState {
 
 const stateIndependentMessages: Array<MessageTypeCStoBG | MessageTypeUItoBG> = [
     MessageTypeCStoBG.FETCH,
+    MessageTypeCStoBG.READ_IMAGE_CACHE,
+    MessageTypeCStoBG.WRITE_IMAGE_CACHE,
 ];
 
 /**
@@ -79,6 +82,9 @@ export default class TabManager {
         TabManager.onColorSchemeChange = onColorSchemeChange;
         TabManager.getTabMessage = getTabMessage;
         TabManager.waitUntilReady = waitUntilReady;
+
+        // This takes much longer than reading from it, and the first page is still loading
+        connectToImageCache();
 
         const onMessage = (message: MessageCStoBG | MessageUItoBG, sender: chrome.runtime.MessageSender, sendResponse: (response: any) => any) => {
             if (isFirefox && makeFirefoxHappy(message, sender, sendResponse)) {
@@ -266,6 +272,16 @@ export default class TabManager {
                     });
                     return true;
                 }
+
+                case MessageTypeCStoBG.READ_IMAGE_CACHE:
+                    readImageCache(message.data).then(sendResponse);
+                    return true;
+
+                case MessageTypeCStoBG.WRITE_IMAGE_CACHE:
+                    if (!sender.tab?.incognito) {
+                        writeImageCache(message.data);
+                    }
+                    break;
 
                 case MessageTypeUItoBG.COLOR_SCHEME_CHANGE:
                     // fallthrough
