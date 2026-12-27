@@ -467,19 +467,19 @@ interface Placement {
 // Results of the latest checks
 let placements = new WeakMap<HTMLImageElement, Placement | null>();
 
-function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
-    if (analysis?.ink && currentTheme!.correctDiagrams) {
+function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, {ink, cutout}: ImageAnalysis) {
+    if (ink && currentTheme!.correctDiagrams) {
         // The element can be wider than the image ("object-fit: contain")
         const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
-        image.setAttribute(INK_ATTR, getInkFilterName(analysis.ink, imageWidth));
+        image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
         insertInkFilters(image);
-    } else if (analysis?.cutout && aspectRatio && canHideFill(analysis.cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!)) {
-        image.setAttribute(CUTOUT_ATTR, getCutoutId(url, analysis.cutout, aspectRatio));
+    } else if (cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!)) {
+        image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, aspectRatio));
         insertCutoutFilter(image);
     }
 }
 
-// The styles and positions that it reads are cached, so it has to be used at once
+// The styles and positions that it reads are cached, so all images have to be checked at once
 function createImageChecker() {
     const surroundingsCache = new Map<Element, Surroundings>();
     const backdropsCache = new Map<Node, Backdrop[]>();
@@ -513,17 +513,16 @@ function createImageChecker() {
         return aspectRatio || canHaveInk ? {rect, aspectRatio, surfaceColor} : null;
     };
 
-    // Returns null if there is nothing to wait for
-    return (image: HTMLImageElement): Promise<void> | null => {
+    // Returns null if the image has to stay as it is, or a function that analyzes and changes it
+    return (image: HTMLImageElement): (() => Promise<void>) | null => {
         const url = image.currentSrc;
         const placement = getPlacement(image);
         placements.set(image, placement);
-        if (!placement) {
-            return null;
-        }
-        return getAnalysis(image, url).then((analysis) => {
-            // The theme could be removed while waiting
-            if (image.currentSrc === url && placements.get(image) === placement) {
+        // There can be a later check, or the theme can be removed
+        const isOutdated = () => image.currentSrc !== url || placements.get(image) !== placement;
+        return placement && (async () => {
+            const analysis = isOutdated() ? null : await getAnalysis(image, url);
+            if (analysis && !isOutdated()) {
                 changeImage(image, url, placement, analysis);
             }
         });
@@ -535,7 +534,10 @@ let visibilityObserver: IntersectionObserver | null = null;
 // Images that the user could scroll to. They are checked when the page has nothing else to do, and again when
 // they get near, as the page could have changed by then
 const distantImages = new Set<HTMLImageElement>();
-const analyzedDistantImages = new Set<HTMLImageElement>();
+// Checking a single image takes nearly as long as many, as the positions of all images are needed
+const MAX_PREPARED_ANALYSES_COUNT = 50;
+let preparedAnalyses: Array<() => Promise<void>> = [];
+const runningAnalyses = new Set<() => Promise<void>>();
 let isWaitingForIdle = false;
 
 function takeIntersectingImages(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
@@ -559,7 +561,7 @@ function onImagesNear(entries: IntersectionObserverEntry[], observer: Intersecti
     const checkImage = createImageChecker();
     images.forEach((image) => {
         distantImages.delete(image);
-        checkImage(image);
+        checkImage(image)?.();
     });
 }
 
@@ -567,32 +569,39 @@ function onIdle(callback: (hasTime: () => boolean) => void) {
     if (typeof requestIdleCallback === 'function') {
         requestIdleCallback((deadline) => callback(() => deadline.timeRemaining() > 0));
     } else {
-        setTimeout(() => callback(() => true), 100);
+        setTimeout(() => {
+            const end = performance.now() + 5;
+            callback(() => performance.now() < end);
+        }, 100);
     }
 }
 
 function checkDistantImages() {
-    if (isWaitingForIdle || distantImages.size === 0 || analyzedDistantImages.size >= getMaxTasksCount()) {
+    const hasImages = distantImages.size > 0 || preparedAnalyses.length > 0;
+    if (isWaitingForIdle || !hasImages || runningAnalyses.size >= getMaxTasksCount()) {
         return;
     }
     isWaitingForIdle = true;
     onIdle((hasTime) => {
         isWaitingForIdle = false;
-        const checkImage = createImageChecker();
-        for (const image of distantImages) {
-            if (!hasTime() || analyzedDistantImages.size >= getMaxTasksCount()) {
-                break;
-            }
-            distantImages.delete(image);
-            const analysis = checkImage(image);
-            if (analysis) {
-                analyzedDistantImages.add(image);
-                analysis.finally(() => {
-                    analyzedDistantImages.delete(image);
-                    checkDistantImages();
-                });
+        if (preparedAnalyses.length === 0) {
+            const checkImage = createImageChecker();
+            for (const image of distantImages) {
+                if (!hasTime() || preparedAnalyses.length >= MAX_PREPARED_ANALYSES_COUNT) {
+                    break;
+                }
+                distantImages.delete(image);
+                const analyze = checkImage(image);
+                analyze && preparedAnalyses.push(analyze);
             }
         }
+        preparedAnalyses.splice(0, Math.max(0, getMaxTasksCount() - runningAnalyses.size)).forEach((analyze) => {
+            runningAnalyses.add(analyze);
+            analyze().finally(() => {
+                runningAnalyses.delete(analyze);
+                checkDistantImages();
+            });
+        });
         checkDistantImages();
     });
 }
@@ -698,7 +707,8 @@ export function stopWatchingForImages(): void {
     visibilityObserver?.disconnect();
     visibilityObserver = null;
     distantImages.clear();
-    analyzedDistantImages.clear();
+    preparedAnalyses = [];
+    runningAnalyses.clear();
     stopWatchingForBlockedCutouts?.();
     watchedURLs = new WeakMap();
     placements = new WeakMap();
