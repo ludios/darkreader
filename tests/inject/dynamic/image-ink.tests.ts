@@ -335,9 +335,15 @@ describe('IMAGE CUTOUT', () => {
         return id ? (image.getRootNode() as Document | ShadowRoot).getElementById(id) : null;
     }
 
-    // The filter gets its images a bit later
+    // The filter gets its images a bit later, and until then, Firefox can refuse to read the result
     async function waitForFilteredPixel(image: HTMLImageElement, point: [x: number, y: number], color: number[]) {
-        await waitFor(() => String(getFilteredPixels(image, point)[0]) === String(color));
+        await waitFor(() => {
+            try {
+                return String(getFilteredPixels(image, point)[0]) === String(color);
+            } catch (err) {
+                return false;
+            }
+        });
     }
 
     it('should hide the white around an object', async () => {

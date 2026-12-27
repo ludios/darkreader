@@ -145,8 +145,7 @@ interface ImageAnalysis {
 
 let canvas: HTMLCanvasElement | null = null;
 
-// Throws an error if the image is from another origin
-function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, height: number): ImageAnalysis {
+function readPixels(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
     canvas = canvas ?? document.createElement('canvas');
     // This also clears the canvas
     canvas.width = width;
@@ -155,13 +154,18 @@ function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, heig
     context.imageSmoothingQuality = 'medium';
     try {
         context.drawImage(image, 0, 0, width, height);
-        const imageData = context.getImageData(0, 0, width, height);
-        const ink = analyzeInk(imageData.data, width, height);
-        return {ink, cutout: ink || !areCutoutsAllowed() ? null : createCutout(context, imageData)};
+        return context.getImageData(0, 0, width, height);
     } catch (err) {
         canvas = null;
         throw err;
     }
+}
+
+// Throws an error if the image is from another origin
+async function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, height: number): Promise<ImageAnalysis> {
+    const pixels = readPixels(image, width, height);
+    const ink = analyzeInk(pixels.data, width, height);
+    return {ink, cutout: ink || !areCutoutsAllowed() ? null : await createCutout(pixels)};
 }
 
 const analysisQueue = new AsyncQueue();
@@ -171,14 +175,9 @@ const originsAllowingCORS = new Map<string, Promise<boolean>>();
 function analyzeImageWhenIdle(image: HTMLImageElement | ImageBitmap, width: number, height: number) {
     return new Promise<ImageAnalysis>((resolve, reject) => {
         analysisQueue.addTask(() => {
-            try {
-                resolve(analyzeImage(image, width, height));
-            } catch (err) {
-                reject(err);
-            } finally {
-                if (!(image instanceof HTMLImageElement)) {
-                    image.close();
-                }
+            analyzeImage(image, width, height).then(resolve, reject);
+            if (!(image instanceof HTMLImageElement)) {
+                image.close();
             }
         });
     });

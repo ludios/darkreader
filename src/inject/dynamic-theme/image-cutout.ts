@@ -1,6 +1,7 @@
 import type {Theme} from '../../definitions';
 import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
+import {createMaskURL} from '../../utils/png';
 import {createSVGElement} from '../utils/dom';
 
 import {analyzeCutout, CUTOUT_MARGIN} from './cutout-analysis';
@@ -21,36 +22,21 @@ export interface Cutout {
     position: Record<'x' | 'y' | 'width' | 'height', number>;
 }
 
-function createMaskURL(context: CanvasRenderingContext2D, {r, g, b}: RGBA, opacity: Uint8Array) {
-    const {canvas} = context;
-    const image = context.createImageData(canvas.width, canvas.height);
-    for (let i = 0; i < opacity.length; i++) {
-        image.data[4 * i] = r;
-        image.data[4 * i + 1] = g;
-        image.data[4 * i + 2] = b;
-        image.data[4 * i + 3] = opacity[i];
-    }
-    context.putImageData(image, 0, 0);
-    return canvas.toDataURL();
-}
-
-export function createCutout(context: CanvasRenderingContext2D, image: ImageData): Cutout | null {
-    const cutout = analyzeCutout(image.data, image.width, image.height);
+export async function createCutout({data, width: imageWidth, height: imageHeight}: ImageData): Promise<Cutout | null> {
+    const cutout = analyzeCutout(data, imageWidth, imageHeight);
     if (!cutout) {
         return null;
     }
     const {fill, width, height, opacity, labels} = cutout;
-    context.canvas.width = width;
-    context.canvas.height = height;
     return {
         fill,
-        backgroundURL: createMaskURL(context, fill, opacity.map((value) => 255 - value)),
-        labelsURL: labels ? createMaskURL(context, {r: 0, g: 0, b: 0}, labels) : null,
+        backgroundURL: await createMaskURL(fill, opacity.map((value) => 255 - value), width, height),
+        labelsURL: labels && await createMaskURL({r: 0, g: 0, b: 0}, labels, width, height),
         position: {
-            x: -CUTOUT_MARGIN / image.width,
-            y: -CUTOUT_MARGIN / image.height,
-            width: width / image.width,
-            height: height / image.height,
+            x: -CUTOUT_MARGIN / imageWidth,
+            y: -CUTOUT_MARGIN / imageHeight,
+            width: width / imageWidth,
+            height: height / imageHeight,
         },
     };
 }
