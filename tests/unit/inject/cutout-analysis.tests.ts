@@ -297,6 +297,16 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Makes the shadow of a thin cable transparent', () => {
+    const image = createImage();
+    image.fill(5, 5, 35, 70, RED).fill(40, 40, 50, 3, RED).fill(40, 43, 50, 12, (_, y) => {
+        const shade = 205 + 4 * (y - 43);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([60, 38], [60, 41])).toEqual([0, 255]);
+    expect(image.getOpacity([60, 45])[0]).toBeLessThan(100);
+});
+
 test('Keeps the shading of a white object', () => {
     const image = createImage();
     image.fill(20, 60, 60, 20, (_, y) => {

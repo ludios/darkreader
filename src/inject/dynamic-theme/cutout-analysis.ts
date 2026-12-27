@@ -790,7 +790,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         const outerPixels: number[] = [];
         let edgesCount = 0;
         let openCount = 0;
-        // The edge of a light object is a thin line between the object and the fill
+        // The edge of a light object is a thin pale line between the object and the fill
         let blockedCount = 0;
         let sharpCount = 0;
         let maxDifference = 0;
@@ -814,7 +814,11 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 if (kind === REMAINDER) {
                     sharpCount += Number(hasSharpEdge(grid, i, offset));
                 } else {
-                    blockedCount += Number([2, 3, 4, 5].some((step) => states[i + step * offset] === FILLED));
+                    let step = 1;
+                    while (step < 5 && states[i + step * offset] !== FILLED && differences[i + step * offset] < MIN_SHARP_DIFFERENCE) {
+                        step++;
+                    }
+                    blockedCount += Number(states[i + step * offset] === FILLED);
                 }
             }
         }
