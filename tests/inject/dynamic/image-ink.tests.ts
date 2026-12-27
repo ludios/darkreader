@@ -735,6 +735,18 @@ describe('IMAGE CUTOUT', () => {
         expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
     });
 
+    it('should keep the cutout if the image gets near while a larger version is loading', async () => {
+        container.innerHTML = `<div style="height: 500vh"></div><img src="${product}">`;
+        const image = container.querySelector('img')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        Object.defineProperty(image, 'complete', {value: false});
+        image.scrollIntoView();
+        await timeout(200);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+        scrollTo(0, 0);
+    });
+
     it('should insert the filter of a larger version in another root', async () => {
         const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
         const otherImage = addImage(product, shadowRoot);
