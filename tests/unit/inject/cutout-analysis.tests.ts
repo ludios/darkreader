@@ -64,6 +64,16 @@ test('Subtracts the share of the fill from mixed colors at the edges', () => {
     expect(inside).toBe(255);
 });
 
+test('Keeps the pale side of an object behind a darker rim', () => {
+    const rim: Color = [245, 245, 245];
+    const image = createImage();
+    image.fill(10, 10, 30, 60, RED).box(50, 10, 40, 60, 2, rim, [249, 249, 249]);
+    expect(image.getOpacity([49, 40], [50, 40], [51, 40], [52, 40], [70, 40])).toEqual([0, 255, 255, 255, 255]);
+    // A faint line around a dark object isn't a rim
+    image.box(50, 10, 40, 60, 1, rim, [251, 251, 251]).fill(52, 12, 36, 56, RED);
+    expect(image.getOpacity([50, 40])[0]).toBeLessThan(60);
+});
+
 test('Leaves no light pixels at a slanted edge', () => {
     const image = createImage();
     image.fill(0, 0, WIDTH, HEIGHT, (x, y) => {

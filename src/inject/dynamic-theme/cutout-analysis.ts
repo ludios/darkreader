@@ -888,8 +888,10 @@ function getOpacities(grid: Grid, isBackground: (i: number) => boolean, kinds: U
             // Only the outermost pixels of an edge are mixed
             const isSolid = layer > 1 && outer > 16 && outer >= 0.55 * difference;
             const isLightEdge = inner >= 8 && difference >= 0.6 * inner;
+            // The rim of a pale object can be darker than what is behind it
+            const isRim = inner > 0 && Math.max(difference, outer) >= 8 && difference >= 0.6 * innerSolid;
             const solid = isSolid ? 0 : inner > 0 && difference >= 0.75 * inner ? inner : innerSolid;
-            solidDifferences[i] = Math.max(difference, solid, isLightEdge ? 0 : minDifferences[layer]);
+            solidDifferences[i] = Math.max(difference, solid, isLightEdge || isRim ? 0 : minDifferences[layer]);
             opacity[i] = 255 * Math.min(1, Math.max(0, 1.1 * difference / solidDifferences[i] - 0.05));
             if (layer === 1) {
                 sharpCount += Number(kinds[i] === LABEL || solidDifferences[i] >= MIN_SHARP_DIFFERENCE);
