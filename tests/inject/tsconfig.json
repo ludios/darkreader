@@ -5,6 +5,7 @@
         "module": "ES2015",
         "lib": [
             "ES2022",
+            "ESNext.TypedArrays",
             "DOM",
             "DOM.Iterable"
         ],

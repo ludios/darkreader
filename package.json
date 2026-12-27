@@ -107,6 +107,7 @@
     "karma-safari-launcher": "1.0.0",
     "karma-spec-reporter": "0.0.37",
     "less": "4.9.1",
+    "onnxruntime-web": "1.31.1",
     "prettier": "3.10.3",
     "puppeteer-core": "26.1.0",
     "rollup": "4.71.0",

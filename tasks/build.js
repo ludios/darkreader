@@ -10,7 +10,7 @@ import bundleManifest from './bundle-manifest.js';
 import bundleSignature from './bundle-signature.js';
 import clean from './clean.js';
 import codeStyle from './code-style.js';
-import copy from './copy.js';
+import copy, {copyModelRuntime} from './copy.js';
 import saveLog from './log.js';
 import {PLATFORM} from './platform.js';
 import * as reload from './reload.js';
@@ -26,6 +26,7 @@ const standardTask = [
     bundleLocales,
     bundleManifest,
     copy,
+    copyModelRuntime,
     saveLog,
 ];
 

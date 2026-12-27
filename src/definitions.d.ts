@@ -75,6 +75,7 @@ export interface Theme {
     immediateModify: boolean;
     correctDiagrams: boolean;
     replaceImageBackgrounds: boolean;
+    refineImageCutouts: boolean;
     correctIconsAndBackdrops: boolean;
 }
 

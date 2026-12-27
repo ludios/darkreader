@@ -221,6 +221,7 @@ export function validateTheme(theme: Partial<Theme> | null | undefined): ThemeVa
     validateProperty(theme, 'immediateModify', isBoolean, DEFAULT_THEME);
     validateProperty(theme, 'correctDiagrams', isBoolean, DEFAULT_THEME);
     validateProperty(theme, 'replaceImageBackgrounds', isBoolean, DEFAULT_THEME);
+    validateProperty(theme, 'refineImageCutouts', isBoolean, DEFAULT_THEME);
     validateProperty(theme, 'correctIconsAndBackdrops', isBoolean, DEFAULT_THEME);
 
     return {errors, theme};

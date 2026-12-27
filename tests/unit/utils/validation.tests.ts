@@ -44,6 +44,7 @@ test('Settings Validation', () => {
         immediateModify: 1,
         correctDiagrams: 0,
         replaceImageBackgrounds: 'no',
+        refineImageCutouts: 1,
         correctIconsAndBackdrops: null as boolean | null,
     };
     themeValidation = validateTheme(wonkyTheme as any);
@@ -82,6 +83,7 @@ test('Settings Validation', () => {
             immediateModify: 1,
             correctDiagrams: 0,
             replaceImageBackgrounds: 'no',
+            refineImageCutouts: 1,
             correctIconsAndBackdrops: null as boolean | null,
         },
         presets: [
@@ -182,6 +184,7 @@ test('Settings Validation', () => {
             immediateModify: true,
             correctDiagrams: false,
             replaceImageBackgrounds: false,
+            refineImageCutouts: true,
             correctIconsAndBackdrops: false,
         },
         presets: [

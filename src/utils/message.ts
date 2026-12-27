@@ -36,6 +36,10 @@ export enum MessageTypeBGtoCS {
     UNSUPPORTED_SENDER = 'bg-cs-unsupported-sender'
 }
 
+export enum MessageTypeBGtoModel {
+    REFINE_CUTOUT = 'bg-model-refine-cutout'
+}
+
 export enum DebugMessageTypeBGtoCS {
     RELOAD = 'debug-bg-cs-reload'
 }
@@ -47,6 +51,7 @@ export enum MessageTypeCStoBG {
     FETCH = 'cs-bg-fetch',
     READ_IMAGE_CACHE = 'cs-bg-read-image-cache',
     WRITE_IMAGE_CACHE = 'cs-bg-write-image-cache',
+    REFINE_CUTOUT = 'cs-bg-refine-cutout',
     DOCUMENT_CONNECT = 'cs-bg-document-connect',
     DOCUMENT_FORGET = 'cs-bg-document-forget',
     DOCUMENT_FREEZE = 'cs-bg-document-freeze',

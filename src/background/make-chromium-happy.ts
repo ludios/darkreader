@@ -20,6 +20,7 @@ export function makeChromiumHappy(): void {
             MessageTypeUItoBG.APPLY_DEV_FIXES,
             // Tab Manager
             MessageTypeCStoBG.READ_IMAGE_CACHE,
+            MessageTypeCStoBG.REFINE_CUTOUT,
         ].includes(message.type) &&
             (message.type !== MessageTypeCStoBG.DOCUMENT_CONNECT || !isPanel(sender))) {
             sendResponse({type: '¯\\_(ツ)_/¯'});

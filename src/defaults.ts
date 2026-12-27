@@ -42,6 +42,7 @@ export const DEFAULT_THEME: Theme = {
     immediateModify: false,
     correctDiagrams: true,
     replaceImageBackgrounds: true,
+    refineImageCutouts: false,
     correctIconsAndBackdrops: true,
 };
 

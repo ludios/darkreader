@@ -5,6 +5,7 @@ import {isFirefox} from '../utils/platform';
 import {StateManager} from '../utils/state-manager';
 import {getActiveTab, queryTabs} from '../utils/tabs';
 import {getURLHostOrProtocol} from '../utils/url';
+import {refineCutout} from './cutout-model';
 import IconManager from './icon-manager';
 import {readImageCache, writeImageCache} from './image-cache';
 
@@ -58,6 +59,7 @@ const stateIndependentMessages: Array<MessageTypeCStoBG | MessageTypeUItoBG> = [
     MessageTypeCStoBG.FETCH,
     MessageTypeCStoBG.READ_IMAGE_CACHE,
     MessageTypeCStoBG.WRITE_IMAGE_CACHE,
+    MessageTypeCStoBG.REFINE_CUTOUT,
 ];
 
 /**
@@ -280,6 +282,10 @@ export default class TabManager {
                 case MessageTypeCStoBG.WRITE_IMAGE_CACHE:
                     writeImageCache(message.data);
                     break;
+
+                case MessageTypeCStoBG.REFINE_CUTOUT:
+                    refineCutout(message.data).then(sendResponse);
+                    return true;
 
                 case MessageTypeUItoBG.COLOR_SCHEME_CHANGE:
                     // fallthrough

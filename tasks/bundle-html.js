@@ -44,6 +44,15 @@ function html(platform, title, hasLoader, hasStyleSheet, compatibility) {
 /** @type {HTMLEntry[]} */
 const htmlEntries = [
     {
+        title: 'Dark Reader image processing',
+        path: 'offscreen/index.html',
+        hasLoader: false,
+        hasStyleSheet: false,
+        hasCompatibilityCheck: false,
+        reloadType: reload.FULL,
+        platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS],
+    },
+    {
         title: 'Dark Reader background',
         path: 'background/index.html',
         hasLoader: false,

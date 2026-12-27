@@ -2,7 +2,8 @@ import {HOMEPAGE_URL, BLOG_URL, DEVTOOLS_DOCS_URL, GITHUB_URL, PRIVACY_URL, TWIT
 
 enum CSP {
     NONE = "'none'",
-    SELF = "'self'"
+    SELF = "'self'",
+    WASM = "'wasm-unsafe-eval'"
 }
 
 function check() {
@@ -19,7 +20,7 @@ export function prepareCSPMV3(): chrome.runtime.ManifestV3['content_security_pol
     const policy: any = {
         extension_pages: {
             'default-src': [CSP.NONE],
-            'script-src': [CSP.SELF],
+            'script-src': [CSP.SELF, CSP.WASM],
             'style-src': [CSP.SELF],
             'img-src': [
                 '*',

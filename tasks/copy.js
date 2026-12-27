@@ -96,4 +96,16 @@ export function createCopyTask(srcDir, copyEntries) {
     );
 }
 
+/** @type {CopyEntry[]} */
+const modelRuntimeEntries = [
+    'ort.jspi.bundle.min.mjs',
+    'ort-wasm-simd-threaded.jspi.wasm',
+].map((path) => ({
+    path,
+    reloadType: reload.FULL,
+    platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS],
+}));
+
+export const copyModelRuntime = createCopyTask('node_modules/onnxruntime-web/dist', modelRuntimeEntries);
+
 export default createCopyTask('src', copyEntries);

@@ -2,10 +2,11 @@
     "compilerOptions": {
         "target": "ES2019",
         "baseUrl": "./",
-        "module": "ES2015",
+        "module": "ES2020",
         "moduleResolution": "node",
         "lib": [
             "ES2022",
+            "ESNext.TypedArrays",
             "Dom",
             "DOM.Iterable"
         ],
