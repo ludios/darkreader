@@ -37,6 +37,10 @@ These are the only tests where Dynamic Mode (isolated world) and the stylesheet 
 - The page can tell when Dark Reader has put an override back, by the length of `adoptedStyleSheets`, which both worlds share; a test that needs a step to happen within the 1–2 s before a removed root is forgotten can wait on that inside one `evaluateScript`.
 - Worth a small script: reset the scratch copy to the main tree's HEAD, apply the main tree's diff (all of it, or only `tests/` to see a test fail), build, run.
 
+## Seeing flashes of single frames
+
+Tests that look at attributes or computed styles miss what the browser draws in between. `ai-notes/images/flashes.mjs` runs Firefox or Chrome on Xvfb, reads every frame from its `-fbdir` file (the `ffmpeg` here has no `x11grab`), and lists images that got white again after they were changed. With a busy page (last argument `5`), short flashes get longer, so they are found in nearly every run. eBay gives an automated Firefox its error page after a visit or two, so the tool shows a page that replaces images in the same way; its image pairs are in `~/.cache/dr-images/ebay-pairs` on xclank.
+
 ## Firefox preferences without the Windows VM
 
 The local release Firefox takes the prefs that Nightly has on by default, so the `<meta name="color-scheme">` behavior can be checked here:
