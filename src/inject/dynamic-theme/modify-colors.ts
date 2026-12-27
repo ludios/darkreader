@@ -169,9 +169,15 @@ function modifyLightModeHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSL
     return {h: hx, s: sx, l: lx, a};
 }
 
+// Semi-transparent light colors are mostly used on dark backgrounds
+// and would become invisible there, if darkened as much as opaque ones.
+function limitDarkening(l: number, lx: number, a: number): number {
+    return l > lx && a < 1 ? Math.min(l, lx / a) : lx;
+}
+
 const MAX_BG_LIGHTNESS = 0.4;
 
-function modifyBgHSL({h, s, l, a}: HSLA, pole: HSLA): HSLA {
+function modifyBgHSL({h, s, l, a = 1}: HSLA, pole: HSLA): HSLA {
     const isDark = l < 0.5;
     const isBlue = h > 200 && h < 280;
     const isNeutral = s < 0.12 || (l > 0.8 && isBlue);
@@ -190,7 +196,7 @@ function modifyBgHSL({h, s, l, a}: HSLA, pole: HSLA): HSLA {
     if (isNeutral) {
         const hx = pole.h;
         const sx = pole.s;
-        return {h: hx, s: sx, l: lx, a};
+        return {h: hx, s: sx, l: limitDarkening(l, lx, a), a};
     }
 
     let hx = h;
@@ -319,13 +325,7 @@ function modifyBorderHSL({h, s, l, a = 1}: HSLA, poleFg: HSLA, poleBg: HSLA): HS
         }
     }
 
-    let lx = scale(l, 0, 1, 0.5, 0.2);
-
-    // Semi-transparent light borders are mostly used on dark backgrounds
-    // and would become invisible there, if darkened as much as opaque ones.
-    if (l > lx && a < 1) {
-        lx = Math.min(l, lx / a);
-    }
+    const lx = limitDarkening(l, scale(l, 0, 1, 0.5, 0.2), a);
 
     return {h: hx, s: sx, l: lx, a};
 }

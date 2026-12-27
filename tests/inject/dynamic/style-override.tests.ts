@@ -173,6 +173,19 @@ describe('STYLE ELEMENTS', () => {
         }
     });
 
+    it('should keep semi-transparent light backgrounds visible', () => {
+        for (const [color, expected] of [
+            ['rgba(255, 255, 255, 0.08)', 'rgba(255, 255, 255, 0.08)'],
+            ['rgba(255, 255, 255, 0.5)', 'rgba(48, 52, 54, 0.5)'],
+            ['rgb(255, 255, 255)', 'rgb(24, 26, 27)'],
+        ]) {
+            container.innerHTML = `<style>h1 { background-color: ${color}; }</style><h1>Background</h1>`;
+            createOrUpdateDynamicTheme(DEFAULT_THEME, null, false);
+            expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).withContext(color).toBe(expected);
+            removeDynamicTheme();
+        }
+    });
+
     it('should override style with @import', async () => {
         container.innerHTML = multiline(
             '<style>',
