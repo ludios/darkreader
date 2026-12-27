@@ -117,6 +117,15 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Keeps the gray shading of a package', () => {
+    const image = createImage();
+    image.fill(25, 10, 50, 60, RED).fill(25, 20, 20, 36, (x) => {
+        const shade = 250 - 4 * (x - 25);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([10, 40], [30, 40], [40, 40], [60, 40])).toEqual([0, 255, 255, 255]);
+});
+
 test('Finds dark text and lines beside an object', () => {
     const image = createImage();
     image.fill(30, 10, 40, 40, RED).fill(20, 60, 3, 10, BLACK).fill(30, 60, 3, 10, [0, 0, 80]).fill(80, 10, 2, 40, BLACK);

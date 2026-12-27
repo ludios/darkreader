@@ -47,6 +47,8 @@ const MAX_SHADOW_STEP = 5;
 const MAX_SHADOW_NOISE = 16;
 const MAX_SHADOW_PART = 0.35;
 const MAX_EVEN_SHADOW_PART = 0.05;
+const MIN_OPEN_SHADOW_PART = 0.28;
+const MIN_OPEN_SHADOW_PART_IN_RECTANGLE = 0.4;
 
 const MAX_BLACK_SHADE = 48;
 const MAX_BLACK_PART = 0.8;
@@ -602,9 +604,11 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, fill: RG
         const third = Math.ceil(count / 3);
         const isDarkerInside = getMean(queue.subarray(count - third, count)) >= 1.2 * getMean(queue.subarray(0, third));
 
+        // The shading of a package can be next to the fill too
+        const minOpenPart = kinds[pixels[0]] === RECTANGLE ? MIN_OPEN_SHADOW_PART_IN_RECTANGLE : MIN_OPEN_SHADOW_PART;
         const isShadow = maxDifference > 12 &&
             pixels.length < (isDarkerInside ? MAX_SHADOW_PART : MAX_EVEN_SHADOW_PART) * objectArea &&
-            openCount >= 0.28 * edgesCount && blockedCount <= 0.15 * (openCount + blockedCount);
+            openCount >= minOpenPart * edgesCount && blockedCount <= 0.15 * (openCount + blockedCount);
         if (!isShadow) {
             pixels.forEach((i) => shadows[i] = 0);
         }
