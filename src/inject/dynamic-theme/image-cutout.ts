@@ -49,11 +49,30 @@ export function isSameFit(a: CutoutFit | null, b: CutoutFit | null): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
 }
 
+export function hasPadding({contentBox: {width, height}}: CutoutFit): boolean {
+    return width < 1 || height < 1;
+}
+
 const MIN_WHITE = 250;
 const MAX_COLOR_DIFFERENCE = 4;
 
 export function isWhite({r, g, b}: RGBA): boolean {
     return Math.min(r, g, b) >= MIN_WHITE;
+}
+
+function isSimilarColor(a: RGBA, b: RGBA) {
+    return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b)) <= MAX_COLOR_DIFFERENCE;
+}
+
+// A background in the padding can mark the selected picture, and would be removed together with the white
+export function hasFrame(image: HTMLImageElement, fit: CutoutFit, surfaceColor: RGBA | null): boolean {
+    if (!hasPadding(fit)) {
+        return false;
+    }
+    const {backgroundColor, backgroundImage} = getComputedStyle(image);
+    const color = parseColorWithCache(backgroundColor);
+    const isVisible = color != null && color.a !== 0 && !(surfaceColor && isSimilarColor(color, surfaceColor));
+    return isVisible || backgroundImage !== 'none';
 }
 
 // White is glaring on every dark surface. Another color has to be what the page had behind the image. There are
@@ -65,8 +84,7 @@ export function canHideFill(fill: RGBA, surfaceColor: RGBA | null, theme: Theme)
     if (!surfaceColor) {
         return false;
     }
-    const {r, g, b} = parseColorWithCache(modifyBackgroundColor(fill, theme, false))!;
-    return Math.max(Math.abs(r - surfaceColor.r), Math.abs(g - surfaceColor.g), Math.abs(b - surfaceColor.b)) <= MAX_COLOR_DIFFERENCE;
+    return isSimilarColor(parseColorWithCache(modifyBackgroundColor(fill, theme, false))!, surfaceColor);
 }
 
 let areFiltersBlocked = false;

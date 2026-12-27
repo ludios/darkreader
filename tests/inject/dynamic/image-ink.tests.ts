@@ -422,7 +422,8 @@ describe('IMAGE CUTOUT', () => {
 
     it('should fit the filter to an image with padding', async () => {
         const image = addImage(product);
-        image.style.padding = '10px 30px 20px 50px';
+        // This background looks like the one of the page
+        image.style.cssText = 'background: white; padding: 10px 30px 20px 50px;';
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
         await waitForFilteredPixel(image, [52, 12], [0, 0, 0, 0]);
@@ -481,6 +482,8 @@ describe('IMAGE CUTOUT', () => {
         container.innerHTML = multiline(
             `<img src="${product}" style="border: 1px solid gray">`,
             `<img src="${product}" style="border-bottom: 1px solid gray">`,
+            `<img src="${product}" style="background: orange; padding: 5px">`,
+            `<img src="${product}" style="background: linear-gradient(red, blue); padding: 5px">`,
             `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
             `<img src="${product}" style="object-fit: contain; object-position: left">`,
             `<img src="${product}" width="20">`,

@@ -12,7 +12,7 @@ import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import {readBitmap} from './image-analysis';
 import type {ImageAnalysis, ImageAnalysisRequest} from './image-analysis';
 import {readImageAnalysis, storeImageAnalysis} from './image-cache';
-import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutFit, getCutoutId, hasFinalCutout, isSameFit, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutFit, getCutoutId, hasFinalCutout, hasFrame, hasPadding, isSameFit, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
 import type {CutoutFit} from './image-cutout';
 import {canRefineCutouts, refineCutout, stopRefiningCutouts} from './image-model';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
@@ -629,7 +629,8 @@ function createImageChecker() {
             return null;
         }
         const canHaveCutout = areCutoutsAllowed(currentTheme!) && !hasPicture && !isOverVisibleImage(image, backdrops);
-        const fit = canHaveCutout ? getCutoutFit(image) : null;
+        const possibleFit = canHaveCutout ? getCutoutFit(image) : null;
+        const fit = possibleFit && !hasFrame(image, possibleFit, surfaceColor) ? possibleFit : null;
         const canHaveInk = currentTheme!.correctDiagrams && !matchesPath(image.currentSrc, jpegRegex);
         return fit || canHaveInk ? {rect, fit, surfaceColor} : null;
     };
@@ -643,7 +644,7 @@ function createImageChecker() {
         // An image that replaces another one is checked again after it's loaded
         const placement = image.complete ? getPlacement(image) : null;
         placements.set(image, placement);
-        if (placement?.fit && (placement.fit.contentBox.width < 1 || placement.fit.contentBox.height < 1)) {
+        if (placement?.fit && hasPadding(placement.fit)) {
             resizeObserver?.observe(image);
         }
         if (change && (placement || !image.complete)) {
