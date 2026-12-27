@@ -636,8 +636,10 @@ export function watchForImages(root: Document | ShadowRoot): void {
         return;
     }
     if (!visibilityObserver) {
-        distanceObserver = new IntersectionObserver(onImagesDistant, {rootMargin: '1000%', scrollMargin: '1000%'});
-        visibilityObserver = new IntersectionObserver(onImagesNear, {rootMargin: '100%', scrollMargin: '100%'});
+        // The page counts as a scrollable element too, so both margins would add up
+        const margin = 'scrollMargin' in IntersectionObserver.prototype ? 'scrollMargin' : 'rootMargin';
+        distanceObserver = new IntersectionObserver(onImagesDistant, {[margin]: '1000%'});
+        visibilityObserver = new IntersectionObserver(onImagesNear, {rootMargin: '100%'});
         // In Chrome, the policy of the page isn't for the URLs that an extension sets
         stopWatchingForBlockedCutouts = isFirefox ? watchForBlockedCutouts(removeCutouts) : null;
     }
