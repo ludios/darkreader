@@ -1,6 +1,7 @@
 import type {Theme} from '../../definitions';
 import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
+import {isFirefox} from '../../utils/platform';
 import {createSVGElement} from '../utils/dom';
 
 import type {Cutout} from './image-analysis';
@@ -125,6 +126,17 @@ export function createCutoutElements(id: string, theme: Theme): Element[] {
         ...(labelsURL ? createLabelPrimitives(createImage(labelsURL, 'labels'), fill, theme) : []),
     ]);
     return [style, filter];
+}
+
+// Until the images of a filter are loaded, Firefox shows the element without the filter. Chrome has no events for them
+export async function waitForCutoutImages(elements: Element[]): Promise<void> {
+    if (isFirefox) {
+        const images = elements.flatMap((element) => Array.from(element.querySelectorAll('feImage')));
+        await Promise.all(images.map((image) => new Promise((resolve) => {
+            image.addEventListener('load', resolve);
+            image.addEventListener('error', resolve);
+        })));
+    }
 }
 
 export function cleanCutouts(): void {

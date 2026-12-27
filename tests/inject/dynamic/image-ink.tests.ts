@@ -639,6 +639,14 @@ describe('IMAGE CUTOUT', () => {
         expect(getComputedStyle(image).filter).toBe('none');
     });
 
+    it('should change an image after the data of its filter is loaded', async () => {
+        const image = addImage(createPNG(['white', 0, 0, 100, 80], ['red', 20, 10, 60, 59]));
+        const changed = new Promise((resolve) => new MutationObserver(resolve).observe(image, {attributeFilter: [CUTOUT_ATTR]}));
+        createOrUpdateDynamicTheme(theme, null, false);
+        await changed;
+        expect(getFilteredPixels(image, [2, 2], [50, 40])).toEqual([[0, 0, 0, 0], [255, 0, 0, 255]]);
+    });
+
     it('should keep the cutout until a larger version of the image is analyzed', async () => {
         const file = tryConvertDataURLToBlobSync(product);
         // As if the images weren't SVGs, which could be animated

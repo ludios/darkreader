@@ -11,7 +11,7 @@ import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import {readBitmap} from './image-analysis';
 import type {ImageAnalysis, ImageAnalysisRequest} from './image-analysis';
 import {readImageAnalysis, storeImageAnalysis} from './image-cache';
-import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
 import {canRefineCutouts, refineCutout, stopRefiningCutouts} from './image-model';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
@@ -107,7 +107,8 @@ function canChangeImages(theme: Theme) {
 
 interface WatchedRoot {
     filters: SVGSVGElement | null;
-    cutouts: Set<string>;
+    // Resolved when the filter can be used
+    cutouts: Map<string, Promise<void>>;
     observer: {disconnect(): void};
 }
 
@@ -130,13 +131,14 @@ function insertInkFilters(image: HTMLImageElement): WatchedRoot | null {
     return watched;
 }
 
-function insertCutoutFilter(image: HTMLImageElement) {
-    const id = image.getAttribute(CUTOUT_ATTR)!;
+async function insertCutoutFilter(image: HTMLImageElement, id: string) {
     const watched = insertInkFilters(image);
     if (watched && !watched.cutouts.has(id)) {
-        watched.cutouts.add(id);
-        watched.filters!.append(...createCutoutElements(id, currentTheme!));
+        const elements = createCutoutElements(id, currentTheme!);
+        watched.cutouts.set(id, waitForCutoutImages(elements));
+        watched.filters!.append(...elements);
     }
+    await watched?.cutouts.get(id);
 }
 
 function removeCutouts() {
@@ -549,23 +551,34 @@ interface Placement {
 // Results of the latest checks
 let placements = new WeakMap<HTMLImageElement, Placement | null>();
 
-function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, {ink, cutout}: ImageAnalysis) {
-    if (ink && currentTheme!.correctDiagrams) {
+async function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null, isOutdated: () => boolean) {
+    const {ink = null, cutout = null} = analysis ?? {};
+    const canHaveInk = ink && currentTheme!.correctDiagrams;
+    const canHaveCutout = !canHaveInk && cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!);
+    const cutoutId = canHaveCutout ? getCutoutId(url, cutout, aspectRatio) : null;
+    if (cutoutId) {
+        await insertCutoutFilter(image, cutoutId);
+        // The page can also have blocked the filter
+        if (isOutdated() || !areCutoutsAllowed(currentTheme!)) {
+            return;
+        }
+    }
+    restoreImage(image);
+    if (canHaveInk) {
         // The element can be wider than the image ("object-fit: contain")
         const imageWidth = Math.min(rect.width, rect.height * image.naturalWidth / image.naturalHeight);
         image.setAttribute(INK_ATTR, getInkFilterName(ink, imageWidth));
         insertInkFilters(image);
-    } else if (cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!)) {
-        image.setAttribute(CUTOUT_ATTR, getCutoutId(url, cutout, aspectRatio));
-        insertCutoutFilter(image);
+    } else if (cutoutId) {
+        image.setAttribute(CUTOUT_ATTR, cutoutId);
     }
 }
 
 async function refineImage(image: HTMLImageElement, url: string, placement: Placement, analysis: ImageAnalysis, isOutdated: () => boolean) {
-    if (analysis.cutout?.canBeRefined && image.hasAttribute(CUTOUT_ATTR) && canRefineCutouts(currentTheme!)) {
+    if (!isOutdated() && analysis.cutout?.canBeRefined && image.hasAttribute(CUTOUT_ATTR) && canRefineCutouts(currentTheme!)) {
         const refined = await getRefinedAnalysis(image, url, analysis);
         if (refined && !isOutdated()) {
-            changeImage(image, url, placement, refined);
+            changeImage(image, url, placement, refined, isOutdated);
         }
     }
 }
@@ -618,9 +631,8 @@ function createImageChecker() {
             if (isOutdated()) {
                 return;
             }
-            restoreImage(image);
+            await changeImage(image, url, placement, analysis, isOutdated);
             if (analysis) {
-                changeImage(image, url, placement, analysis);
                 // This isn't awaited, as the model can take longer than the other analyses
                 refineImage(image, url, placement, analysis, isOutdated);
             }
@@ -756,7 +768,7 @@ function watchImage(image: HTMLImageElement) {
     } else if (image.hasAttribute(INK_ATTR)) {
         insertInkFilters(image);
     } else if (image.hasAttribute(CUTOUT_ATTR)) {
-        insertCutoutFilter(image);
+        insertCutoutFilter(image, image.getAttribute(CUTOUT_ATTR)!);
     }
 }
 
@@ -793,7 +805,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
             onMinorMutations: (_root, {additions}) => additions.forEach((node) => watchImagesInside(node)),
             onHugeMutations: () => watchImagesInside(root),
         });
-        watchedRoots.set(root, {filters: null, cutouts: new Set(), observer});
+        watchedRoots.set(root, {filters: null, cutouts: new Map(), observer});
     }
     watchImagesInside(root);
 }
@@ -824,7 +836,7 @@ export function updateImageInkTheme(theme: Theme): void {
         });
     }
     watchedRoots.forEach(({filters, cutouts}) => {
-        filters?.replaceChildren(...createInkFilters(theme), ...Array.from(cutouts).flatMap((id) => createCutoutElements(id, theme)));
+        filters?.replaceChildren(...createInkFilters(theme), ...Array.from(cutouts.keys()).flatMap((id) => createCutoutElements(id, theme)));
     });
 }
 
