@@ -1,5 +1,5 @@
 import type {Theme} from '../../definitions';
-import {parseColorWithCache} from '../../utils/color';
+import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
 import {createSVGElement} from '../utils/dom';
 
@@ -125,24 +125,29 @@ const LUMINANCE = [0.2126, 0.7152, 0.0722];
 
 // Keeps the hue of dark text and makes it light. Its color is multiplied by its opacity,
 // which is why both are calculated separately
-function createLabelPrimitives(labels: Element, theme: Theme) {
+function createLabelPrimitives(labels: Element, fill: RGBA, theme: Theme) {
     const {r, g, b} = parseColorWithCache(modifyForegroundColor({r: 0, g: 0, b: 0}, theme, false))!;
+    // As if the fill was white
+    const scale = 1 / getSRGBLightness(fill.r, fill.g, fill.b);
     const lighteningMatrix = [r, g, b].map((channel, row) => {
         const max = channel / 255;
-        return [...LUMINANCE.map((weight, column) => max * (Number(row === column) - 2 * weight)), 0, max].join(' ');
+        return [...LUMINANCE.map((weight, column) => max * scale * (Number(row === column) - 2 * weight)), 0, max].join(' ');
     }).concat('0 0 0 0 1').join(' ');
+    const transparencyRow = LUMINANCE.map((weight) => scale * weight).join(' ');
     return [
         createSVGElement('feColorMatrix', {in: 'SourceGraphic', values: lighteningMatrix, result: 'light'}),
-        createSVGElement('feColorMatrix', {in: 'SourceGraphic', values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${LUMINANCE.join(' ')} 0 0`, result: 'transparency'}),
+        createSVGElement('feColorMatrix', {in: 'SourceGraphic', values: `0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ${transparencyRow} 0 0`, result: 'transparency'}),
         createSVGElement('feComposite', {in: 'light', in2: 'transparency', operator: 'arithmetic', k2: 1, k3: -1, result: 'text'}),
         labels,
         createSVGElement('feComposite', {in: 'text', operator: 'in', in2: 'labels'}),
+        // Transparent pixels are black for the matrices
+        createSVGElement('feComposite', {operator: 'in', in2: 'SourceAlpha'}),
         createSVGElement('feComposite', {in2: 'object', operator: 'over'}),
     ];
 }
 
 export function createCutoutElements(id: string, theme: Theme): Element[] {
-    const {cutout: {backgroundURL, labelsURL, position}, aspectRatio} = cutouts.get(id)!;
+    const {cutout: {fill, backgroundURL, labelsURL, position}, aspectRatio} = cutouts.get(id)!;
     const createImage = (href: string, result: string) => createSVGElement('feImage', {href, result, preserveAspectRatio: aspectRatio, ...position});
     const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
     // The specificity is 0, so that a site fix can use "filter: none !important".
@@ -160,7 +165,7 @@ export function createCutoutElements(id: string, theme: Theme): Element[] {
     }, [
         createImage(backgroundURL, 'background'),
         createSVGElement('feComposite', {in: 'SourceGraphic', in2: 'background', operator: 'arithmetic', k2: 1, k3: -1, result: 'object'}),
-        ...(labelsURL ? createLabelPrimitives(createImage(labelsURL, 'labels'), theme) : []),
+        ...(labelsURL ? createLabelPrimitives(createImage(labelsURL, 'labels'), fill, theme) : []),
     ]);
     return [style, filter];
 }
