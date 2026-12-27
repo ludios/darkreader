@@ -291,6 +291,15 @@ test('Finds dark text and lines beside an object', () => {
     expect(image.getOpacity([5, 5], [50, 30])).toEqual([0, 255]);
 });
 
+test('Keeps a white cable with a dark plug', () => {
+    const image = createImage();
+    const cable: Color = [235, 235, 235];
+    image.fill(30, 10, 40, 40, RED).fill(10, 20, 4, 50, cable).fill(10, 66, 60, 4, cable).fill(70, 66, 4, 4, [40, 40, 40]);
+    expect(image.isLabel(40, 68)).toBe(false);
+    expect(image.getOpacity([40, 60], [72, 68])).toEqual([0, 255]);
+    expect(image.getOpacity([40, 68])[0]).toBeGreaterThan(100);
+});
+
 test('Ignores images without a border of one color', () => {
     const gradient = createImage((x, y) => [100 + x, 150 + y, 200]);
     expect(gradient.fill(30, 20, 40, 40, RED).analyze()).toBeNull();

@@ -33,6 +33,7 @@ const MAX_LABEL_LIGHTNESS = 110;
 const MIN_LABEL_FILL_LIGHTNESS = 200;
 const MAX_LABEL_THICKNESS = 0.04;
 const MAX_LABELS_COUNT = 8;
+const MIN_LABEL_INK_PART = 0.1;
 const MAX_LETTER_THICKNESS = 0.12;
 const MAX_LETTERS_COUNT = 2;
 
@@ -427,6 +428,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
         // All pixels must be a mix of this color and the fill, and only those at the edges
         const slopes = [r - fillColor[0], g - fillColor[1], b - fillColor[2]].map((difference) => difference / maxDifference);
         let labelCount = 0;
+        let inkCount = 0;
         let otherCount = 0;
         let innerCount = 0;
         let mixedCount = 0;
@@ -439,6 +441,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             }
             labelCount++;
             const difference = differences[i];
+            inkCount += Number(difference >= 0.5 * maxDifference);
             const isOther = [0, 1, 2].some((channel) => Math.abs(data[4 * i + channel] - fillColor[channel] - difference * slopes[channel]) > 40);
             otherCount += Number(isOther);
             if (
@@ -452,6 +455,10 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
         if (otherCount <= 0.1 * labelCount && (mixedCount <= 0.2 * innerCount || innerCount < 0.2 * labelCount)) {
             // Without the inside of an "O"
             const ink = pixels.filter((i) => differences[i] > MAX_FILL_DIFFERENCE);
+            // A white object can have a few dark parts
+            if (inkCount < MIN_LABEL_INK_PART * ink.length) {
+                return;
+            }
             ink.forEach((i) => values[i] = 1);
             const thickness = getThickness(grid, values, ink) / Math.min(width, height);
             if (thickness <= MAX_LABEL_THICKNESS) {
