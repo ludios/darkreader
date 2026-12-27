@@ -30,7 +30,7 @@ async function shoot(isDark) {
     const page = await browser.newPage();
     await page.goto(base);
     const height = await page.evaluate(() => document.body.scrollHeight);
-    // Only images near the viewport are analyzed
+    // Only images within ten screens of the visible part are analyzed
     await page.setViewport({width, height});
     if (isDark) {
         await page.addScriptTag({path: path.resolve(darkreader)});

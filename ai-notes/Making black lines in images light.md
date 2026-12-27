@@ -10,7 +10,7 @@
 - A site fix keeps the lines black with `filter: none !important`. `IGNORE IMAGE ANALYSIS` is only for background images: it used to count here too, but 28 sites use it with `*` for their backgrounds (Facebook, BBC, iFixit), and Wikimedia for the checkerboards of galleries, so the logos on Commons stayed black.
 - The rule for the filter is `:where([data-darkreader-ink=…]) {… !important}`. It has to win over `filter: none` of pages (every image on Wix sites, inline styles), but lose to every `!important` of a site fix.
 - The theme options of the popup's "Images" group (new design only): `correctDiagrams` is this, `replaceImageBackgrounds` is for [cutouts](<Hiding the white around products.md>), and `correctIconsAndBackdrops` is for the older analysis in `image.ts` (CSS backgrounds and inline SVG logos, but not gradients, which `IGNORE IMAGE ANALYSIS` skips too). Images are analyzed for ink even if only cutouts are on, so that diagrams don't become cutouts. After a change of any of the three, all images are checked again, but keep their filters until then: the third one decides if a light picture is behind an image.
-- Images are read when they get within one viewport of the visible part, each URL once.
+- Images are analyzed in workers, long before they are scrolled into view, each URL once: see [Analyzing images before they are scrolled into view](<Analyzing images before they are scrolled into view.md>).
 
 ## Traps
 
@@ -40,9 +40,9 @@
 - CSS background images still use the older analysis in `image.ts`, which inverts the whole image or nothing.
 - Black pieces that aren't on top of an image (a list of chess pieces) become light too.
 - Dark images on a photo that is a CSS background are only recognized with `background-size: cover`.
-- Each image is checked once: moving it to a light panel, a background that gets dark after the page was loaded, or a much larger size (thicker lines need a wider blur) change nothing until its URL changes.
+- After an image got within one screen of the visible part, it isn't checked again: moving it to a light panel, a background that gets dark after the page was loaded, or a much larger size (thicker lines need a wider blur) change nothing until its URL changes.
 - An invisible or transparent image or canvas over the page also counts as "a larger image", so the images inside of its area stay as they are, unless they are on an opaque panel.
-- A filter that the page sets later (hover, disabled) has no effect on a changed image, and an image that had a filter at first isn't checked again. The same goes for `INVERT` rules that are removed in the developer tools: reload the page.
+- A filter that the page sets later (hover, disabled) has no effect on a changed image, and an image that had a filter when it got near isn't checked again. The same goes for `INVERT` rules that are removed in the developer tools: reload the page.
 - A light picture that is a CSS background without `cover` isn't noticed.
 - Chrome downloads images from servers without CORS headers a second time, through the background page, also if they turn out to be opaque. For JPEGs, see [Hiding the white around products](<Hiding the white around products.md>).
 - Exported CSS doesn't include the filters.

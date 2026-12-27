@@ -21,7 +21,7 @@ export async function launchWithExtension(directory) {
 }
 
 // Serves the images of the corpus and a page
-export async function serve(corpus, html = '<!doctype html>') {
+export async function serve(corpus, html = '<!doctype html>', headers = {}) {
     const server = http.createServer((request, response) => {
         const file = path.join(corpus, 'img', path.basename(request.url));
         const isPage = request.url === '/';
@@ -29,6 +29,7 @@ export async function serve(corpus, html = '<!doctype html>') {
             response.writeHead(404).end();
             return;
         }
+        Object.entries(headers).forEach(([name, value]) => response.setHeader(name, value));
         response.setHeader('content-type', isPage ? 'text/html' : types[path.extname(file).slice(1)]);
         response.end(isPage ? html : fs.readFileSync(file));
     });

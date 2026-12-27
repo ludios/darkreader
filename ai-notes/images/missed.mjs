@@ -61,7 +61,7 @@ async function describeImages() {
                 ancestors.some((element) => getComputedStyle(element).filter.includes('invert')) ? 'inside of an inverted element' :
                     lightness >= 0.3 ? 'on a light background' :
                         larger ? `inside of a larger ${larger.localName}` :
-                            top + scrollY > 13000 ? 'too far down' : 'UNEXPLAINED (or loaded slowly)';
+                            top + scrollY > 22000 ? 'too far down' : 'UNEXPLAINED (or loaded slowly)';
         return {url: image.currentSrc, reason, isBackgroundInverted: filter.startsWith('invert(1)') && getLightness(image) !== null};
     });
     return {isDark: Boolean(document.documentElement.dataset.darkreaderMode), images: [...new Map(images.map((image) => [image.url, image])).values()]};

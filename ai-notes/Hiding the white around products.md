@@ -56,12 +56,13 @@ Product photos on white are glaring boxes on a dark page (https://www.walmart.co
 - If a parent element has `mix-blend-mode: multiply`, the image is dark. A site fix can set it to `normal`: about 70 rules in `dynamic-theme-fixes.config` do little else, so this could become a general rule. But a texture that is multiplied over a photo would hide it.
 - Not covered: CSS backgrounds. SVG images stay, as they can be animated and have their own rules for the aspect ratio. They were 10 of 1333 cutouts.
 - A filter makes the image a stacking context. A badge that comes before the image, without a `z-index`, would get behind the product. This happened for none of 314 images in 9 shops.
-- Each image is checked once, as for black lines.
+- An image isn't checked again after it got near the visible part, as for black lines.
+- Firefox before version 113 has no `CompressionStream`, which the masks need, so nothing is cut out there.
 
 ## Measured (2026-12-27, 32 cores)
 
 - 1464 images of 35 pages, mostly of shops: 692 have a cutout (white, or a color that the page may not have). On a search page of Amazon, 81 of 107 images, with all products of the first screens. On a search page of Walmart for folding chairs, 48 of 58.
-- Chrome, page with 80 product photos, scrolled through once, 71 cut out: main thread 740 ms instead of 21 ms without Dark Reader, so 10 ms per cutout, once per image (5 ms with the masks and simpler rules before). Two thirds of it are the analysis. (Reflections, holes with shadows and white cables later made the analysis a quarter slower: 7.3 instead of 5.8 ms per image in Node.) The longest task took 40 ms. Other threads take 2 ms more per image to draw it. The same with photos: 3 ms more per image, as most are rejected after a look at their border.
+- Chrome, page with 80 product photos, scrolled through once, 71 cut out: main thread 740 ms instead of 21 ms without Dark Reader, so 10 ms per cutout, once per image (5 ms with the masks and simpler rules before). Two thirds of it are the analysis. (Reflections, holes with shadows and white cables later made the analysis a quarter slower: 7.3 instead of 5.8 ms per image in Node.) The longest task took 40 ms. (Since then, the analysis runs in [workers](<Analyzing images before they are scrolled into view.md>), which leaves about 3 ms per cutout for the main thread.) Other threads take 2 ms more per image to draw it. The same with photos: 3 ms more per image, as most are rejected after a look at their border.
 - Most time went into passes over all pixels. `grid.unfilled` has only those that the fill hasn't reached, which made the analysis a quarter faster. To check such a change, compare the arrays of the old and new version for all images: that found a wrong rule at the border.
 - Scrolling 80 images with filters takes about as much CPU time as with masks: in Chrome 250 instead of 220-250 ms (170-200 ms without both), in Firefox 630-680 instead of 520-750 ms (290 ms). The frame rate stayed the same.
 - Loops with closures over typed arrays are fast enough, but `Uint8Array.from(array, fn)` and `forEach()` over all pixels took 4 times as long.

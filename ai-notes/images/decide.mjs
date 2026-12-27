@@ -39,7 +39,7 @@ window.analyze = async (url) => {
     if (!naturalWidth || !naturalHeight) {
         return null;
     }
-    // As loadAnalysis() does in Chrome with large images, and most of those from other servers. Drawing gives other
+    // As loadReadableImage() does in Chrome with large images, and most of those from other servers. Drawing gives other
     // pixels, but small images of the page's own server are drawn
     const scale = Math.min(1, Math.sqrt(512 * 256 / (naturalWidth * naturalHeight)));
     const canvas = document.createElement('canvas');
