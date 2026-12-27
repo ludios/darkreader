@@ -20,7 +20,7 @@ interface InferenceSession {
 }
 
 interface Runtime {
-    env: {wasm: {wasmPaths: {wasm: string}; numThreads: number}; webgpu: {adapter: GPUAdapter}};
+    env: {wasm: {wasmPaths: {wasm: string}; numThreads: number}};
     InferenceSession: {create(model: Uint8Array, options: {executionProviders: string[]; freeDimensionOverrides: Record<string, number>}): Promise<InferenceSession>};
     Tensor: new (type: 'float32', data: Float32Array, dimensions: number[]) => Tensor;
 }
@@ -66,7 +66,6 @@ async function startModel() {
     const runtime: Runtime = await import(chrome.runtime.getURL('ort.jspi.bundle.min.mjs'));
     runtime.env.wasm.wasmPaths = {wasm: chrome.runtime.getURL('ort-wasm-simd-threaded.jspi.wasm')};
     runtime.env.wasm.numThreads = 1;
-    runtime.env.webgpu.adapter = adapter;
     const model = await loadModel();
     INPUT_SIZE_OFFSETS.forEach((offset) => model.set([0x80 | INPUT_SIZE % 128, INPUT_SIZE / 128], offset));
     const session = await runtime.InferenceSession.create(model, {executionProviders: ['webgpu'], freeDimensionOverrides: {batch: 1}});
