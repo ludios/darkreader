@@ -50,6 +50,8 @@
 
 ## Changing the rules
 
+Increase the version afterwards, see [Remembering the analysis of images](<Remembering the analysis of images.md>).
+
 Tools in `ai-notes/images`, with `CHROME_BIN` set: `missed.mjs` opens `pages.txt` with the built extension and lists the images that should have been changed (the other tools only cover the analysis, and didn't notice the problems with Commons, Wix and Kubernetes); `collect.mjs` saves the images of `pages.txt`, `decide.mjs` runs the analysis of the working tree on them and lists what changed since the last run, `sheet.mjs` takes a before/after screenshot of the images that match an expression, and `formulas.mjs` measures pages with many small images. Look at the sheets of all changed images: the thresholds were tuned on this corpus only.
 
 ## Site fixes that aren't needed anymore

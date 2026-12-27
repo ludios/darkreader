@@ -8,7 +8,7 @@ import type {InkDetails} from './ink-analysis';
 // This also runs in workers, so it can't use the document
 
 // Results are stored for later visits. Increase this if other results are possible after a change, here
-// or in how the pixels are read, so that all images are analyzed again
+// or in how the pixels are read, or if they are stored in another way, so that no old result is used
 export const IMAGE_ANALYSIS_VERSION = 6;
 
 export interface Cutout {
