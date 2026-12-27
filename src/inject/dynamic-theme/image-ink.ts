@@ -2,6 +2,7 @@ import type {Theme} from '../../definitions';
 import AsyncQueue from '../../utils/async-queue';
 import {getSRGBLightness, parseColorWithCache} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
+import {debounce} from '../../utils/debounce';
 import {readResponseAsDataURL} from '../../utils/network';
 import {isFirefox} from '../../utils/platform';
 import {addReadyStateCompleteListener, createOptimizedTreeObserver, createSVGElement, isReadyStateComplete} from '../utils/dom';
@@ -11,7 +12,8 @@ import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
 import {readBitmap} from './image-analysis';
 import type {ImageAnalysis, ImageAnalysisRequest} from './image-analysis';
 import {readImageAnalysis, storeImageAnalysis} from './image-cache';
-import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, hasFinalCutout, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
+import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutFit, getCutoutId, hasFinalCutout, isSameFit, isWhite, waitForCutoutImages, watchForBlockedCutouts} from './image-cutout';
+import type {CutoutFit} from './image-cutout';
 import {canRefineCutouts, refineCutout, stopRefiningCutouts} from './image-model';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
@@ -544,26 +546,26 @@ function getInkFilterName({hasLightNeighbors, lineThickness}: InkDetails, imageW
 interface Placement {
     rect: DOMRect;
     // It's null if nothing can be cut out
-    aspectRatio: string | null;
+    fit: CutoutFit | null;
     surfaceColor: RGBA | null;
 }
 
 // Results of the latest checks
 let placements = new WeakMap<HTMLImageElement, Placement | null>();
 
-function getAllowedChange({aspectRatio, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
+function getAllowedChange({fit, surfaceColor}: Placement, analysis: ImageAnalysis | null) {
     const {ink = null, cutout = null} = analysis ?? {};
     if (ink && currentTheme!.correctDiagrams) {
         return {ink, cutout: null};
     }
-    const canHaveCutout = cutout && aspectRatio && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!);
+    const canHaveCutout = cutout && fit && canHideFill(cutout.fill, surfaceColor, currentTheme!) && areCutoutsAllowed(currentTheme!);
     return {ink: null, cutout: canHaveCutout ? cutout : null};
 }
 
 async function changeImage(image: HTMLImageElement, url: string, placement: Placement, analysis: ImageAnalysis | null, isOutdated: () => boolean) {
-    const {rect, aspectRatio} = placement;
+    const {rect, fit} = placement;
     const {ink, cutout} = getAllowedChange(placement, analysis);
-    const cutoutId = cutout && getCutoutId(url, cutout, aspectRatio!);
+    const cutoutId = cutout && getCutoutId(url, cutout, fit!);
     if (cutoutId) {
         const root = image.getRootNode();
         await insertCutoutFilter(image, cutoutId);
@@ -627,9 +629,9 @@ function createImageChecker() {
             return null;
         }
         const canHaveCutout = areCutoutsAllowed(currentTheme!) && !hasPicture && !isOverVisibleImage(image, backdrops);
-        const aspectRatio = canHaveCutout ? getCutoutAspectRatio(image, rect) : null;
+        const fit = canHaveCutout ? getCutoutFit(image) : null;
         const canHaveInk = currentTheme!.correctDiagrams && !matchesPath(image.currentSrc, jpegRegex);
-        return aspectRatio || canHaveInk ? {rect, aspectRatio, surfaceColor} : null;
+        return fit || canHaveInk ? {rect, fit, surfaceColor} : null;
     };
 
     // Returns null if the image has to stay as it is, or a function that analyzes and changes it
@@ -641,6 +643,9 @@ function createImageChecker() {
         // An image that replaces another one is checked again after it's loaded
         const placement = image.complete ? getPlacement(image) : null;
         placements.set(image, placement);
+        if (placement?.fit && (placement.fit.contentBox.width < 1 || placement.fit.contentBox.height < 1)) {
+            resizeObserver?.observe(image);
+        }
         if (change && (placement || !image.complete)) {
             // The white would flash up until the analysis is done, or the other image is loaded
             image.setAttributeNode(change);
@@ -667,6 +672,8 @@ function createImageChecker() {
 
 let distanceObserver: IntersectionObserver | null = null;
 let visibilityObserver: IntersectionObserver | null = null;
+// For images with padding, as the part of the element that it takes changes with the size
+let resizeObserver: ResizeObserver | null = null;
 // Images that the user could scroll to. They are checked when the page has nothing else to do, and again when
 // they get near, as the page could have changed by then
 const distantImages = new Set<HTMLImageElement>();
@@ -746,6 +753,24 @@ function queueImage(image: HTMLImageElement) {
     distanceObserver!.observe(image);
 }
 
+const resizedImages = new Set<HTMLImageElement>();
+
+// Each size needs another filter
+const checkResizedImages = debounce(100, () => {
+    resizedImages.forEach((image) => {
+        const placement = placements.get(image);
+        if (placement && !isSameFit(placement.fit, getCutoutFit(image))) {
+            queueImage(image);
+        }
+    });
+    resizedImages.clear();
+});
+
+function onImagesResized(entries: ResizeObserverEntry[]) {
+    entries.forEach(({target}) => resizedImages.add(target as HTMLImageElement));
+    checkResizedImages();
+}
+
 let stopWatchingForBlockedCutouts: (() => void) | null = null;
 
 interface WatchedImage {
@@ -814,6 +839,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
         const margin = 'scrollMargin' in IntersectionObserver.prototype ? 'scrollMargin' : 'rootMargin';
         distanceObserver = new IntersectionObserver(onImagesDistant, {[margin]: '1000%'});
         visibilityObserver = new IntersectionObserver(onImagesNear, {rootMargin: '100%'});
+        resizeObserver = new ResizeObserver(onImagesResized);
         // In Chrome, the policy of the page isn't for the URLs that an extension sets
         stopWatchingForBlockedCutouts = isFirefox ? watchForBlockedCutouts(removeCutouts) : null;
     }
@@ -883,6 +909,9 @@ export function stopWatchingForImages(): void {
     distanceObserver = null;
     visibilityObserver?.disconnect();
     visibilityObserver = null;
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+    resizedImages.clear();
     distantImages.clear();
     preparedAnalyses = [];
     runningAnalyses.clear();

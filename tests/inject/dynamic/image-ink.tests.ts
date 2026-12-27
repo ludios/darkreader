@@ -81,12 +81,14 @@ async function waitForPreviousImages(parent: ParentNode = container) {
 }
 
 function getFilteredPixels(image: HTMLImageElement, ...points: Array<[x: number, y: number]>) {
+    const {filter, paddingTop, paddingRight, paddingBottom, paddingLeft} = getComputedStyle(image);
+    const [top, right, bottom, left] = [paddingTop, paddingRight, paddingBottom, paddingLeft].map(parseFloat);
     const canvas = document.createElement('canvas');
-    canvas.width = 100;
-    canvas.height = 80;
+    canvas.width = left + 100 + right;
+    canvas.height = top + 80 + bottom;
     const context = canvas.getContext('2d')!;
-    context.filter = getComputedStyle(image).filter;
-    context.drawImage(image, 0, 0);
+    context.filter = filter;
+    context.drawImage(image, left, top, 100, 80);
     return points.map(([x, y]) => Array.from(context.getImageData(x, y, 1, 1).data));
 }
 
@@ -418,6 +420,39 @@ describe('IMAGE CUTOUT', () => {
         expect(getAspectRatio(cover)).toBe('xMidYMid slice');
     });
 
+    it('should fit the filter to an image with padding', async () => {
+        const image = addImage(product);
+        image.style.padding = '10px 30px 20px 50px';
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        await waitForFilteredPixel(image, [52, 12], [0, 0, 0, 0]);
+        // The object is at 70-130 and 20-80
+        expect(getFilteredPixels(image, [67, 50], [72, 50], [127, 50], [132, 50], [100, 17], [100, 22], [100, 77], [100, 82])).toEqual([
+            [0, 0, 0, 0],
+            [255, 0, 0, 255],
+            [255, 0, 0, 255],
+            [0, 0, 0, 0],
+            [0, 0, 0, 0],
+            [255, 0, 0, 255],
+            [255, 0, 0, 255],
+            [0, 0, 0, 0],
+        ]);
+    });
+
+    it('should fit the filter again if an image with padding is resized', async () => {
+        const image = addImage(product);
+        image.style.cssText = 'box-sizing: border-box; height: 100px; padding: 10px; width: 120px;';
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        const getWidth = () => Number(getCutoutFilter(image)!.querySelector('feImage')!.getAttribute('width'));
+        // The data is 4 pixels larger than the image on each side
+        expect(getWidth()).toBeCloseTo(1.08 * 100 / 120);
+
+        image.style.width = '220px';
+        await waitFor(() => Math.abs(getWidth() - 1.08 * 200 / 220) < 0.001);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+    });
+
     it('should hide another color only if the page has it behind the image', async () => {
         container.innerHTML = '<div style="background: #dde6ee"></div><div style="background: #eedddd"></div>';
         const [same, other] = Array.from(container.children, (panel) => addImage(createProduct('#dde6ee'), panel));
@@ -431,7 +466,6 @@ describe('IMAGE CUTOUT', () => {
         container.innerHTML = multiline(
             `<img src="${product}" style="border: 1px solid gray">`,
             `<img src="${product}" style="border-bottom: 1px solid gray">`,
-            `<img src="${product}" style="padding: 5px">`,
             `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
             `<img src="${product}" style="object-fit: contain; object-position: left">`,
             `<img src="${product}" width="20">`,
@@ -618,7 +652,7 @@ describe('IMAGE CUTOUT', () => {
 
     it('should handle an image that is moved to another root while its filter is loading', async () => {
         const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
-        shadowRoot.innerHTML = '<style>.box { padding: 5px; }</style>';
+        shadowRoot.innerHTML = '<style>.box { border: 5px solid gray; }</style>';
         const otherImage = addImage(product, shadowRoot);
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(otherImage);
@@ -939,7 +973,7 @@ describe('IMAGE CUTOUT', () => {
             createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
             await waitFor(() => isRefined(image));
             respond = () => new Promise(() => {});
-            image.style.padding = '5px';
+            image.style.border = '5px solid gray';
             image.src = getScalableURL('#ececec', 200);
             await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
             await timeout(50);

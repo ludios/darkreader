@@ -19,11 +19,31 @@ const aspectRatios: Record<string, string> = {
     cover: 'xMidYMid slice',
 };
 
+// How the image fills its element
+export interface CutoutFit {
+    aspectRatio: string;
+    // What is inside of the padding, relative to the size of the element
+    contentBox: Record<'x' | 'y' | 'width' | 'height', number>;
+}
+
 // Returns null if the filter couldn't have the position of the image, or if the page draws a box around it
-export function getCutoutAspectRatio(image: HTMLImageElement, {width, height}: DOMRect): string | null {
-    const {borderWidth, boxShadow, maskImage, objectFit, objectPosition, padding} = getComputedStyle(image);
-    const isPlain = borderWidth === '0px' && padding === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
-    return isPlain && width >= MIN_SIZE && height >= MIN_SIZE ? aspectRatios[objectFit] ?? null : null;
+export function getCutoutFit(image: HTMLImageElement): CutoutFit | null {
+    const {borderWidth, boxShadow, maskImage, objectFit, objectPosition, paddingTop, paddingRight, paddingBottom, paddingLeft} = getComputedStyle(image);
+    const isPlain = borderWidth === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
+    const aspectRatio = aspectRatios[objectFit];
+    // Unlike the bounding rectangle, this has the same scale as the padding
+    const {offsetWidth, offsetHeight} = image;
+    const [top, right, bottom, left] = [paddingTop, paddingRight, paddingBottom, paddingLeft].map(parseFloat);
+    const width = offsetWidth - left - right;
+    const height = offsetHeight - top - bottom;
+    if (!isPlain || !aspectRatio || width < MIN_SIZE || height < MIN_SIZE) {
+        return null;
+    }
+    return {aspectRatio, contentBox: {x: left / offsetWidth, y: top / offsetHeight, width: width / offsetWidth, height: height / offsetHeight}};
+}
+
+export function isSameFit(a: CutoutFit | null, b: CutoutFit | null): boolean {
+    return JSON.stringify(a) === JSON.stringify(b);
 }
 
 const MIN_WHITE = 250;
@@ -66,15 +86,15 @@ export function watchForBlockedCutouts(onBlocked: () => void): () => void {
 }
 
 const cutoutIds = new Map<string, string>();
-const cutouts = new Map<string, {cutout: Cutout; aspectRatio: string}>();
+const cutouts = new Map<string, {cutout: Cutout; fit: CutoutFit}>();
 
-export function getCutoutId(url: string, cutout: Cutout, aspectRatio: string): string {
-    const key = `${aspectRatio} ${cutout.canBeRefined} ${url}`;
+export function getCutoutId(url: string, cutout: Cutout, fit: CutoutFit): string {
+    const key = `${JSON.stringify(fit)} ${cutout.canBeRefined} ${url}`;
     let id = cutoutIds.get(key);
     if (!id) {
         id = String(cutoutIds.size + 1);
         cutoutIds.set(key, id);
-        cutouts.set(id, {cutout, aspectRatio});
+        cutouts.set(id, {cutout, fit});
     }
     return id;
 }
@@ -111,8 +131,16 @@ function createLabelPrimitives(labels: Element, fill: RGBA, theme: Theme) {
 }
 
 export function createCutoutElements(id: string, theme: Theme): Element[] {
-    const {cutout: {fill, backgroundURL, labelsURL, position}, aspectRatio} = cutouts.get(id)!;
-    const createImage = (href: string, result: string) => createSVGElement('feImage', {href, result, preserveAspectRatio: aspectRatio, ...position});
+    const {cutout: {fill, backgroundURL, labelsURL, position}, fit: {aspectRatio, contentBox}} = cutouts.get(id)!;
+    const createImage = (href: string, result: string) => createSVGElement('feImage', {
+        href,
+        result,
+        preserveAspectRatio: aspectRatio,
+        x: contentBox.x + contentBox.width * position.x,
+        y: contentBox.y + contentBox.height * position.y,
+        width: contentBox.width * position.width,
+        height: contentBox.height * position.height,
+    });
     const style = createSVGElement('style', {class: 'darkreader', media: 'screen'});
     // The specificity is 0, so that a site fix can use "filter: none !important".
     // Some pages hide the white with "mix-blend-mode: multiply", which would make the object dark too
