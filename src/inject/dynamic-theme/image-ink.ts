@@ -132,7 +132,8 @@ function insertCutoutFilter(image: HTMLImageElement) {
 }
 
 function removeCutouts() {
-    watchedRoots.forEach((_, root) => {
+    watchedRoots.forEach(({cutouts}, root) => {
+        cutouts.clear();
         root.querySelectorAll(`[${CUTOUT_ATTR}]`).forEach((image) => image.removeAttribute(CUTOUT_ATTR));
     });
 }
@@ -156,7 +157,7 @@ function analyzeImage(image: HTMLImageElement | ImageBitmap, width: number, heig
         context.drawImage(image, 0, 0, width, height);
         const imageData = context.getImageData(0, 0, width, height);
         const ink = analyzeInk(imageData.data, width, height);
-        return {ink, cutout: ink ? null : createCutout(context, imageData)};
+        return {ink, cutout: ink || !areCutoutsAllowed() ? null : createCutout(context, imageData)};
     } catch (err) {
         canvas = null;
         throw err;
@@ -549,7 +550,8 @@ export function watchForImages(root: Document | ShadowRoot): void {
     }
     if (!visibilityObserver) {
         visibilityObserver = new IntersectionObserver(onImagesVisible, {rootMargin: '100%'});
-        stopWatchingForBlockedCutouts = watchForBlockedCutouts(removeCutouts);
+        // In Chrome, the policy of the page isn't for the URLs that an extension sets
+        stopWatchingForBlockedCutouts = isFirefox ? watchForBlockedCutouts(removeCutouts) : null;
     }
     if (!watchedRoots.has(root)) {
         root.addEventListener('load', onLoad, true);

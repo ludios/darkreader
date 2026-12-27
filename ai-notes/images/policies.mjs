@@ -1,6 +1,7 @@
 // Shows a product on white on pages with different content security policies. If a policy blocks the data of the
 // filter, the image must look the same as without Dark Reader (Firefox), or the filter must work anyway (Chrome,
-// as the content script sets its URL). The tests in Karma can't find such problems.
+// as the content script sets its URL, even if an image of the page is blocked). The tests in Karma can't find
+// such problems.
 //
 //   node policies.mjs EXTENSION_DIR IMAGE.jpg [chrome|firefox]    (executable: CHROME_BIN or FIREFOX_BIN)
 import fs from 'node:fs';
@@ -28,8 +29,8 @@ const server = http.createServer((request, response) => {
     }
     response.setHeader('content-type', 'text/html');
     response.setHeader('content-security-policy', searchParams.get('policy'));
-    // The first image starts the check, and the layout of the next one is read at once
-    response.end(`<!doctype html><body>${[1, 2, 3].map((i) => `<img src="/${i}.jpg" height="200">`).join('')}`);
+    const script = '<script>setTimeout(() => new Image().src = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==", 1500)</script>';
+    response.end(`<!doctype html><body>${script}${[1, 2, 3].map((i) => `<img src="/${i}.jpg" height="200">`).join('')}`);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 
@@ -56,7 +57,7 @@ async function getColors(screenshot) {
         context.drawImage(image, 0, 0);
         const values = context.getImageData(0, 0, image.width, image.height).data.filter((_, i) => i % 4 === 1);
         const corner = values[3 * image.width + 3];
-        return {corner, difference: Math.max(...values.map((value) => Math.abs(value - corner)))};
+        return {corner, difference: values.reduce((max, value) => Math.max(max, Math.abs(value - corner)), 0)};
     }, `data:image/png;base64,${screenshot}`);
     await page.close();
     return colors;
@@ -72,10 +73,10 @@ for (const [policy, isAllowed] of Object.entries(policies)) {
         return {x, y, width, height};
     });
     const {corner, difference} = await getColors(await page.screenshot({clip: box, encoding: 'base64'}));
-    const isOriginal = !isAllowed && count === 0 && corner > 240;
-    const isRight = (isOriginal || (count === 3 && corner < 60)) && difference > 60;
+    const isRight = (isAllowed || browserName === 'chrome' ? count === 3 && corner < 60 : count === 0 && corner > 240) && difference > 60;
+    process.exitCode ||= Number(!isRight);
     console.log(isRight ? 'ok   ' : 'WRONG', `${count} filters, white became ${corner}, object differs by ${difference}: ${policy}`);
     await page.close();
 }
 await browser.close();
-process.exit(0);
+process.exit();
