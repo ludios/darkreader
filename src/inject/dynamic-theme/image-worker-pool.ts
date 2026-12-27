@@ -28,7 +28,7 @@ const pageQueue = new AsyncQueue();
 let areWorkersBlocked = false;
 let workerURL: string | null = null;
 let stopTimeoutId: ReturnType<typeof setTimeout> | undefined;
-let waitingTasks: Task[] = [];
+const waitingTasks: Task[] = [];
 let idleWorkers: Worker[] = [];
 const startingWorkers = new Set<Worker>();
 const busyWorkers = new Map<Worker, Task>();
@@ -40,6 +40,8 @@ function runInPage({request, resolve, reject}: Task) {
 
 function terminateWorkers() {
     [...idleWorkers, ...startingWorkers, ...busyWorkers.keys()].forEach((worker) => worker.terminate());
+    // The workers own the pixels, so another one can't do it
+    busyWorkers.forEach(({reject}) => reject('The worker was terminated'));
     idleWorkers = [];
     startingWorkers.clear();
     busyWorkers.clear();
@@ -119,6 +121,6 @@ export function analyzeInWorker(request: ImageAnalysisRequest): Promise<ImageAna
 export function stopImageWorkers(): void {
     terminateWorkers();
     areWorkersBlocked = false;
-    waitingTasks = [];
+    waitingTasks.splice(0).forEach(({reject}) => reject('The analysis was cancelled'));
     pageQueue.stop();
 }
