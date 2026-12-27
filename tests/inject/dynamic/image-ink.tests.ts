@@ -3,6 +3,9 @@ import {readImageCache, writeImageCache} from '../../../src/background/image-cac
 import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {cleanDynamicThemeCache, createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
+import {createCutout} from '../../../src/inject/dynamic-theme/image-analysis';
+import type {Cutout} from '../../../src/inject/dynamic-theme/image-analysis';
+import type {ImagePixels} from '../../../src/inject/dynamic-theme/image-model';
 import {MessageTypeCStoBG} from '../../../src/utils/message';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
 import {getEchoURL} from '../support/echo-client';
@@ -699,6 +702,83 @@ describe('IMAGE CUTOUT', () => {
         } finally {
             window.Worker = NativeWorker;
         }
+    });
+
+    describe('Refinement', () => {
+        const {sendMessage} = chrome.runtime;
+        const paleProduct = createPNG(['white', 0, 0, 100, 80], ['#ececec', 20, 10, 60, 60]);
+        let requests: ImagePixels[] = [];
+        let respond: () => Promise<Cutout | null>;
+
+        beforeEach(() => {
+            requests = [];
+            (chrome.runtime as any).id = 'test';
+            (chrome.runtime as any).sendMessage = async ({type, data}: any, callback: (response: any) => void) => {
+                if (type === MessageTypeCStoBG.REFINE_CUTOUT) {
+                    requests.push(data);
+                    callback(await respond());
+                } else {
+                    sendMessage({type, data}, callback as any);
+                }
+            };
+        });
+
+        afterEach(() => {
+            delete (chrome.runtime as any).id;
+            chrome.runtime.sendMessage = sendMessage;
+        });
+
+        // As if the model had only found the left half
+        async function refine() {
+            const {data, width, height} = requests.at(-1)!;
+            const pixels = new ImageData(new Uint8ClampedArray(Uint8Array.fromBase64(data).buffer), width, height);
+            const {fill, position} = (await createCutout(pixels))!;
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            canvas.getContext('2d')!.fillRect(width / 2, 0, width / 2, height);
+            return {fill, position, backgroundURL: canvas.toDataURL(), labelsURL: null, canBeRefined: false};
+        }
+
+        it('should replace the cutouts of pale objects', async () => {
+            let start: () => void;
+            const started = new Promise<void>((resolve) => start = resolve);
+            respond = async () => {
+                await started;
+                return await refine();
+            };
+            const images = [paleProduct, paleProduct, product].map((url) => addImage(url));
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitForCutouts(...images);
+            const ids = images.map((image) => image.getAttribute(CUTOUT_ATTR));
+            start!();
+            await waitFor(() => images.slice(0, 2).every((image, i) => image.getAttribute(CUTOUT_ATTR) !== ids[i]));
+            expect(images[2].getAttribute(CUTOUT_ATTR)).toBe(ids[2]);
+            expect(requests.every(({width, height}) => width === 100 && height === 80)).toBe(true);
+            await waitForFilteredPixel(images[0], [30, 40], [236, 236, 236, 255]);
+        });
+
+        it('should keep the cutouts if the model is not available', async () => {
+            respond = async () => null;
+            const image = addImage(paleProduct);
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => requests.length === 1);
+            const id = image.getAttribute(CUTOUT_ATTR);
+            expect(id).not.toBeNull();
+            const otherImage = addImage(createPNG(['white', 0, 0, 100, 80], ['#eaeaea', 20, 10, 60, 60]));
+            await waitForCutouts(otherImage);
+            await timeout(100);
+            expect(image.getAttribute(CUTOUT_ATTR)).toBe(id);
+            expect(requests.length).toBe(1);
+        });
+
+        it('should not use the model without the option', async () => {
+            const image = addImage(paleProduct);
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForCutouts(image);
+            await timeout(100);
+            expect(requests.length).toBe(0);
+        });
     });
 });
 

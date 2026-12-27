@@ -8,9 +8,11 @@ import {addReadyStateCompleteListener, createOptimizedTreeObserver, createSVGEle
 import {logInfo, logWarn} from '../utils/log';
 
 import {getDataURL, loadImage, tryConvertDataURLToBlobSync} from './image';
-import type {ImageAnalysis} from './image-analysis';
+import {readBitmap} from './image-analysis';
+import type {ImageAnalysis, ImageAnalysisRequest} from './image-analysis';
 import {readImageAnalysis, storeImageAnalysis} from './image-cache';
 import {areCutoutsAllowed, canHideFill, cleanCutouts, createCutoutElements, CUTOUT_ATTR, getCutoutAspectRatio, getCutoutId, isWhite, watchForBlockedCutouts} from './image-cutout';
+import {canRefineCutouts, refineCutout, stopRefiningCutouts} from './image-model';
 import {analyzeInWorker, getMaxTasksCount, stopImageWorkers} from './image-worker-pool';
 import {INK_CHANNELS, isOpaqueImage, isStillImage} from './ink-analysis';
 import type {InkDetails} from './ink-analysis';
@@ -169,9 +171,9 @@ const analysisCache = new Map<string, Promise<ImageAnalysis | null>>();
 let dataURLAnalyses = new WeakMap<HTMLImageElement, {url: string; analysis: Promise<ImageAnalysis | null>}>();
 const originsAllowingCORS = new Map<string, Promise<boolean>>();
 
-async function analyzeElement(image: HTMLImageElement, width: number, height: number, canHaveCutout: boolean) {
+async function readElement(image: HTMLImageElement, width: number, height: number) {
     const url = image.currentSrc;
-    const pixels = await new Promise<ImageData>((resolve, reject) => {
+    return await new Promise<ImageData>((resolve, reject) => {
         readingQueue.addTask(() => {
             try {
                 if (image.currentSrc !== url) {
@@ -183,7 +185,6 @@ async function analyzeElement(image: HTMLImageElement, width: number, height: nu
             }
         });
     });
-    return await analyzeInWorker({image: pixels, canHaveCutout});
 }
 
 // The browser takes the image from its cache, if the server allows other origins to read it. Otherwise
@@ -311,7 +312,14 @@ async function loadReadableImage(url: string, pixelsCount: number, width: number
 const MAX_ANALYSIS_PIXELS_COUNT = 512 * 256;
 const MAX_SYNC_DECODING_PIXELS_COUNT = 512 * 512;
 
-async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: number, naturalHeight: number): Promise<ImageAnalysis | null> {
+interface LoadedImage extends ImageAnalysisRequest {
+    // Nobody has looked at the file yet
+    isUnchecked: boolean;
+}
+
+// Returns null if there is nothing to find in the image
+async function loadPixels(image: HTMLImageElement, url: string): Promise<LoadedImage | null> {
+    const {naturalWidth, naturalHeight} = image;
     const pixelsCount = naturalWidth * naturalHeight;
     if (matchesPath(url, jpegRegex) && !canUseOpaqueImage(pixelsCount)) {
         return null;
@@ -326,24 +334,21 @@ async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: 
     const isVector = matchesPath(url, svgRegex);
     // Drawing the displayed image decodes it again, which would block the page if the image is large
     const isFast = pixelsCount <= MAX_SYNC_DECODING_PIXELS_COUNT || isVector;
-    let analysis: ImageAnalysis | null = null;
     try {
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again.
         // The element could have another image by now
         if (image.currentSrc === url && (isLocal || isFirefox || (isReadable && isFast))) {
-            analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
+            const canHaveCutout = areCutoutsAllowed(currentTheme!);
+            return {image: await readElement(image, width, height), canHaveCutout, isUnchecked: true};
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
-                analysis = await analyzeElement(copy, width, height, false);
+                return {image: await readElement(copy, width, height), canHaveCutout: false, isUnchecked: true};
             }
         }
     } catch (err) {
         // If an SVG image contains HTML, Chrome can only read it from a data URL
         logInfo(`Unable to read the image ${url}`, err);
-    }
-    if (analysis) {
-        return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
     }
 
     const readable = await waitForOtherImages(() => loadReadableImage(url, pixelsCount, width, height));
@@ -351,14 +356,25 @@ async function loadAnalysis(image: HTMLImageElement, url: string, naturalWidth: 
         return null;
     }
     const {image: copy, canHaveCutout} = readable;
-    return copy instanceof HTMLImageElement ?
-        await analyzeElement(copy, width, height, canHaveCutout) :
-        await analyzeInWorker({image: copy, canHaveCutout});
+    return {image: copy instanceof HTMLImageElement ? await readElement(copy, width, height) : copy, canHaveCutout, isUnchecked: false};
+}
+
+async function loadAnalysis(image: HTMLImageElement, url: string): Promise<ImageAnalysis | null> {
+    const loaded = await loadPixels(image, url);
+    if (!loaded) {
+        return null;
+    }
+    const {isUnchecked, ...request} = loaded;
+    const analysis = await analyzeInWorker(request);
+    return analysis.cutout && isUnchecked && !await isStill(url) ? {...analysis, cutout: null} : analysis;
+}
+
+function getCacheKey({naturalWidth, naturalHeight}: HTMLImageElement, url: string) {
+    return `${url} ${naturalWidth}x${naturalHeight}`;
 }
 
 async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
-    const {naturalWidth, naturalHeight} = image;
-    const key = `${url} ${naturalWidth}x${naturalHeight}`;
+    const key = getCacheKey(image, url);
     const storedAnalysis = await readImageAnalysis(key);
     if (storedAnalysis) {
         if (hasWhiteAround(storedAnalysis)) {
@@ -371,7 +387,7 @@ async function readOrLoadAnalysis(image: HTMLImageElement, url: string) {
         return null;
     }
     const canHaveCutout = areCutoutsAllowed(currentTheme!);
-    const analysis = await loadAnalysis(image, url, naturalWidth, naturalHeight);
+    const analysis = await loadAnalysis(image, url);
     // The theme can change while waiting. If cutouts aren't allowed, nobody has looked for one
     if (analysis && (analysis.ink || (canHaveCutout && areCutoutsAllowed(currentTheme!)))) {
         storeImageAnalysis(key, analysis);
@@ -395,6 +411,34 @@ function getAnalysis(image: HTMLImageElement, url: string) {
         }
     }
     return analysis;
+}
+
+const refinedAnalyses = new WeakMap<ImageAnalysis, Promise<ImageAnalysis | null>>();
+
+async function refineAnalysis(image: HTMLImageElement, url: string, analysis: ImageAnalysis) {
+    const key = getCacheKey(image, url);
+    const cutout = await refineCutout(async () => {
+        const loaded = watchedRoots.size > 0 ? await loadPixels(image, url) : null;
+        return loaded && ('data' in loaded.image ? loaded.image : readBitmap(loaded.image));
+    });
+    if (!cutout) {
+        return null;
+    }
+    const refined = {...analysis, cutout};
+    storeImageAnalysis(key, refined);
+    return refined;
+}
+
+function getRefinedAnalysis(image: HTMLImageElement, url: string, analysis: ImageAnalysis) {
+    let refined = refinedAnalyses.get(analysis);
+    if (!refined) {
+        refined = refineAnalysis(image, url, analysis).catch((err) => {
+            logWarn(`Unable to refine the cutout of ${url}`, err);
+            return null;
+        });
+        refinedAnalyses.set(analysis, refined);
+    }
+    return refined;
 }
 
 interface Surroundings {
@@ -514,6 +558,15 @@ function changeImage(image: HTMLImageElement, url: string, {rect, aspectRatio, s
     }
 }
 
+async function refineImage(image: HTMLImageElement, url: string, placement: Placement, analysis: ImageAnalysis, isOutdated: () => boolean) {
+    if (analysis.cutout?.canBeRefined && image.hasAttribute(CUTOUT_ATTR) && canRefineCutouts(currentTheme!)) {
+        const refined = await getRefinedAnalysis(image, url, analysis);
+        if (refined && !isOutdated()) {
+            changeImage(image, url, placement, refined);
+        }
+    }
+}
+
 // The styles and positions that it reads are cached, so all images have to be checked at once
 function createImageChecker() {
     const surroundingsCache = new Map<Element, Surroundings>();
@@ -561,6 +614,8 @@ function createImageChecker() {
             const analysis = isOutdated() ? null : await getAnalysis(image, url);
             if (analysis && !isOutdated()) {
                 changeImage(image, url, placement, analysis);
+                // This isn't awaited, as the model can take longer than the other analyses
+                refineImage(image, url, placement, analysis, isOutdated);
             }
         });
     };
@@ -709,7 +764,7 @@ export function watchForImages(root: Document | ShadowRoot): void {
 }
 
 // The last one decides if there are light pictures behind the images
-const imageOptions: Array<keyof Theme> = ['correctDiagrams', 'replaceImageBackgrounds', 'correctIconsAndBackdrops'];
+const imageOptions: Array<keyof Theme> = ['correctDiagrams', 'replaceImageBackgrounds', 'refineImageCutouts', 'correctIconsAndBackdrops'];
 
 export function updateImageInkTheme(theme: Theme): void {
     const prevTheme = currentTheme;
@@ -765,6 +820,7 @@ export function stopWatchingForImages(): void {
     placements = new WeakMap();
     readingQueue.stop();
     stopImageWorkers();
+    stopRefiningCutouts();
     waitingImages.splice(0);
     analysisCache.clear();
     dataURLAnalyses = new WeakMap();

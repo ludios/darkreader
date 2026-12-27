@@ -31,6 +31,8 @@ import {getCurrentThemePreset} from '../utils';
 
 import Collapsible from './collapsible-panel';
 
+declare const __CHROMIUM_MV3__: boolean;
+
 interface ThemeGroupProps {
     theme: Theme;
     change: (theme: Partial<Theme>) => void;
@@ -140,6 +142,14 @@ function ImagesGroup({theme, change}: ThemeGroupProps) {
                 description="Hide the white around products"
                 onChange={(replaceImageBackgrounds) => change({replaceImageBackgrounds})}
             />
+            {__CHROMIUM_MV3__ && theme.replaceImageBackgrounds ? (
+                <CheckButton
+                    checked={theme.refineImageCutouts}
+                    label="Precise edges of pale products"
+                    description="Find them with an AI model (430 MB, needs a fast graphics card)"
+                    onChange={(refineImageCutouts) => change({refineImageCutouts})}
+                />
+            ) : null}
             <CheckButton
                 checked={theme.correctIconsAndBackdrops}
                 label="Icon & backdrop correction"
