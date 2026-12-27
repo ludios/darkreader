@@ -682,6 +682,18 @@ describe('IMAGE CUTOUT', () => {
         expect(getFilteredPixels(image, [2, 2], [50, 40])).toEqual([[0, 0, 0, 0], [255, 0, 0, 255]]);
     });
 
+    it('should change images if the page stops the events of their filters', async () => {
+        const onLoad = (event: Event) => (event.target as Element).localName === 'feImage' && event.stopImmediatePropagation();
+        document.addEventListener('load', onLoad, true);
+        try {
+            const image = addImage(product);
+            createOrUpdateDynamicTheme(theme, null, false);
+            await waitForCutouts(image);
+        } finally {
+            document.removeEventListener('load', onLoad, true);
+        }
+    });
+
     it('should keep the cutout until a larger version of the image is analyzed', async () => {
         const image = addScalableProduct('red', 100);
         createOrUpdateDynamicTheme(theme, null, false);

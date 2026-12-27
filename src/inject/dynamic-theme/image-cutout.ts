@@ -134,14 +134,18 @@ export function createCutoutElements(id: string, theme: Theme): Element[] {
     return [style, filter];
 }
 
+const MAX_LOADING_TIME = 500;
+
 // Until the images of a filter are loaded, Firefox shows the element without the filter. Chrome has no events for them
 export async function waitForCutoutImages(elements: Element[]): Promise<void> {
     if (isFirefox) {
         const images = elements.flatMap((element) => Array.from(element.querySelectorAll('feImage')));
-        await Promise.all(images.map((image) => new Promise((resolve) => {
+        const loading = images.map((image) => new Promise((resolve) => {
             image.addEventListener('load', resolve);
             image.addEventListener('error', resolve);
-        })));
+        }));
+        // The page can stop all events
+        await Promise.race([Promise.all(loading), new Promise((resolve) => setTimeout(resolve, MAX_LOADING_TIME))]);
     }
 }
 
