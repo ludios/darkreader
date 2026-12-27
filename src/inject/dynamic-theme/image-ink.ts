@@ -145,7 +145,7 @@ function removeCutouts() {
 
 let canvas: HTMLCanvasElement | null = null;
 
-// Throws an error if the image is from another origin
+// Throws an error if the canvas can't be read, as the image is from another origin
 function readPixels(image: HTMLImageElement, width: number, height: number) {
     canvas = canvas ?? document.createElement('canvas');
     // This also clears the canvas
@@ -169,9 +169,13 @@ let dataURLAnalyses = new WeakMap<HTMLImageElement, {url: string; analysis: Prom
 const originsAllowingCORS = new Map<string, Promise<boolean>>();
 
 async function analyzeElement(image: HTMLImageElement, width: number, height: number, canHaveCutout: boolean) {
+    const url = image.currentSrc;
     const pixels = await new Promise<ImageData>((resolve, reject) => {
         readingQueue.addTask(() => {
             try {
+                if (image.currentSrc !== url) {
+                    throw new Error('Another image was loaded');
+                }
                 resolve(readPixels(image, width, height));
             } catch (err) {
                 reject(err);
@@ -318,10 +322,7 @@ async function loadAnalysis(image: HTMLImageElement, url: string): Promise<Image
         // In Firefox, extensions can read all displayed images, while fetching an image downloads it again
         if (isLocal || isFirefox || (isReadable && isFast)) {
             const analysis = await analyzeElement(image, width, height, areCutoutsAllowed(currentTheme!));
-            // Otherwise another image could be loaded while waiting
-            if (image.currentSrc === url) {
-                return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
-            }
+            return !analysis.cutout || await isStill(url) ? analysis : {...analysis, cutout: null};
         } else if (isVector) {
             const copy = await waitForOtherImages(() => loadWithCORS(origin, () => loadImage(url, 'anonymous')));
             if (copy) {
