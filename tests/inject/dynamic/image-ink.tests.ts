@@ -4,8 +4,7 @@ import {DEFAULT_THEME} from '../../../src/defaults';
 import type {DynamicThemeFix} from '../../../src/definitions';
 import {cleanDynamicThemeCache, createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {createCutout} from '../../../src/inject/dynamic-theme/image-analysis';
-import type {Cutout} from '../../../src/inject/dynamic-theme/image-analysis';
-import type {ImagePixels} from '../../../src/inject/dynamic-theme/image-model';
+import type {ImagePixels, Refinement} from '../../../src/inject/dynamic-theme/image-model';
 import {MessageTypeCStoBG} from '../../../src/utils/message';
 import {resetChromeRuntimeMessageStub, stubBackgroundFetchResponse, stubChromeRuntimeMessage} from '../support/background-stub';
 import {getEchoURL} from '../support/echo-client';
@@ -708,7 +707,7 @@ describe('IMAGE CUTOUT', () => {
         const {sendMessage} = chrome.runtime;
         const paleProduct = createPNG(['white', 0, 0, 100, 80], ['#ececec', 20, 10, 60, 60]);
         let requests: ImagePixels[] = [];
-        let respond: () => Promise<Cutout | null>;
+        let respond: () => Promise<Refinement | null>;
 
         beforeEach(() => {
             requests = [];
@@ -716,7 +715,10 @@ describe('IMAGE CUTOUT', () => {
             (chrome.runtime as any).sendMessage = async ({type, data}: any, callback: (response: any) => void) => {
                 if (type === MessageTypeCStoBG.REFINE_CUTOUT) {
                     requests.push(data);
-                    callback(await respond());
+                    const refinement = await respond();
+                    (chrome.runtime as any).lastError = refinement ? undefined : new Error('The message port closed');
+                    callback(refinement);
+                    delete (chrome.runtime as any).lastError;
                 } else {
                     sendMessage({type, data}, callback as any);
                 }
@@ -729,16 +731,16 @@ describe('IMAGE CUTOUT', () => {
         });
 
         // As if the model had only found the left half
-        async function refine() {
+        const refinedURL = createPNG(['black', 50, 0, 50, 80]);
+
+        async function refine(): Promise<Refinement> {
             const {data, width, height} = requests.at(-1)!;
             const pixels = new ImageData(new Uint8ClampedArray(Uint8Array.fromBase64(data).buffer), width, height);
             const {fill, position} = (await createCutout(pixels))!;
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            canvas.getContext('2d')!.fillRect(width / 2, 0, width / 2, height);
-            return {fill, position, backgroundURL: canvas.toDataURL(), labelsURL: null, canBeRefined: false};
+            return {cutout: {fill, position, backgroundURL: refinedURL, labelsURL: null, canBeRefined: false}, isModelMissing: false};
         }
+
+        const isRefined = (image: HTMLImageElement) => getCutoutFilter(image)?.querySelector('feImage')!.getAttribute('href') === refinedURL;
 
         it('should replace the cutouts of pale objects', async () => {
             let start: () => void;
@@ -756,10 +758,11 @@ describe('IMAGE CUTOUT', () => {
             expect(images[2].getAttribute(CUTOUT_ATTR)).toBe(ids[2]);
             expect(requests.every(({width, height}) => width === 100 && height === 80)).toBe(true);
             await waitForFilteredPixel(images[0], [30, 40], [236, 236, 236, 255]);
+            await waitForFilteredPixel(images[0], [70, 40], [0, 0, 0, 0]);
         });
 
         it('should keep the cutouts if the model is not available', async () => {
-            respond = async () => null;
+            respond = async () => ({cutout: null, isModelMissing: true});
             const image = addImage(paleProduct);
             createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
             await waitFor(() => requests.length === 1);
@@ -770,6 +773,37 @@ describe('IMAGE CUTOUT', () => {
             await timeout(100);
             expect(image.getAttribute(CUTOUT_ATTR)).toBe(id);
             expect(requests.length).toBe(1);
+
+            respond = refine;
+            createOrUpdateDynamicTheme(theme, null, false);
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => [image, otherImage].every(isRefined));
+        });
+
+        it('should continue if there is no better cutout for an image', async () => {
+            const images: HTMLImageElement[] = [];
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            for (const refinement of [null, {cutout: null, isModelMissing: false}]) {
+                respond = async () => refinement;
+                images.push(addImage(createPNG(['white', 0, 0, 100, 80], ['#ececec', 20, 10, 60, 60 - images.length])));
+                await waitFor(() => requests.length === images.length);
+            }
+            respond = refine;
+            const image = addImage(paleProduct);
+            await waitFor(() => isRefined(image));
+            expect(images.map(isRefined)).toEqual([false, false]);
+            expect(images.every((image) => image.hasAttribute(CUTOUT_ATTR))).toBe(true);
+        });
+
+        it('should work after the theme was removed during a request', async () => {
+            respond = () => new Promise(() => {});
+            const images = [50, 55, 60].map((height) => addImage(createPNG(['white', 0, 0, 100, 80], ['#ececec', 20, 10, 60, height])));
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => requests.length === 2);
+            removeDynamicTheme();
+            respond = refine;
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitFor(() => images.every(isRefined));
         });
 
         it('should not use the model without the option', async () => {
@@ -778,6 +812,24 @@ describe('IMAGE CUTOUT', () => {
             await waitForCutouts(image);
             await timeout(100);
             expect(requests.length).toBe(0);
+        });
+
+        it('should stop when the option is turned off', async () => {
+            let start: () => void;
+            const started = new Promise<void>((resolve) => start = resolve);
+            respond = async () => {
+                await started;
+                return await refine();
+            };
+            const images = [50, 55, 60].map((height) => addImage(createPNG(['white', 0, 0, 100, 80], ['#ececec', 20, 10, 60, height])));
+            createOrUpdateDynamicTheme({...theme, refineImageCutouts: true}, null, false);
+            await waitForCutouts(...images);
+            await waitFor(() => requests.length === 2);
+            createOrUpdateDynamicTheme(theme, null, false);
+            start!();
+            await timeout(200);
+            expect(images.map(isRefined)).toEqual([false, false, false]);
+            expect(requests.length).toBe(2);
         });
     });
 });

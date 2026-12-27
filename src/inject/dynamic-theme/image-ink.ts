@@ -409,13 +409,14 @@ function getAnalysis(image: HTMLImageElement, url: string) {
     return analysis;
 }
 
-const refinedAnalyses = new WeakMap<ImageAnalysis, Promise<ImageAnalysis | null>>();
+let refinedAnalyses = new WeakMap<ImageAnalysis, Promise<ImageAnalysis | null>>();
 
 async function refineAnalysis(image: HTMLImageElement, url: string, analysis: ImageAnalysis) {
     const {naturalWidth, naturalHeight} = image;
     const key = `${url} ${naturalWidth}x${naturalHeight}`;
     const cutout = await refineCutout(async () => {
-        const loaded = watchedRoots.size > 0 ? await loadPixels(image, url, naturalWidth, naturalHeight) : null;
+        const isNeeded = watchedRoots.size > 0 && canRefineCutouts(currentTheme!);
+        const loaded = isNeeded ? await loadPixels(image, url, naturalWidth, naturalHeight) : null;
         return loaded && ('data' in loaded.image ? loaded.image : readBitmap(loaded.image));
     });
     if (!cutout) {
@@ -774,6 +775,11 @@ export function updateImageInkTheme(theme: Theme): void {
             analysisCache.clear();
             dataURLAnalyses = new WeakMap();
             downloadedSamples.clear();
+        }
+        if (!canRefineCutouts(theme)) {
+            // Turning the option on again also tries again what has failed
+            stopRefiningCutouts();
+            refinedAnalyses = new WeakMap();
         }
         // The images keep their filters until they are checked
         watchedRoots.forEach((_, root) => {

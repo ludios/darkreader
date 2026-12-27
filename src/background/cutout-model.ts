@@ -1,5 +1,4 @@
-import type {Cutout} from '../inject/dynamic-theme/image-analysis';
-import type {ImagePixels} from '../inject/dynamic-theme/image-model';
+import type {ImagePixels, Refinement} from '../inject/dynamic-theme/image-model';
 import {MessageTypeBGtoModel} from '../utils/message';
 
 import {logWarn} from './utils/log';
@@ -25,16 +24,16 @@ async function openOffscreenDocument() {
     }
 }
 
-/** Returns null if the model can't be used */
-export async function refineCutout(pixels: ImagePixels): Promise<Cutout | null> {
+export async function refineCutout(pixels: ImagePixels): Promise<Refinement> {
     if (!__CHROMIUM_MV3__) {
-        return null;
+        return {cutout: null, isModelMissing: true};
     }
     try {
         await openOffscreenDocument();
         return await chrome.runtime.sendMessage({type: MessageTypeBGtoModel.REFINE_CUTOUT, data: pixels});
     } catch (err) {
-        logWarn('Unable to use the model for cutouts', err);
-        return null;
+        // The document could have closed itself just now
+        logWarn('Unable to use the model for a cutout', err);
+        return {cutout: null, isModelMissing: false};
     }
 }
