@@ -623,9 +623,16 @@ function createImageChecker() {
     // Returns null if the image has to stay as it is, or a function that analyzes and changes it
     return (image: HTMLImageElement): (() => Promise<void>) | null => {
         const url = image.currentSrc;
+        // The rules for changed images hide the filter and the background that they have on the page
+        const change = image.getAttributeNode(INK_ATTR) ?? image.getAttributeNode(CUTOUT_ATTR);
+        restoreImage(image);
         // An image that replaces another one is checked again after it's loaded
         const placement = image.complete ? getPlacement(image) : null;
         placements.set(image, placement);
+        if (change && (placement || !image.complete)) {
+            // The white would flash up until the analysis is done, or the other image is loaded
+            image.setAttributeNode(change);
+        }
         // There can be a later check, or the theme can be removed
         const isOutdated = () => image.currentSrc !== url || placements.get(image) !== placement;
         return placement && (async () => {
@@ -672,19 +679,10 @@ function onImagesDistant(entries: IntersectionObserverEntry[], observer: Interse
 }
 
 function onImagesNear(entries: IntersectionObserverEntry[], observer: IntersectionObserver) {
-    const images = takeIntersectingImages(entries, observer);
-    // The rules for changed images hide the filter and the background that they have on the page
-    const changes = images.map((image) => image.getAttributeNode(INK_ATTR) ?? image.getAttributeNode(CUTOUT_ATTR));
-    images.forEach((image) => restoreImage(image));
-    const analyses = images.map(createImageChecker());
-    images.forEach((image, i) => {
+    const checkImage = createImageChecker();
+    takeIntersectingImages(entries, observer).forEach((image) => {
         distantImages.delete(image);
-        const analyze = analyses[i];
-        if (analyze) {
-            // The white would flash up during the analysis
-            changes[i] && image.setAttributeNode(changes[i]);
-            analyze();
-        }
+        checkImage(image)?.();
     });
 }
 
@@ -772,8 +770,9 @@ function watchImage(image: HTMLImageElement) {
             restoreImage(image);
         }
         queueImage(image);
+    }
     // The image could be moved from another root, or inserted again by a page that removed everything
-    } else if (image.hasAttribute(INK_ATTR)) {
+    if (image.hasAttribute(INK_ATTR)) {
         insertInkFilters(image);
     } else if (image.hasAttribute(CUTOUT_ATTR)) {
         insertCutoutFilter(image, image.getAttribute(CUTOUT_ATTR)!);

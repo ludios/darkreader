@@ -704,6 +704,36 @@ describe('IMAGE CUTOUT', () => {
         expect(await replace(`${getScalableURL('red', 200)}&product=5678`)).toBe(false);
     });
 
+    it('should analyze a larger version of a distant image before it gets near', async () => {
+        container.innerHTML = '<div style="height: 500vh"></div>';
+        const image = addScalableProduct('red', 100);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image);
+        const id = image.getAttribute(CUTOUT_ATTR);
+        image.src = getScalableURL('red', 200);
+        await waitFor(() => image.getAttribute(CUTOUT_ATTR) !== id);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+    });
+
+    it('should insert the filter of a larger version in another root', async () => {
+        const shadowRoot = container.appendChild(document.createElement('div')).attachShadow({mode: 'open'});
+        const otherImage = addImage(product, shadowRoot);
+        const image = addScalableProduct('red', 100);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitForCutouts(image, otherImage);
+        image.remove();
+        image.src = getScalableURL('red', 200);
+        await new Promise((resolve) => image.addEventListener('load', resolve, {once: true}));
+        const filters: Array<Element | null> = [];
+        const observer = new MutationObserver(() => filters.push(getCutoutFilter(image)));
+        observer.observe(image, {attributeFilter: [CUTOUT_ATTR]});
+        shadowRoot.append(image);
+        const id = image.getAttribute(CUTOUT_ATTR);
+        await waitFor(() => image.getAttribute(CUTOUT_ATTR) !== id);
+        observer.disconnect();
+        expect(filters.every(Boolean)).toBe(true);
+    });
+
     it('should follow the options of the theme', async () => {
         const plot = addImage(svgToDataURL(images.plot));
         const object = addImage(product);
