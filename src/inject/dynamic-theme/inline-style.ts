@@ -631,13 +631,15 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
     const isSVGElement = element instanceof SVGElement;
     const svg = isSVGElement ? element.ownerSVGElement ?? (element instanceof SVGSVGElement ? element : null) : null;
     const canInvertSVG = theme.mode === 1 && theme.correctIconsAndBackdrops;
-    if (svg && !canInvertSVG && svgInversionCache.delete(svg)) {
+    if (svg && !canInvertSVG) {
+        svgInversionCache.delete(svg);
         svg.removeAttribute('data-darkreader-inline-invert');
     }
     if (isSVGElement && canInvertSVG && svg) {
         if (svgInversionCache.has(svg) || shouldAnalyzeSVGAsImage(svg)) {
-            // The colors that were set in another mode, as the whole logo is inverted instead
+            // The colors that were set with another theme, as the whole logo is inverted instead
             unsetProps.forEach((cssProp) => element.removeAttribute(overrides[cssProp].dataAttr));
+            inlineStyleCache.delete(element);
         }
         if (svgInversionCache.has(svg)) {
             return;

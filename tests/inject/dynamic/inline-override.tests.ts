@@ -309,7 +309,8 @@ describe('INLINE STYLES', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForInversion();
 
-        for (const options of [{mode: 0 as const}, {correctIconsAndBackdrops: false}]) {
+        const withoutInversion = [{mode: 0 as const}, {correctIconsAndBackdrops: false}];
+        for (const options of [...withoutInversion, ...withoutInversion]) {
             createOrUpdateDynamicTheme({...theme, ...options}, null, false);
             await timeout(0);
             expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
@@ -319,6 +320,10 @@ describe('INLINE STYLES', () => {
             await waitForInversion();
             expect(path.hasAttribute('data-darkreader-inline-fill')).toBeFalse();
         }
+
+        removeDynamicTheme();
+        createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+        expect(svg.hasAttribute('data-darkreader-inline-invert')).toBeFalse();
     });
 
     it('should restore the palette when the page removes the variables style', async () => {
