@@ -10,7 +10,7 @@ export interface CutoutDetails {
     opacity: Uint8Array;
     // 255 where dark text and lines are, which couldn't be seen on a dark background
     labels: Uint8Array | null;
-    // Whether the object is hard to tell apart from the fill
+    // Whether the object, or a shadow around it, is hard to tell apart from the fill
     isLight: boolean;
 }
 
@@ -1195,10 +1195,10 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
 }
 
 /**
- * Finds the object in an image that has a border of one color, e.g. a product on white, by filling the image
- * from its border. Returns null if there is no such border, or if the object would be hard to see on a dark
- * background, e.g. a black shape. An object that is as light as the background gets a rough outline, unless there
- * is a mask (0-255 for each pixel) from a model.
+ * Finds the object in an image that has a border or corners of one color, e.g. a product on white, by filling the
+ * image from there. Returns null if there is no such color, or if the object would be hard to see on a dark
+ * background, e.g. a black shape. An object that is as light as the background gets a rough outline, which the mask
+ * (0-255 for each pixel) from a model can replace.
  */
 export function analyzeCutout(
     imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array, canBeLight = true,
