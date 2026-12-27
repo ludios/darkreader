@@ -23,15 +23,19 @@ export default class UserStorage {
         }
     }
 
-    private static fillDefaults(settings: UserSettings) {
+    private static fillThemeDefaults(settings: UserSettings) {
         settings.theme = {...DEFAULT_THEME, ...settings.theme};
-        settings.time = {...DEFAULT_SETTINGS.time, ...settings.time};
         settings.presets.forEach((preset) => {
             preset.theme = {...DEFAULT_THEME, ...preset.theme};
         });
         settings.customThemes.forEach((site) => {
             site.theme = {...DEFAULT_THEME, ...site.theme};
         });
+    }
+
+    private static fillDefaults(settings: UserSettings) {
+        UserStorage.fillThemeDefaults(settings);
+        settings.time = {...DEFAULT_SETTINGS.time, ...settings.time};
         if (settings.customThemes.length === 0) {
             settings.customThemes = DEFAULT_SETTINGS.customThemes;
         }
@@ -240,6 +244,8 @@ export default class UserStorage {
         if (disabledFor) {
             updatedSettings.disabledFor = filterSiteList(disabledFor);
         }
+        // Imported settings could be exported from a version that had fewer theme options
+        UserStorage.fillThemeDefaults(updatedSettings);
 
         UserStorage.settings = updatedSettings;
     }
