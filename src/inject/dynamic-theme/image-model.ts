@@ -3,8 +3,8 @@ import {MessageTypeCStoBG} from '../../utils/message';
 
 import type {Cutout} from './image-analysis';
 
-// A model finds the edges of light objects better than the analysis, but it needs a graphics card. It runs in a
-// document of the extension, see src/offscreen, and all pages share it.
+// A model finds the edges of light objects better than the analysis, but it needs a graphics card. It runs in
+// the extension, see src/background/cutout-model.ts, and all pages share it.
 
 export interface ImagePixels {
     // As Base64

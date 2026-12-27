@@ -28,7 +28,7 @@ function addTask(pixels: ImagePixels) {
 
 if (__FIREFOX_MV2__) {
     // This is a worker, see src/background/cutout-model.ts
-    self.addEventListener('message', async ({data, ports}) => ports[0].postMessage(await addTask(data)));
+    self.addEventListener('message', async ({data}) => self.postMessage(await addTask(data)));
 } else {
     chrome.runtime.onMessage.addListener(({type, data}, _, sendResponse) => {
         if (type !== MessageTypeBGtoModel.REFINE_CUTOUT) {

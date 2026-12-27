@@ -30,25 +30,37 @@ const MAX_WORKER_IDLE_TIME = getDuration({minutes: 1});
 
 let worker: Worker | null = null;
 let workerTimeoutId: ReturnType<typeof setTimeout> | undefined;
+// The worker answers in the order of the requests
+let resolvers: Array<(refinement: Refinement) => void> = [];
 
 function stopWorker() {
     worker?.terminate();
     worker = null;
+    resolvers.forEach((resolve) => resolve({cutout: null, isModelMissing: true}));
+    resolvers = [];
 }
 
 // Firefox has no offscreen documents. A frame in the background page would keep more than 1 GB after its removal
+function startWorker() {
+    const newWorker = new Worker(chrome.runtime.getURL('offscreen/index.js'));
+    newWorker.onmessage = ({data}: MessageEvent<Refinement>) => {
+        resolvers.shift()!(data);
+        if (resolvers.length === 0) {
+            workerTimeoutId = setTimeout(stopWorker, MAX_WORKER_IDLE_TIME);
+        }
+    };
+    newWorker.onerror = ({message}) => {
+        logWarn('The worker for cutouts failed', message);
+        stopWorker();
+    };
+    return newWorker;
+}
+
 function askWorker(pixels: ImagePixels) {
     clearTimeout(workerTimeoutId);
-    worker = worker ?? new Worker(chrome.runtime.getURL('offscreen/index.js'));
-    const {port1, port2} = new MessageChannel();
-    worker.postMessage(pixels, [port2]);
-    return new Promise<Refinement>((resolve) => {
-        port1.onmessage = ({data}) => {
-            resolve(data);
-            clearTimeout(workerTimeoutId);
-            workerTimeoutId = setTimeout(stopWorker, MAX_WORKER_IDLE_TIME);
-        };
-    });
+    worker = worker ?? startWorker();
+    worker.postMessage(pixels);
+    return new Promise<Refinement>((resolve) => resolvers.push(resolve));
 }
 
 export async function refineCutout(pixels: ImagePixels): Promise<Refinement> {
