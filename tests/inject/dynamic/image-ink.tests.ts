@@ -608,15 +608,15 @@ describe('IMAGE CUTOUT', () => {
     it('should follow the options of the theme', async () => {
         const plot = addImage(svgToDataURL(images.plot));
         const object = addImage(product);
-        createOrUpdateDynamicTheme({...theme, correctDiagrams: false}, null, false);
-        await waitForCutouts(object);
-        await timeout(100);
-        expect(getComputedStyle(plot).filter).toBe('none');
-
         createOrUpdateDynamicTheme({...theme, replaceImageBackgrounds: false}, null, false);
         await waitForInk(plot);
         await timeout(100);
         expect(getComputedStyle(object).filter).toBe('none');
+
+        createOrUpdateDynamicTheme({...theme, correctDiagrams: false}, null, false);
+        await waitForCutouts(object);
+        await timeout(100);
+        expect(getComputedStyle(plot).filter).toBe('none');
 
         createOrUpdateDynamicTheme({...theme, correctDiagrams: false, replaceImageBackgrounds: false}, null, false);
         await timeout(100);
@@ -627,6 +627,26 @@ describe('IMAGE CUTOUT', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForInk(plot);
         await waitForCutouts(object);
+
+        // What the other option did stays
+        createOrUpdateDynamicTheme({...theme, correctDiagrams: false}, null, false);
+        expect(object.hasAttribute(CUTOUT_ATTR)).toBe(true);
+        await waitFor(() => !plot.hasAttribute(INK_ATTR));
+        expect(object.hasAttribute(CUTOUT_ATTR)).toBe(true);
+    });
+
+    it('should check images again when backgrounds are not hidden anymore', async () => {
+        const cover = svgToDataURL('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect fill="white" width="100%" height="100%" /></svg>');
+        container.innerHTML = `<style>.cover { background: url("${cover}") center / cover; }</style><div class="cover"></div>`;
+        const panel = container.querySelector('.cover')!;
+        createOrUpdateDynamicTheme(theme, null, false);
+        await waitFor(() => getComputedStyle(panel).backgroundImage === 'none');
+        const plot = addImage(svgToDataURL(images.plot), panel);
+        await waitForInk(plot);
+
+        createOrUpdateDynamicTheme({...theme, correctIconsAndBackdrops: false}, null, false);
+        await waitFor(() => !plot.hasAttribute(INK_ATTR));
+        expect(getComputedStyle(panel).backgroundImage).toContain('url(');
     });
 
     it('should work if the page blocks workers', async () => {

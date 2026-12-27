@@ -509,7 +509,8 @@ function createImageChecker() {
         if (isInsideBackdrop(rect, backdrops)) {
             return null;
         }
-        const aspectRatio = hasPicture || isOverVisibleImage(image, backdrops) ? null : getCutoutAspectRatio(image, rect);
+        const canHaveCutout = areCutoutsAllowed(currentTheme!) && !hasPicture && !isOverVisibleImage(image, backdrops);
+        const aspectRatio = canHaveCutout ? getCutoutAspectRatio(image, rect) : null;
         const canHaveInk = currentTheme!.correctDiagrams && !matchesPath(image.currentSrc, jpegRegex);
         return aspectRatio || canHaveInk ? {rect, aspectRatio, surfaceColor} : null;
     };
@@ -607,6 +608,13 @@ function checkDistantImages() {
     });
 }
 
+// An observer only reports the elements that it doesn't know
+function queueImage(image: HTMLImageElement) {
+    visibilityObserver!.unobserve(image);
+    distanceObserver!.unobserve(image);
+    distanceObserver!.observe(image);
+}
+
 let stopWatchingForBlockedCutouts: (() => void) | null = null;
 let watchedURLs = new WeakMap<HTMLImageElement, string>();
 
@@ -618,10 +626,7 @@ function watchImage(image: HTMLImageElement) {
     if (watchedURLs.get(image) !== image.currentSrc) {
         watchedURLs.set(image, image.currentSrc);
         restoreImage(image);
-        // An observer only reports the elements that it doesn't know
-        visibilityObserver.unobserve(image);
-        distanceObserver!.unobserve(image);
-        distanceObserver!.observe(image);
+        queueImage(image);
     // The image could be moved from another root, or inserted again by a page that removed everything
     } else if (image.hasAttribute(INK_ATTR)) {
         insertInkFilters(image);
@@ -668,15 +673,25 @@ export function watchForImages(root: Document | ShadowRoot): void {
     watchImagesInside(root);
 }
 
+// The last one decides if there are light pictures behind the images
+const imageOptions: Array<keyof Theme> = ['correctDiagrams', 'replaceImageBackgrounds', 'correctIconsAndBackdrops'];
+
 export function updateImageInkTheme(theme: Theme): void {
-    const optionsChanged = currentTheme != null && (
-        theme.correctDiagrams !== currentTheme.correctDiagrams ||
-        theme.replaceImageBackgrounds !== currentTheme.replaceImageBackgrounds
-    );
+    const prevTheme = currentTheme;
     currentTheme = theme;
-    // The analyses depend on the options, so all images are checked again when the roots are watched again
-    if (optionsChanged || !canChangeImages(theme)) {
+    if (!canChangeImages(theme)) {
         removeImageInk();
+    } else if (prevTheme && imageOptions.some((option) => theme[option] !== prevTheme[option])) {
+        if (!prevTheme.replaceImageBackgrounds) {
+            // Nobody looked for objects
+            analysisCache.clear();
+            dataURLAnalyses = new WeakMap();
+            downloadedSamples.clear();
+        }
+        // The images keep their filters until they are checked
+        watchedRoots.forEach((_, root) => {
+            root.querySelectorAll('img').forEach((image) => watchedURLs.has(image) && queueImage(image));
+        });
     }
     watchedRoots.forEach(({filters, cutouts}) => {
         filters?.replaceChildren(...createInkFilters(theme), ...Array.from(cutouts).flatMap((id) => createCutoutElements(id, theme)));
