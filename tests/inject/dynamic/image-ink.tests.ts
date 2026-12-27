@@ -458,6 +458,31 @@ describe('IMAGE CUTOUT', () => {
         }
     });
 
+    it('should handle all images if the theme is removed and added again while they load', async () => {
+        stubChromeRuntimeMessage();
+        try {
+            for (const delay of [0, 10, 20, 40, 80, 160]) {
+                container.innerHTML = '';
+                const elements = Array.from({length: 40}, (_, i) => {
+                    const url = `${getEchoURL(images.opaquePlot, 'image/svg+xml').replace('/echo', '/echo.jpg')}&id=${delay}-${i}`;
+                    stubBackgroundFetchResponse(url, product);
+                    return addImage(url);
+                });
+                await waitFor(() => elements.every((image) => image.complete));
+                createOrUpdateDynamicTheme(theme, null, false);
+                await timeout(delay);
+                removeDynamicTheme();
+                createOrUpdateDynamicTheme(theme, null, false);
+                await waitFor(() => elements.every((image) => image.hasAttribute(CUTOUT_ATTR))).catch(() => {
+                    fail(`Removed after ${delay} ms: ${container.querySelectorAll(`[${CUTOUT_ATTR}]`).length} of 40 images`);
+                });
+                removeDynamicTheme();
+            }
+        } finally {
+            resetChromeRuntimeMessageStub();
+        }
+    });
+
     it('should change images before they are scrolled into view', async () => {
         container.innerHTML = multiline(
             '<div style="height: 500vh"></div>',

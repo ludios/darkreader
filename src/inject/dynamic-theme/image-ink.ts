@@ -269,12 +269,13 @@ const downloadedSamples = new Map<string, Array<Promise<ImageAnalysis | null>>>(
 // The background page downloads the image again, which isn't worth it for a site that only has photos
 async function shouldDownloadJPEG(url: string, origin: string) {
     const samples = downloadedSamples.get(origin) ?? [];
-    if (samples.length === 0 && downloadedSamples.size >= MAX_SAMPLED_ORIGINS_COUNT) {
+    // This is the analysis that waits for the download. It's gone if the theme was removed
+    const analysis = analysisCache.get(url);
+    if (!analysis || (samples.length === 0 && downloadedSamples.size >= MAX_SAMPLED_ORIGINS_COUNT)) {
         return false;
     }
-    if (samples.length < MAX_SAMPLES_COUNT) {
-        // This is the analysis that waits for the download
-        downloadedSamples.set(origin, [...samples, analysisCache.get(url)!]);
+    if (samples.length < MAX_SAMPLES_COUNT || samples.includes(analysis)) {
+        downloadedSamples.set(origin, [...samples, analysis]);
         return true;
     }
     const analyses = await Promise.all(samples);
