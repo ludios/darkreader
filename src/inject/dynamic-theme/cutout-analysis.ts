@@ -55,6 +55,7 @@ const MAX_EVEN_SHADOW_PART = 0.05;
 const MIN_OPEN_SHADOW_PART = 0.28;
 const MIN_OPEN_SHADOW_PART_IN_RECTANGLE = 0.4;
 const MIN_SHARP_SHADE_EDGE_PART = 0.8;
+const MIN_SHADE_EDGE_STEP = 16;
 
 const MAX_BLACK_SHADE = 48;
 const MAX_BLACK_PART = 0.8;
@@ -538,8 +539,10 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
 
 type ShadeFinder = ReturnType<typeof createShadeFinder>;
 
+// A shade can be darker than the difference that makes an edge sharp, so there has to be a step too
 function hasSharpEdge({differences}: Grid, i: number, offset: number) {
-    return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= MIN_SHARP_DIFFERENCE);
+    const minDifference = Math.max(MIN_SHARP_DIFFERENCE, differences[i] + MIN_SHADE_EDGE_STEP);
+    return [1, 2, 3, 4].some((step) => differences[i + step * offset] >= minDifference);
 }
 
 // If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp

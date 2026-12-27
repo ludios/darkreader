@@ -117,6 +117,13 @@ test('Finds the background behind the shadow inside of a ring', () => {
     expect(ring).toBe(255);
     // The shading of a white object
     expect(createRing([205, 205, 205]).getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
+    // The highlight on a black object
+    const ball = createImage((x, y) => {
+        const radius = Math.hypot(x - 50, y - 40);
+        const shade = 255 - Math.min(240, 60 * Math.exp(Math.max(0, radius - 5) / 20) - 60);
+        return radius > 38 ? WHITE : [shade, shade, shade];
+    });
+    expect(ball.getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
 });
 
 test('Keeps the white around text inside of a ring', () => {
