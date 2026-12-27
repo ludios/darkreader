@@ -814,6 +814,12 @@ describe('CSS VARIABLES OVERRIDE', () => {
             '    h2 {',
             '        border-bottom-width: var(--width);',
             '    }',
+            '    h2 {',
+            '        border-top-left-radius: var(--width);',
+            '    }',
+            '    h2 {',
+            '        border-radius: 0;',
+            '    }',
             '</style>',
             '<h1>Style with variable</h1>',
             '<h2>Width with variable</h2>',
@@ -826,6 +832,7 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(h2Style.borderBottomColor).toBe('rgb(179, 0, 0)');
         expect(h2Style.borderTopWidth).toBe('1px');
         expect(h2Style.borderBottomWidth).toBe('3px');
+        expect(h2Style.borderTopLeftRadius).toBe('0px');
     });
 
     it('should handle variables that have variables inside', () => {

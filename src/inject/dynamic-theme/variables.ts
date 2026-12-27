@@ -389,8 +389,8 @@ export class VariablesStore {
                 );
             };
         }
-        if (property.startsWith('border') || property.startsWith('outline')) {
-            // The override of a shorthand, e.g. `border`, would win over the original rule
+        if (/^(border|outline).*-(style|width)$/.test(property)) {
+            // Overrides of `border` and `outline` would win over the original declaration
             return () => sourceValue;
         }
         return null;
