@@ -426,6 +426,24 @@ test('Ignores black logos', () => {
     expect(image.analyze()).toBeNull();
 });
 
+test('Ignores tables and charts with gray text', () => {
+    const analyzeTable = (lettersCount: number, letterWidth: number, distance: number, between: Color) => {
+        const image = createImage();
+        image.box(5, 5, 90, 50, 1, [225, 230, 228], WHITE).fill(6, 6, 88, 10, [246, 250, 248]);
+        for (let i = 0; i < lettersCount; i++) {
+            image.fill(3 + distance * i, 66, distance, 1, between).fill(3 + distance * i, 65, letterWidth, 3, [130, 135, 133]);
+        }
+        return image.analyze();
+    };
+    expect(analyzeTable(8, 4, 7, WHITE)).not.toBeNull();
+    expect(analyzeTable(9, 4, 7, WHITE)).toBeNull();
+    // Parts of a drawn line
+    expect(analyzeTable(9, 1, 7, WHITE)).not.toBeNull();
+    // Small letters that touch each other
+    expect(analyzeTable(30, 2, 3, [215, 216, 216])).not.toBeNull();
+    expect(analyzeTable(31, 2, 3, [215, 216, 216])).toBeNull();
+});
+
 test('Ignores titles in black letters beside an object', () => {
     const createCover = (lettersCount: number) => {
         const image = createImage().fill(30, 5, 40, 30, RED);

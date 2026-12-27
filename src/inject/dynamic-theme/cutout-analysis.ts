@@ -39,6 +39,9 @@ const MAX_LABELS_COUNT = 8;
 const MIN_LABEL_INK_PART = 0.1;
 const MAX_LETTER_THICKNESS = 0.12;
 const MAX_LETTERS_COUNT = 2;
+const MIN_GRAY_LABEL_AREA = 10;
+const MIN_GRAY_LETTER_AREA = 3;
+const MAX_GRAY_LETTERS_COUNT = 30;
 
 const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
@@ -413,6 +416,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
     const isLabelPixel = (i: number) => differences[i] > MIN_LABEL_DIFFERENCE;
     let labelsCount = 0;
     let lettersCount = 0;
+    const grayText: number[] = [];
 
     forEachPiece(grid, grid.unfilled, (i) => states[i] !== FILLED, (pixels) => {
         let maxDifference = 0;
@@ -454,9 +458,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             }
         }
         const [r, g, b] = color.map((sum) => sum / count);
-        if (0.3 * r + 0.59 * g + 0.11 * b > MAX_LABEL_LIGHTNESS) {
-            return;
-        }
+        const isDark = 0.3 * r + 0.59 * g + 0.11 * b <= MAX_LABEL_LIGHTNESS;
         // All pixels must be a mix of this color and the fill, and only those at the edges
         const slopes = [r - fillColor[0], g - fillColor[1], b - fillColor[2]].map((difference) => difference / maxDifference);
         let labelCount = 0;
@@ -493,17 +495,25 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             }
             ink.forEach((i) => values[i] = 1);
             const thickness = getThickness(grid, values, ink) / Math.min(width, height);
-            if (thickness <= MAX_LABEL_THICKNESS) {
+            if (thickness > MAX_LABEL_THICKNESS) {
+                // One could also be a black object
+                lettersCount += Number(isDark && thickness <= MAX_LETTER_THICKNESS);
+            } else if (isDark) {
                 labelsCount++;
                 pixels.forEach((i) => kinds[i] = LABEL);
-            } else if (thickness <= MAX_LETTER_THICKNESS) {
-                // One could also be a black object
-                lettersCount++;
+            } else {
+                // Gray text can be read on a dark page too, so it's only counted. A drawn line falls into tiny pieces
+                labelsCount += Number(pixels.length >= MIN_GRAY_LABEL_AREA);
+                // Small letters touch each other, but only at their light edges
+                ink.filter((i) => differences[i] >= 0.5 * maxDifference).forEach((i) => grayText.push(i));
             }
         }
     });
 
-    return labelsCount <= MAX_LABELS_COUNT && lettersCount <= MAX_LETTERS_COUNT ? kinds : null;
+    let grayLettersCount = 0;
+    forEachPiece(grid, grayText, () => true, (pixels) => grayLettersCount += Number(pixels.length >= MIN_GRAY_LETTER_AREA));
+    const hasMuchText = labelsCount > MAX_LABELS_COUNT || lettersCount > MAX_LETTERS_COUNT || grayLettersCount > MAX_GRAY_LETTERS_COUNT;
+    return hasMuchText ? null : kinds;
 }
 
 const SHADOW = 0;

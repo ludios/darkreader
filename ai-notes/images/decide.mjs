@@ -1,6 +1,6 @@
 // Runs analyzeInk() and analyzeCutout() of the working tree on the corpus. Prints how many images would be
-// changed, how many of them are inverted by a site fix, and what differs from the previous run; writes
-// CORPUS_DIR/decisions.json.
+// changed, how many of them are inverted by a site fix, what differs from the previous run, and which ones aren't
+// as `expected` in images.json; writes CORPUS_DIR/decisions.json.
 //
 //   node decide.mjs CORPUS_DIR    (about 20 seconds for 3000 images)
 import fs from 'node:fs';
@@ -91,6 +91,9 @@ for (const decision of ['none', 'all', 'near transparency', 'cutout', 'failed'])
     const found = results.filter((result) => result.decision === decision);
     console.log(`${decision}: ${found.length}, inverted by a site fix: ${found.filter(({isInverted}) => isInverted).length}`);
 }
+results.filter(({expected, decision}) => expected && expected !== decision).forEach(({file, expected, decision}) => {
+    console.log(`WRONG: ${file} should be "${expected}", but is "${decision}"`);
+});
 const durations = results.map(({duration}) => duration ?? 0).sort((a, b) => a - b);
 console.log(`analysis: median ${durations[durations.length >> 1].toFixed(2)} ms, 95% ${durations[Math.floor(durations.length * 0.95)].toFixed(2)} ms`);
 if (previous.size > 0) {
