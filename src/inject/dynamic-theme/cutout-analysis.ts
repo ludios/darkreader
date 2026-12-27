@@ -95,8 +95,9 @@ const MAX_REFLECTION_GRAIN = 2;
 const MAX_SHADOW_NOISE = 16;
 const MAX_SHADOW_PART = 0.35;
 const MAX_EVEN_SHADOW_PART = 0.05;
-const MIN_OPEN_SHADOW_PART = 0.28;
-const MIN_OPEN_SHADOW_PART_IN_RECTANGLE = 0.4;
+const MIN_OPEN_SHADOW_PART = 0.4;
+const SHARP_SHADE_EDGE_WEIGHT = 0.35;
+const MIN_SIDE_SHADOW_DIFFERENCE = 20;
 const MIN_SHARP_SHADE_EDGE_PART = 0.8;
 const MIN_SHADE_EDGE_STEP = 16;
 
@@ -814,9 +815,8 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                     continue;
                 }
                 edgesCount++;
-                if (kind === REMAINDER) {
-                    sharpCount += Number(hasSharpEdge(grid, i, offset));
-                } else {
+                sharpCount += Number(hasSharpEdge(grid, i, offset));
+                if (kind !== REMAINDER) {
                     let step = 1;
                     while (step < 5 && states[i + step * offset] !== FILLED && differences[i + step * offset] < MIN_SHARP_DIFFERENCE) {
                         step++;
@@ -825,9 +825,10 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 }
             }
         }
-        // The shading of a package can be next to the fill too
-        const minOpenPart = kinds[pixels[0]] === RECTANGLE ? MIN_OPEN_SHADOW_PART_IN_RECTANGLE : MIN_OPEN_SHADOW_PART;
-        if (openCount < minOpenPart * edgesCount) {
+        // A sharp edge of the object behind it suggests a shadow too, but a pale side of a package can also have one
+        const isPale = maxDifference < MIN_SHARP_DIFFERENCE || getMean(pixels) < MIN_SIDE_SHADOW_DIFFERENCE;
+        const canBeSide = kinds[pixels[0]] === RECTANGLE && isPale;
+        if (openCount + (canBeSide ? 0 : SHARP_SHADE_EDGE_WEIGHT * sharpCount) < MIN_OPEN_SHADOW_PART * edgesCount) {
             return false;
         }
         if (kind === REMAINDER) {

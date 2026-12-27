@@ -297,6 +297,16 @@ test('Makes shadows transparent', () => {
     expect(outside).toBe(0);
 });
 
+test('Makes a shadow between parts of an object transparent', () => {
+    const image = createImage();
+    image.fill(5, 5, 30, 70, RED).fill(65, 5, 30, 70, RED).fill(35, 55, 30, 10, RED).fill(35, 25, 30, 30, (_, y) => {
+        const shade = 253 - 3 * (y - 25);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([50, 10], [20, 40], [50, 60])).toEqual([0, 255, 255]);
+    expect(image.getOpacity([50, 50])[0]).toBeLessThan(100);
+});
+
 test('Makes steep shadows in small images transparent', () => {
     const image = createImage();
     image.fill(20, 20, 60, 45, RED).fill(20, 65, 60, 8, (_, y) => {
@@ -377,10 +387,22 @@ test('Leaves no light pixels between an object and its shadow', () => {
 test('Keeps the gray shading of a package', () => {
     const image = createImage();
     image.fill(25, 10, 50, 60, RED).fill(25, 20, 20, 36, (x) => {
-        const shade = 250 - 4 * (x - 25);
+        const shade = 250 - 3 * (x - 25);
         return [shade, shade, shade];
     });
     expect(image.getOpacity([10, 40], [30, 40], [40, 40], [60, 40])).toEqual([0, 255, 255, 255]);
+});
+
+test('Keeps the pale side of a package with a dark spot', () => {
+    const image = createImage();
+    image.fill(25, 10, 50, 60, RED).fill(25, 20, 20, 36, (x) => {
+        const shade = 246 - Math.floor((x - 25) / 2);
+        return [shade, shade, shade];
+    }).fill(29, 32, 12, 12, (x, y) => {
+        const shade = 238 - 12 * Math.min(x - 29, 40 - x, y - 32, 43 - y);
+        return [shade, shade, shade];
+    });
+    expect(image.getOpacity([10, 40], [30, 25], [40, 50], [60, 40])).toEqual([0, 255, 255, 255]);
 });
 
 test('Keeps the shaded side of a white object', () => {
