@@ -101,6 +101,19 @@ test('Keeps the light side of a white cable', () => {
     expect(image.getOpacity([55, 25], [55, 34], [55, 40])).toEqual([0, 255, 255]);
 });
 
+test('Keeps the pale faces of a white object', () => {
+    const face: Color = [251, 251, 251];
+    const edge: Color = [225, 225, 225];
+    // The fill gets through a gap in the edge
+    const box = createImage();
+    box.box(30, 10, 40, 50, 2, edge, face).fill(58, 10, 12, 50, edge).fill(30, 30, 2, 8, face);
+    expect(box.getOpacity([10, 40], [50, 40])).toEqual([0, 255]);
+    // The edge has no line
+    const adapter = createImage();
+    adapter.fill(36, 5, 8, 20, edge).fill(56, 5, 8, 20, edge).fill(30, 25, 40, 40, face);
+    expect(adapter.getOpacity([10, 40], [50, 15], [50, 40])).toEqual([0, 0, 255]);
+});
+
 test('Finds the background inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);

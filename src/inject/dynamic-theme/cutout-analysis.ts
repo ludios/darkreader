@@ -42,6 +42,11 @@ const MAX_NARROW_GAP_THICKNESS = 4;
 const MAX_LIGHT_OBJECT_SHARP_EDGE_PART = 0.2;
 const MAX_RIM_DIFFERENCE = 24;
 const MIN_RIM_PART = 0.2;
+const MAX_EXACT_DIFFERENCE = 1;
+const MIN_FACE_PART = 0.01;
+const MAX_FACE_OPEN_PART = 0.15;
+const MIN_STEPPED_FACE_PART = 0.1;
+const MIN_FACE_STEP_PART = 0.3;
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
@@ -580,6 +585,45 @@ function isLightObject(grid: Grid, states: Uint8Array) {
     return sharpCount < MAX_LIGHT_OBJECT_SHARP_EDGE_PART * edgesCount;
 }
 
+// The faces of a white object can be so light that the fill got into them. The exact color of the fill only reaches
+// them through gaps in their edges, or their edge is a step to an even shade. Shadows are open and get darker slowly
+function findFaces(grid: Grid, border: number[], states: Uint8Array) {
+    const {width, height, differences} = grid;
+    const offsets = [-1, 1, -width, width];
+    const faces: number[] = [];
+    const exactStates = fillFromBorder(grid, border, MAX_EXACT_DIFFERENCE);
+    const isInside = (i: number) => differences[i] <= MAX_FILL_DIFFERENCE && exactStates[i] !== FILLED;
+    forEachPiece(grid, grid.unfilled, isInside, (pixels) => {
+        const part = pixels.length / (width * height);
+        const lostCount = pixels.reduce((count, i) => count + Number(states[i] === FILLED && differences[i] > MAX_EXACT_DIFFERENCE), 0);
+        if (part < MIN_FACE_PART || lostCount < 0.5 * pixels.length) {
+            return;
+        }
+        let edgesCount = 0;
+        let openCount = 0;
+        let stepsCount = 0;
+        for (const i of pixels) {
+            for (const offset of offsets) {
+                if (isInside(i + offset)) {
+                    continue;
+                }
+                edgesCount++;
+                if (exactStates[i + offset] === FILLED) {
+                    openCount++;
+                    const shade = differences[i - 2 * offset];
+                    const isEven = Math.abs(shade - differences[i - 6 * offset]) <= 1;
+                    stepsCount += Number(shade > 2 && isEven && differences[i + 3 * offset] === 0);
+                }
+            }
+        }
+        const hasSteps = part >= MIN_STEPPED_FACE_PART && stepsCount >= MIN_FACE_STEP_PART * openCount;
+        if (hasSteps || openCount <= MAX_FACE_OPEN_PART * edgesCount) {
+            pixels.forEach((i) => faces.push(i));
+        }
+    });
+    return faces;
+}
+
 // If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp
 function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, values: Uint8Array, hole: Gap): Gap | null {
     const {width} = grid;
@@ -902,6 +946,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
             gaps.push({...gap, pixels: pixels.slice()});
         }
     });
+    const faces = isLight ? findFaces(grid, border, states) : [];
+    faces.forEach((i) => states[i] = OBJECT);
 
     const objects = classifyObjects(grid, states, fill);
     if (!objects) {
@@ -910,7 +956,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const {kinds, labelsCount} = objects;
     const shadeFinder = createShadeFinder(grid, states, kinds, fill);
     const holeShades = fillHoles(grid, states, kinds, gaps, shadeFinder);
-    const shadows = findShadows(grid, states, kinds, shadeFinder, holeShades);
+    // The shading of white faces looks like a shadow
+    const shadows = faces.length > 0 ? new Uint8Array(pixelsCount) : findShadows(grid, states, kinds, shadeFinder, holeShades);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
 
     let objectCount = 0;
