@@ -44,6 +44,7 @@ const MAX_LIGHT_OBJECT_SHARP_EDGE_PART = 0.2;
 const MAX_RIM_DIFFERENCE = 24;
 const MIN_RIM_PART = 0.2;
 const MAX_EXACT_DIFFERENCE = 1;
+const MIN_EXACT_BORDER_PART = 0.6;
 const MIN_FACE_PART = 0.01;
 const MAX_FACE_OPEN_PART = 0.15;
 const MIN_STEPPED_FACE_PART = 0.1;
@@ -965,7 +966,10 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     });
     // Filling a gap earlier would add rims to those next to it
     openPixels.forEach((i) => states[i] = FILLED);
-    const faces = isLight ? findFaces(grid, border, states) : [];
+    // If the fill isn't exact, parts of it look like faces
+    const exactBorderCount = fillBorder.filter((i) => differences[i] <= MAX_EXACT_DIFFERENCE).length;
+    const canHaveFaces = isLight && exactBorderCount >= MIN_EXACT_BORDER_PART * fillBorder.length;
+    const faces = canHaveFaces ? findFaces(grid, border, states) : [];
     faces.forEach((i) => states[i] = OBJECT);
 
     const objects = classifyObjects(grid, states, fill);

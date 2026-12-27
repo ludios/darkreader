@@ -140,6 +140,12 @@ test('Keeps the pale faces of a white object', () => {
     expect(adapter.getOpacity([10, 40], [50, 15], [50, 40])).toEqual([0, 0, 255]);
 });
 
+test('Fills a background with two shades beside a white object', () => {
+    const image = createImage((x) => x < 38 ? [253, 253, 253] : WHITE);
+    image.fill(38, 0, 20, HEIGHT, [225, 225, 225]);
+    expect(image.getOpacity([10, 40], [48, 40], [80, 40])).toEqual([0, 255, 0]);
+});
+
 test('Keeps a pale face inside of a closed edge', () => {
     const image = createImage();
     image.box(30, 10, 40, 50, 2, [225, 225, 225], [251, 251, 251]).fill(58, 10, 12, 50, [225, 225, 225]);
