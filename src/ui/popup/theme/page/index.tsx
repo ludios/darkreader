@@ -4,6 +4,7 @@ import {DEFAULT_SETTINGS, DEFAULT_THEME, DEFAULT_COLORS} from '../../../../defau
 import type {Theme, ViewProps} from '../../../../definitions';
 import {ThemeEngine} from '../../../../generators/theme-engines';
 import type {ParsedColorSchemeConfig} from '../../../../utils/colorscheme-parser';
+import {isMobile} from '../../../../utils/platform';
 import {isURLEnabled, isURLInList} from '../../../../utils/url';
 import {CheckButton} from '../../../controls';
 import {
@@ -128,6 +129,9 @@ function ColorsGroup({theme, change, colorSchemes}: ColorsGroupProps) {
     );
 }
 
+// ONNX Runtime needs WebAssembly.Suspending. No mobile browser can use the model
+const canUseModel = (__CHROMIUM_MV3__ || __FIREFOX_MV2__) && !isMobile && 'Suspending' in WebAssembly;
+
 function ImagesGroup({theme, change}: ThemeGroupProps) {
     return (
         <Array>
@@ -143,7 +147,7 @@ function ImagesGroup({theme, change}: ThemeGroupProps) {
                 description="Hide the white around products"
                 onChange={(replaceImageBackgrounds) => change({replaceImageBackgrounds})}
             />
-            {(__CHROMIUM_MV3__ || __FIREFOX_MV2__) && theme.replaceImageBackgrounds ? (
+            {canUseModel && theme.replaceImageBackgrounds ? (
                 <div class="theme-page__suboption">
                     <CheckButton
                         checked={theme.refineImageCutouts}

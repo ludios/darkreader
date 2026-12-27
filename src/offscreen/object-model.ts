@@ -66,6 +66,9 @@ async function startModel() {
     if (!adapter || adapter.info.isFallbackAdapter) {
         throw new Error('There is no graphics card, or the browser can\'t use it');
     }
+    if (!('Suspending' in WebAssembly)) {
+        throw new Error('The browser is too old for the model');
+    }
     const runtime: Runtime = await import(getURL('ort.jspi.bundle.min.mjs'));
     runtime.env.wasm.wasmPaths = {wasm: getURL('ort-wasm-simd-threaded.jspi.wasm')};
     runtime.env.wasm.numThreads = 1;
