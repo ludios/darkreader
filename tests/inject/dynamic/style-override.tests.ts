@@ -147,6 +147,31 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should keep semi-transparent light borders visible', () => {
+        for (const [color, expected] of [
+            ['rgba(255, 255, 255, 0.15)', 'rgba(255, 255, 255, 0.15)'],
+            ['rgba(102, 179, 255, 0.2)', 'rgba(102, 179, 255, 0.2)'],
+            ['rgba(255, 255, 255, 0.5)', 'rgba(102, 102, 102, 0.5)'],
+            ['rgb(255, 255, 255)', 'rgb(51, 51, 51)'],
+            ['rgba(0, 0, 0, 0.15)', 'rgba(128, 128, 128, 0.15)'],
+            ['rgb(0, 0, 0)', 'rgb(128, 128, 128)'],
+        ]) {
+            container.innerHTML = multiline(
+                '<style>',
+                `    :root { --border: ${color}; }`,
+                `    h1 { border: 1px solid ${color}; }`,
+                '    h2 { border: 1px solid var(--border); }',
+                '</style>',
+                '<h1>Color</h1>',
+                '<h2>Variable</h2>',
+            );
+            createOrUpdateDynamicTheme(theme, null, false);
+            expect(getComputedStyle(container.querySelector('h1')!).borderTopColor).withContext(color).toBe(expected);
+            expect(getComputedStyle(container.querySelector('h2')!).borderTopColor).withContext(color).toBe(expected);
+            removeDynamicTheme();
+        }
+    });
+
     it('should override style with @import', async () => {
         container.innerHTML = multiline(
             '<style>',

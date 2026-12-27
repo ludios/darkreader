@@ -302,7 +302,7 @@ export function modifyForegroundColor(rgb: RGBA, theme: Theme, shouldRegisterCol
     return modifyAndRegisterColor('text', rgb, theme, _modifyForegroundColor);
 }
 
-function modifyBorderHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSLA {
+function modifyBorderHSL({h, s, l, a = 1}: HSLA, poleFg: HSLA, poleBg: HSLA): HSLA {
     const isDark = l < 0.5;
     const isNeutral = l < 0.2 || s < 0.24;
 
@@ -319,7 +319,13 @@ function modifyBorderHSL({h, s, l, a}: HSLA, poleFg: HSLA, poleBg: HSLA): HSLA {
         }
     }
 
-    const lx = scale(l, 0, 1, 0.5, 0.2);
+    let lx = scale(l, 0, 1, 0.5, 0.2);
+
+    // Semi-transparent light borders are mostly used on dark backgrounds
+    // and would become invisible there, if darkened as much as opaque ones.
+    if (l > lx) {
+        lx = Math.min(l, lx / a);
+    }
 
     return {h: hx, s: sx, l: lx, a};
 }
