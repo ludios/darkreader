@@ -469,6 +469,8 @@ describe('IMAGE CUTOUT', () => {
             `<img src="${product}" style="box-shadow: 0 0 5px gray">`,
             `<img src="${product}" style="object-fit: contain; object-position: left">`,
             `<img src="${product}" width="20">`,
+            `<img src="${product}" style="transform: scale(0.2)">`,
+            `<img src="${product}" style="box-sizing: border-box; padding: 10px; width: 50px">`,
             `<div style="background-image: url('${product}')"><img src="${product}"></div>`,
             `<div style="position: relative"><img src="${svgToDataURL(images.opaquePlot)}"><img src="${product}" style="left: 0; position: absolute"></div>`,
             '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAwCAMAAAB64Ok7AAAACVBMVEX////cAAAAAMiOEj+LAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAA8AAAAMAAAAAAAAAAAAAEAAgAAI93GcAAAACNJREFUeNrtyzERAAAIBKC3f2kbOHsKOwn8UCNZlmV5W4YrGiHgAtHthXVwAAAAGmZjVEwAAAABAAAAPAAAADAAAAAAAAAAAAABAAIAALiuLKQAAAAoZmRBVAAAAAJ42u3LsQ0AAAgDoMb/j/YDZ6Owk8APNZJlWZa3ZbiiAThQBaGElNqiAAAAAElFTkSuQmCC">',

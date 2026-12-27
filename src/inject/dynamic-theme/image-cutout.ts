@@ -30,16 +30,19 @@ export interface CutoutFit {
 export function getCutoutFit(image: HTMLImageElement): CutoutFit | null {
     const {borderWidth, boxShadow, maskImage, objectFit, objectPosition, paddingTop, paddingRight, paddingBottom, paddingLeft} = getComputedStyle(image);
     const isPlain = borderWidth === '0px' && boxShadow === 'none' && maskImage === 'none' && objectPosition === '50% 50%';
-    const aspectRatio = aspectRatios[objectFit];
-    // Unlike the bounding rectangle, this has the same scale as the padding
-    const {offsetWidth, offsetHeight} = image;
     const [top, right, bottom, left] = [paddingTop, paddingRight, paddingBottom, paddingLeft].map(parseFloat);
-    const width = offsetWidth - left - right;
-    const height = offsetHeight - top - bottom;
-    if (!isPlain || !aspectRatio || width < MIN_SIZE || height < MIN_SIZE) {
-        return null;
-    }
-    return {aspectRatio, contentBox: {x: left / offsetWidth, y: top / offsetHeight, width: width / offsetWidth, height: height / offsetHeight}};
+    // Unlike the bounding rectangle, these have the same scale as the padding
+    const {offsetWidth, offsetHeight} = image;
+    const contentBox = {
+        x: left / offsetWidth,
+        y: top / offsetHeight,
+        width: 1 - (left + right) / offsetWidth,
+        height: 1 - (top + bottom) / offsetHeight,
+    };
+    const rect = image.getBoundingClientRect();
+    const isLarge = rect.width * contentBox.width >= MIN_SIZE && rect.height * contentBox.height >= MIN_SIZE;
+    const aspectRatio = aspectRatios[objectFit];
+    return isPlain && isLarge && aspectRatio ? {aspectRatio, contentBox} : null;
 }
 
 export function isSameFit(a: CutoutFit | null, b: CutoutFit | null): boolean {
