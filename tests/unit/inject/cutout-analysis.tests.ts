@@ -201,6 +201,9 @@ test('Leaves no light pixels between an object and its shadow', () => {
     expect(object).toBe(255);
     expect(light).toBeLessThan(100);
     expect(dark).toBeLessThan(100);
+    // A thin cable
+    image.fill(20, 36, 70, 6, WHITE);
+    expect(image.getOpacity([50, 46])[0]).toBeLessThan(100);
 });
 
 test('Keeps the gray shading of a package', () => {

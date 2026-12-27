@@ -668,10 +668,10 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                     continue;
                 }
                 edgesCount++;
-                if ([2, 3, 4, 5].some((step) => states[i + step * offset] === FILLED)) {
-                    blockedCount++;
-                } else if (hasSharpEdge(grid, i, offset)) {
-                    sharpCount++;
+                if (kind === REMAINDER) {
+                    sharpCount += Number(hasSharpEdge(grid, i, offset));
+                } else {
+                    blockedCount += Number([2, 3, 4, 5].some((step) => states[i + step * offset] === FILLED));
                 }
             }
         }
