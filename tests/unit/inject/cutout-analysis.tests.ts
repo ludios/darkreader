@@ -196,6 +196,19 @@ test('Draws no outline around the dark parts of a light object', () => {
     expect([getOpacity(303, 150), getOpacity(180, 250), getOpacity(216, 242)]).toEqual([255, 255, 0]);
 });
 
+test('Draws no outline around an object whose shadow has long edges', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    image.fill(100, 100, 200, 140, RED).fill(190, 90, 20, 10, [235, 235, 235]);
+    image.fill(100, 240, 200, 60, (x) => {
+        const shade = 255 - ([6, 14, 20, 14, 6][x % 8] ?? 0);
+        return [shade, shade, shade];
+    });
+    const {opacity, width} = image.analyze()!;
+    const getOpacity = (x: number, y: number) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN];
+    expect([getOpacity(200, 87), getOpacity(200, 95), getOpacity(200, 200)]).toEqual([0, 255, 255]);
+});
+
 test('Draws a sharp outline', () => {
     const size = 400;
     const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);

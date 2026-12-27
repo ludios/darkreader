@@ -49,6 +49,7 @@ const MIN_HOLE_AREA = 30;
 const MIN_HOLE_THICKNESS = 3;
 const MAX_NARROW_GAP_THICKNESS = 4;
 const MAX_LIGHT_OBJECT_SHARP_EDGE_PART = 0.2;
+const MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS = 0.5;
 const MAX_WHITE_OBJECT_DIFFERENCE = 80;
 const MIN_WHITE_OBJECT_PART = 0.8;
 const MAX_RIM_DIFFERENCE = 24;
@@ -1165,7 +1166,9 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
  * background, e.g. a black shape. An object that is as light as the background gets a rough outline, unless there
  * is a mask (0-255 for each pixel) from a model.
  */
-export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array): CutoutDetails | null {
+export function analyzeCutout(
+    imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array, canBeLight = true,
+): CutoutDetails | null {
     const grid = createGrid(imageData, imageWidth, imageHeight);
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
@@ -1211,7 +1214,7 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         return null;
     }
     const isWhite = isWhiteObject(grid);
-    const isLight = isWhite || isLightObject(grid, states);
+    const isLight = isWhite || (canBeLight && isLightObject(grid, states));
     // A pale part of a white object looks like a hole, but its color isn't exact
     const getExactPart = (pixels: Int32Array) => pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0) / pixels.length;
     const gaps: Gap[] = [];
@@ -1291,6 +1294,11 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
         return null;
     }
 
+    // The faint edges were those of a shadow. A mask is better than both ways
+    if (isLight && !isWhite && !objectMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
+        const details = analyzeCutout(imageData, imageWidth, imageHeight, undefined, false);
+        return details && {...details, isLight};
+    }
     if (isLight) {
         addOutline(grid, border, opacity, (i) => !isBackground(i) && kinds[i] !== LABEL, (i) => states[i] !== OUTSIDE && shadows[i] === 0 && kinds[i] !== LABEL);
         if (objectMask) {
