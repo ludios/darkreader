@@ -13,9 +13,9 @@ const [corpus] = process.argv.slice(2);
 const images = readJSON(corpus, 'images.json');
 const decisionsFile = path.join(corpus, 'decisions.json');
 // The thickness of the lines decides how much is blurred, which only matters near transparency
-const describe = ({decision, lineThickness, width, naturalWidth, fill, hiddenPart}) => {
+const describe = ({decision, lineThickness, width, naturalWidth, fill, hiddenPart, mask}) => {
     return decision === 'near transparency' ? `${decision}, lines of ${Math.round(lineThickness * (width || naturalWidth))} px` :
-        decision === 'cutout' ? `${decision}, ${Math.round(100 * hiddenPart)}% of rgb(${fill})` : decision;
+        decision === 'cutout' ? `${decision} ${mask}, ${Math.round(100 * hiddenPart)}% of rgb(${fill})` : decision;
 };
 const previous = new Map(fs.existsSync(decisionsFile) ? readJSON(decisionsFile).map((image) => [image.file, describe(image)]) : []);
 
@@ -25,6 +25,12 @@ const readFunction = (file, name) => {
 };
 const script = `${readFunction('ink-analysis.ts', 'analyzeInk')}
 ${readFunction('cutout-analysis.ts', 'analyzeCutout')}
+// Differs if any pixel of the masks does
+const getHash = (...arrays) => {
+    let hash = 0;
+    arrays.forEach((array) => array?.forEach((value) => hash = Math.imul(hash ^ value, 0x01000193) + 1 | 0));
+    return (hash >>> 0).toString(16).padStart(8, '0');
+};
 window.analyze = async (url) => {
     const image = new Image();
     image.src = url;
@@ -33,14 +39,18 @@ window.analyze = async (url) => {
     if (!naturalWidth || !naturalHeight) {
         return null;
     }
-    // As in loadAnalysis() and analyzeImage()
+    // As loadAnalysis() does in Chrome with large images, and those of other servers. Drawing gives other pixels
     const scale = Math.min(1, Math.sqrt(512 * 256 / (naturalWidth * naturalHeight)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(naturalWidth * scale));
     canvas.height = Math.max(1, Math.round(naturalHeight * scale));
     const context = canvas.getContext('2d', {willReadFrequently: true});
-    context.imageSmoothingQuality = 'medium';
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const source = url.endsWith('.svg') ? image : await createImageBitmap(await (await fetch(url)).blob(), {
+        resizeWidth: canvas.width,
+        resizeHeight: canvas.height,
+        resizeQuality: 'medium',
+    });
+    context.drawImage(source, 0, 0, canvas.width, canvas.height);
     const {data} = context.getImageData(0, 0, canvas.width, canvas.height);
     const start = performance.now();
     const ink = analyzeInk(data, canvas.width, canvas.height);
@@ -49,7 +59,8 @@ window.analyze = async (url) => {
     const fill = cutout && [cutout.fill.r, cutout.fill.g, cutout.fill.b];
     // Including the margin around the image. Labels are visible, but in another layer
     const hiddenPart = cutout && cutout.opacity.filter((opacity, i) => opacity < 128 && !cutout.labels?.[i]).length / cutout.opacity.length;
-    return {ink, fill, hiddenPart, naturalWidth, naturalHeight, duration};
+    const mask = cutout && getHash(cutout.opacity, cutout.labels);
+    return {ink, fill, hiddenPart, mask, naturalWidth, naturalHeight, duration};
 };`;
 
 const base = await serve(corpus);
