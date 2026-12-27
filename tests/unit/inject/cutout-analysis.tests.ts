@@ -535,6 +535,8 @@ describe('With the mask of a model', () => {
     test('Keeps missed objects', () => {
         const {getOpacity} = analyze([[20, 40, 80, 80, PALE], [140, 50, 30, 30, PALE]], [[20, 40, 80, 80]]);
         expect(getOpacity([18, 80], [60, 80], [130, 65], [141, 51], [155, 65], [168, 78])).toEqual([0, 255, 0, 255, 255, 255]);
+        const atBorders = analyze([[0, 40, 80, 80, PALE], [183, 40, 12, 80, PALE]], [[0, 40, 80, 80]]);
+        expect(atBorders.getOpacity([40, 80], [120, 80], [189, 80])).toEqual([255, 0, 255]);
     });
 
     test('Keeps missed badges at an object', () => {

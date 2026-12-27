@@ -47,6 +47,7 @@ Compare all images before you change a rule: each looked good on those that it w
 ## Known limits
 
 - White book covers without an edge keep only the parts around text.
+- A pale strip that the model misses between a line in the product and the border of the image vanishes, as at the right side of one wall calendar.
 - Fur and feathers keep some white between them, and a few shadows with sharp edges stay.
 - A shape far around the product that the analysis kept, like a large soft shadow around a shoe, stays, because it could be a disc.
 - Videos, CSS backgrounds and SVGs aren't covered, as for all cutouts.

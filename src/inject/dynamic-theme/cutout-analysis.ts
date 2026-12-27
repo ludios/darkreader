@@ -1040,15 +1040,19 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
     }
     const growObject = (distance: number) => {
         const values = new Uint8Array(pixelsCount);
+        // Without a gap between the rows, it would continue at the opposite side
+        for (let i = width - 1; i < pixelsCount; i += width) {
+            values[i] = 2;
+        }
         let count = 0;
         for (let i = 0; i < pixelsCount; i++) {
-            if (isObject(i)) {
+            if (values[i] === 0 && isObject(i)) {
                 values[i] = 1;
                 queue[count++] = i;
             }
         }
         spread(grid, values, count, 0, 1, distance);
-        return (i: number) => values[i] === 1;
+        return (i: number) => values[i] > 0;
     };
     // A shadow is a ramp, which hardly bends
     const hasBend = (i: number) => isInside(i) && [1, width].some((step) => {
