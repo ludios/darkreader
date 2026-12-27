@@ -323,12 +323,22 @@ test('Makes a shadow between parts of an object transparent', () => {
 
 test('Makes steep shadows in small images transparent', () => {
     const image = createImage();
-    image.fill(20, 20, 60, 45, RED).fill(20, 65, 60, 8, (_, y) => {
-        const shade = 255 - [92, 79, 64, 49, 33, 18, 9, 4][y - 65];
+    image.fill(20, 10, 60, 45, RED).fill(20, 55, 60, 14, (_, y) => {
+        const shade = 255 - 7 * (69 - y);
         return [shade, shade, shade];
     });
-    expect(image.getOpacity([50, 40])).toEqual([255]);
-    expect(image.getOpacity([50, 67])[0]).toBeLessThan(100);
+    expect(image.getOpacity([50, 30])).toEqual([255]);
+    expect(image.getOpacity([50, 58])[0]).toBeLessThan(100);
+});
+
+test('Keeps the shaded parts of objects in tiny images', () => {
+    const image = createTestImage(analyzeCutout, 48, 48).fill(0, 0, 48, 48, WHITE);
+    image.fill(10, 8, 10, 20, RED).fill(31, 8, 11, 20, RED).fill(20, 8, 11, 20, (_, y) => {
+        const shade = 255 - ([8, 14, 42, 75][y - 8] ?? 103);
+        return [shade, shade, shade];
+    });
+    const {opacity, width} = image.analyze()!;
+    expect(opacity[(20 + CUTOUT_MARGIN) * width + 25 + CUTOUT_MARGIN]).toBe(255);
 });
 
 test('Makes narrow steep shadows transparent', () => {

@@ -592,8 +592,8 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
     };
 
     const darkness = new Uint8Array(width * height);
-    // The smaller the image is, the steeper are its gradients
-    const maxShadowStep = Math.max(MAX_SHADOW_STEP, MAX_SHADOW_SLOPE / Math.sqrt(width * height));
+    // The smaller the image is, the steeper are its gradients, but also the edges of the object
+    const maxShadowStep = Math.min(MAX_STEEP_SHADOW_STEP, Math.max(MAX_SHADOW_STEP, MAX_SHADOW_SLOPE / Math.sqrt(width * height)));
     const queues = Array.from({length: 256}, () => [] as number[]);
     // Changes the values of the shade around the pixels from 0 to 1, and returns its pixels
     const findShade = (around: ArrayLike<number>, values: Uint8Array, kind: ShadeKind, canContain?: (i: number) => boolean) => {
