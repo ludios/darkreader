@@ -59,7 +59,7 @@ function getResult<T>(request: IDBRequest<T>) {
 
 let connection: Promise<IDBDatabase> | null = null;
 
-export function connectToImageCache(): Promise<IDBDatabase> {
+function connectToImageCache(): Promise<IDBDatabase> {
     if (!connection) {
         const request = indexedDB.open(`${DATABASE_NAME}${IMAGE_ANALYSIS_VERSION}`);
         request.onupgradeneeded = () => {

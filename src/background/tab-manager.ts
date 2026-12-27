@@ -6,7 +6,7 @@ import {StateManager} from '../utils/state-manager';
 import {getActiveTab, queryTabs} from '../utils/tabs';
 import {getURLHostOrProtocol} from '../utils/url';
 import IconManager from './icon-manager';
-import {connectToImageCache, readImageCache, writeImageCache} from './image-cache';
+import {readImageCache, writeImageCache} from './image-cache';
 
 import {makeFirefoxHappy} from './make-firefox-happy';
 import {ASSERT, logInfo, logWarn} from './utils/log';
@@ -83,8 +83,8 @@ export default class TabManager {
         TabManager.getTabMessage = getTabMessage;
         TabManager.waitUntilReady = waitUntilReady;
 
-        // This takes much longer than reading from it, and the first page is still loading
-        connectToImageCache();
+        // Connecting to the database takes much longer than reading, and the first page is still loading
+        readImageCache([]);
 
         const onMessage = (message: MessageCStoBG | MessageUItoBG, sender: chrome.runtime.MessageSender, sendResponse: (response: any) => any) => {
             if (isFirefox && makeFirefoxHappy(message, sender, sendResponse)) {
