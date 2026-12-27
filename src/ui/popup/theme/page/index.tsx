@@ -32,6 +32,7 @@ import {getCurrentThemePreset} from '../utils';
 import Collapsible from './collapsible-panel';
 
 declare const __CHROMIUM_MV3__: boolean;
+declare const __FIREFOX_MV2__: boolean;
 
 interface ThemeGroupProps {
     theme: Theme;
@@ -142,12 +143,14 @@ function ImagesGroup({theme, change}: ThemeGroupProps) {
                 description="Hide the white around products"
                 onChange={(replaceImageBackgrounds) => change({replaceImageBackgrounds})}
             />
-            {__CHROMIUM_MV3__ && theme.replaceImageBackgrounds ? (
+            {(__CHROMIUM_MV3__ || __FIREFOX_MV2__) && theme.replaceImageBackgrounds ? (
                 <div class="theme-page__suboption">
                     <CheckButton
                         checked={theme.refineImageCutouts}
                         label="Precise edges of pale products"
-                        description="Find them with an AI model (430 MB, needs a fast graphics card)"
+                        description={__FIREFOX_MV2__ && !navigator.gpu ?
+                            'Needs WebGPU: turn on dom.webgpu.enabled in about:config' :
+                            'Find them with an AI model (430 MB, needs a fast graphics card)'}
                         onChange={(refineImageCutouts) => change({refineImageCutouts})}
                     />
                 </div>

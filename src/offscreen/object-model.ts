@@ -58,13 +58,16 @@ async function loadModel() {
     return model;
 }
 
+// A worker can't use chrome.runtime
+const getURL = (file: string) => new URL(`../${file}`, location.href).href;
+
 async function startModel() {
     const adapter = await navigator.gpu?.requestAdapter({powerPreference: 'high-performance'});
     if (!adapter || adapter.info.isFallbackAdapter) {
         throw new Error('There is no graphics card, or the browser can\'t use it');
     }
-    const runtime: Runtime = await import(chrome.runtime.getURL('ort.jspi.bundle.min.mjs'));
-    runtime.env.wasm.wasmPaths = {wasm: chrome.runtime.getURL('ort-wasm-simd-threaded.jspi.wasm')};
+    const runtime: Runtime = await import(getURL('ort.jspi.bundle.min.mjs'));
+    runtime.env.wasm.wasmPaths = {wasm: getURL('ort-wasm-simd-threaded.jspi.wasm')};
     runtime.env.wasm.numThreads = 1;
     const model = await loadModel();
     INPUT_SIZE_OFFSETS.forEach((offset) => model.set([0x80 | INPUT_SIZE % 128, INPUT_SIZE / 128], offset));

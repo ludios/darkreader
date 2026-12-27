@@ -106,7 +106,7 @@ const modelRuntimeEntries = [
 ].map((path) => ({
     path,
     reloadType: reload.FULL,
-    platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS],
+    platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS, PLATFORM.FIREFOX_MV2],
 }));
 
 export const copyModelRuntime = createCopyTask('node_modules/onnxruntime-web/dist', modelRuntimeEntries);

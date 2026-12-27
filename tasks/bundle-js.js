@@ -52,7 +52,7 @@ const jsEntries = [
         src: 'src/offscreen/index.ts',
         dest: 'offscreen/index.js',
         reloadType: reload.FULL,
-        platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS],
+        platforms: [PLATFORM.CHROMIUM_MV3, PLATFORM.CHROMIUM_MV3_PLUS, PLATFORM.FIREFOX_MV2],
     },
     {
         src: 'src/ui/devtools/index.tsx',
