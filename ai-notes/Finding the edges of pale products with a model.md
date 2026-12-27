@@ -6,7 +6,7 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 
 - `analyzeCutout()` reports `isLight`, which is a third of the cut-out images of shops and a tenth of ordinary products. Only these use the model. The first cutout is shown at once, and the better one replaces it (`refineImage()` in `image-ink.ts`) and is stored for later visits.
 - The content script sends the pixels that it has analyzed (at most 512×256) to the background page, which opens the offscreen document (`src/offscreen`) and relays them. The mask is as good as from the whole image (0.7% of the pixels differ), so nothing is downloaded again. The offscreen document closes itself after a minute, which frees the graphics memory.
-- The model is BEN3 in ONNX Runtime Web. It's downloaded once from its official repository (432 MB, checked with SHA-256) and kept in the Cache API of the extension.
+- The model is BEN3 in ONNX Runtime Web. It's downloaded once (432 MB, checked with SHA-256) from its official repository, or from the user's mirror on ludios.org if that fails, and kept in the Cache API of the extension.
 - `applyObjectMask()` combines both: the model decides about edges, holes and shadows. It misses badges ("6 Pack"), discs behind products, text and glowing lights, so what it misses stays if it's colorful or full of edges, a separate object, a large even surface in a frame (a whiteboard), or if the mask cuts through a smooth surface. Where the analysis sees background, the model has to be sure (75% and more), or there is gray haze between thin prongs.
 
 ## Traps

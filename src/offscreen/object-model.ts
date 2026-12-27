@@ -1,6 +1,7 @@
 // BEN3 (MIT license; its encoder is a DINOv3 by Meta). It returns three masks, as it can be unclear what the object
 // is. The best one often leaves out products at the side, so all of them are used
 const MODEL_URL = 'https://huggingface.co/PramaLLC/BEN3/resolve/65375e59851e9ce58ca5033bfa44f4ff75aa00d5/ben3.onnx';
+const FALLBACK_URL = 'https://ludios.org/mirror/huggingface/BEN3/ben3.onnx';
 const MODEL_HASH = 'a8aee342cb7742e95cf1a3251201608e0978701c6ddc39598ca1b6fce7ccd4f3';
 // Where the file contains the width and height of the input, 1024 as 80 08. It takes any multiple of 16. With 512,
 // it's 4 times as fast and misses less small products
@@ -24,20 +25,28 @@ interface Runtime {
     Tensor: new (type: 'float32', data: Float32Array, dimensions: number[]) => Tensor;
 }
 
+async function downloadModel(url: string) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Unable to load the model from ${url}: ${response.status}`);
+    }
+    const model = new Uint8Array(await response.arrayBuffer());
+    if (new Uint8Array(await crypto.subtle.digest('SHA-256', model)).toHex() !== MODEL_HASH) {
+        throw new Error(`${url} has another model`);
+    }
+    return model;
+}
+
 async function loadModel() {
     const cache = await caches.open(CACHE_NAME);
     const cached = await cache.match(MODEL_URL);
     if (cached) {
         return new Uint8Array(await cached.arrayBuffer());
     }
-    const response = await fetch(MODEL_URL);
-    if (!response.ok) {
-        throw new Error(`Unable to load the model: ${response.status}`);
-    }
-    const model = new Uint8Array(await response.arrayBuffer());
-    if (new Uint8Array(await crypto.subtle.digest('SHA-256', model)).toHex() !== MODEL_HASH) {
-        throw new Error('The model has changed');
-    }
+    const model = await downloadModel(MODEL_URL).catch((err) => {
+        console.warn(err);
+        return downloadModel(FALLBACK_URL);
+    });
     for (const {url} of await cache.keys()) {
         await cache.delete(url);
     }
