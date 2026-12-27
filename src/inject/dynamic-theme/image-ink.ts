@@ -538,7 +538,8 @@ function createImageChecker() {
     // Returns null if the image has to stay as it is, or a function that analyzes and changes it
     return (image: HTMLImageElement): (() => Promise<void>) | null => {
         const url = image.currentSrc;
-        const placement = getPlacement(image);
+        // An image that replaces another one is checked again after it's loaded
+        const placement = image.complete ? getPlacement(image) : null;
         placements.set(image, placement);
         // There can be a later check, or the theme can be removed
         const isOutdated = () => image.currentSrc !== url || placements.get(image) !== placement;
