@@ -185,6 +185,17 @@ test('Draws a clean outline around a white object', () => {
     expect(image.getOpacity([41, 38])).toEqual([0]);
 });
 
+test('Draws no outline around the dark parts of a light object', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    image.fill(100, 80, 200, 140, [235, 235, 235]).fill(150, 220, 60, 40, RED);
+    // Compression leaves pale specks beside its edge
+    image.fill(210, 225, 5, 35, (x, y) => (x + y) % 3 === 0 ? WHITE : [240, 240, 240]);
+    const {opacity, width} = image.analyze()!;
+    const getOpacity = (x: number, y: number) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN];
+    expect([getOpacity(303, 150), getOpacity(180, 250), getOpacity(216, 242)]).toEqual([255, 255, 0]);
+});
+
 test('Draws a sharp outline', () => {
     const size = 400;
     const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);

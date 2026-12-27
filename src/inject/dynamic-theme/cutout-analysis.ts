@@ -978,7 +978,10 @@ function addOutline(grid: Grid, border: number[], opacity: Uint8Array, isObject:
     const radius = Math.max(1, Math.round(OUTLINE_RADIUS * Math.sqrt(pixelsCount)));
     const density = new Int32Array(pixelsCount);
     for (const i of unfilled) {
-        density[i] = Number(differences[i] <= MAX_OUTLINED_DIFFERENCE && isObject(i));
+        if (isObject(i)) {
+            // Pale specks at the edge of a dark part don't need an outline
+            density[i] = Number(differences[i] <= MAX_OUTLINED_DIFFERENCE) - Number(differences[i] >= MIN_SHARP_DIFFERENCE);
+        }
     }
     // Twice, for round corners
     sumAround(density, width, height, radius);
