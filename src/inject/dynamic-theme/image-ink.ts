@@ -758,8 +758,7 @@ const resizedImages = new Set<HTMLImageElement>();
 // Each size needs another filter
 const checkResizedImages = debounce(100, () => {
     resizedImages.forEach((image) => {
-        const placement = placements.get(image);
-        if (placement && !isSameFit(placement.fit, getCutoutFit(image))) {
+        if (!isSameFit(placements.get(image)?.fit ?? null, getCutoutFit(image))) {
             queueImage(image);
         }
     });

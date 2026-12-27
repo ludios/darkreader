@@ -445,11 +445,26 @@ describe('IMAGE CUTOUT', () => {
         createOrUpdateDynamicTheme(theme, null, false);
         await waitForCutouts(image);
         const getWidth = () => Number(getCutoutFilter(image)!.querySelector('feImage')!.getAttribute('width'));
-        // The data is 4 pixels larger than the image on each side
+        const getX = () => Number(getCutoutFilter(image)!.querySelector('feImage')!.getAttribute('x'));
+        // The data is larger than the image by 4 of its 100 pixels on each side
         expect(getWidth()).toBeCloseTo(1.08 * 100 / 120);
+        expect(getX()).toBeCloseTo((10 - 0.04 * 100) / 120);
 
         image.style.width = '220px';
         await waitFor(() => Math.abs(getWidth() - 1.08 * 200 / 220) < 0.001);
+        expect(getX()).toBeCloseTo((10 - 0.04 * 200) / 220);
+        expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
+    });
+
+    it('should change an image with padding again after it was too small', async () => {
+        const image = addImage(product);
+        image.style.cssText = 'box-sizing: border-box; height: 100px; padding: 10px; width: 120px;';
+        createOrUpdateDynamicTheme({...theme, correctDiagrams: false}, null, false);
+        await waitForCutouts(image);
+        image.style.width = '40px';
+        await waitFor(() => !image.hasAttribute(CUTOUT_ATTR));
+        image.style.width = '120px';
+        await waitForCutouts(image);
         expect(image.hasAttribute(CUTOUT_ATTR)).toBe(true);
     });
 
