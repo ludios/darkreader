@@ -337,6 +337,14 @@ test('Ignores photos with a white sky', () => {
     expect(createLandscape(1).analyze()).not.toBeNull();
 });
 
+test('Finds an object with soft edges in two corners', () => {
+    const image = createImage((x, y) => {
+        const share = Math.min(1, Math.max(0, 24 - Math.abs(y - 0.8 * x)) / 20);
+        return [255 - 35 * share, 255 - 255 * share, 255 - 255 * share];
+    });
+    expect(image.getOpacity([90, 10], [50, 40], [10, 70])).toEqual([0, 255, 0]);
+});
+
 test('Ignores transparent images', () => {
     expect(createImage([255, 255, 255, 0]).fill(30, 20, 40, 40, RED).analyze()).toBeNull();
 });

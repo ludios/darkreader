@@ -21,6 +21,7 @@ const MIN_FILL_BORDER_PART = 0.5;
 const MIN_FLAT_BORDER_PART = 0.5;
 const MIN_FILL_PART = 0.04;
 const MIN_FILL_CORNERS_COUNT = 3;
+const MIN_EXACT_SIDE_PART = 0.3;
 const MIN_SHARP_EDGE_PART = 0.75;
 const MIN_SHARP_DIFFERENCE = 64;
 
@@ -1013,7 +1014,12 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);
     // A portrait on a light wall, or a photo with a white sky
     const corners = [border[0], border[1], border[2 * imageWidth - 2], border[2 * imageWidth - 1]];
-    if (corners.filter((i) => differences[i] <= MAX_FILL_DIFFERENCE).length < MIN_FILL_CORNERS_COUNT && sharpEdgePart < MIN_SHARP_EDGE_PART) {
+    const fillCornersCount = corners.filter((i) => differences[i] <= MAX_FILL_DIFFERENCE).length;
+    // Cables can cover the corners, but leave some of the fill at each side
+    const exactCounts = [0, 0, 0, 0];
+    border.forEach((i, n) => exactCounts[n % 2 + (n < 2 * imageWidth ? 0 : 2)] += Number(differences[i] <= MAX_EXACT_DIFFERENCE));
+    const isSurrounded = exactCounts.every((count, side) => count >= MIN_EXACT_SIDE_PART * (side < 2 ? imageWidth : imageHeight));
+    if (fillCornersCount < MIN_FILL_CORNERS_COUNT && !isSurrounded && sharpEdgePart < MIN_SHARP_EDGE_PART) {
         return null;
     }
 
