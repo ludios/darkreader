@@ -1334,7 +1334,9 @@ export function analyzeCutout(
     // The faint edges were those of a shadow. A mask is better than both ways
     if (isLight && !isWhite && !objectMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
         const details = analyzeCutout(imageData, imageWidth, imageHeight, undefined, false);
-        return details && {...details, isLight};
+        if (details) {
+            return {...details, isLight};
+        }
     }
     if (isLight) {
         addOutline(grid, border, opacity, (i) => !isBackground(i) && kinds[i] !== LABEL, (i) => states[i] !== OUTSIDE && shadows[i] === 0 && kinds[i] !== LABEL);

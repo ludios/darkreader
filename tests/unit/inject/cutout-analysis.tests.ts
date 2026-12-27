@@ -196,6 +196,14 @@ test('Draws no outline around the dark parts of a light object', () => {
     expect([getOpacity(303, 150), getOpacity(180, 250), getOpacity(216, 242)]).toEqual([255, 255, 0]);
 });
 
+test('Keeps the first result if there is no object without the rules for light ones', () => {
+    const image = createTestImage(analyzeCutout, 100, 100).fill(0, 0, 100, 100, WHITE);
+    // A pale face with ribs, in a thin frame with a gap
+    image.box(6, 6, 88, 88, 3, RED, [248, 248, 248]).fill(6, 50, 3, 9, WHITE);
+    image.fill(9, 9, 82, 82, (x, y) => x % 4 > 0 || y > 84 ? [252, 252, 252] : [248, 248, 248]);
+    expect(image.analyze()?.isLight).toBe(true);
+});
+
 test('Draws no outline around an object whose shadow has long edges', () => {
     const size = 400;
     const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
