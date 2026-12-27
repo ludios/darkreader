@@ -54,6 +54,12 @@ const MAX_FACE_OPEN_PART = 0.15;
 const MIN_STEPPED_FACE_PART = 0.1;
 const MIN_FACE_STEP_PART = 0.3;
 const MIN_EXACT_HOLE_PART = 0.4;
+
+const OUTLINE_RADIUS = 0.014;
+const MAX_OUTLINED_DIFFERENCE = 48;
+const MIN_OUTLINE_DENSITY = 0.2;
+const MAX_OUTLINED_HOLE_PART = 0.005;
+
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
@@ -912,6 +918,69 @@ function getOpacities(grid: Grid, isBackground: (i: number) => boolean, kinds: U
     return {opacity, sharpEdgePart: sharpCount / Math.max(1, ends[1])};
 }
 
+// Replaces each value with the sum of those in the square around it
+function sumAround(values: Int32Array, width: number, height: number, radius: number) {
+    const sumLines = (linesCount: number, lineStep: number, length: number, step: number) => {
+        const sums = new Int32Array(length + 1);
+        for (let line = 0; line < linesCount; line++) {
+            const start = line * lineStep;
+            for (let k = 0; k < length; k++) {
+                sums[k + 1] = sums[k] + values[start + k * step];
+            }
+            for (let k = 0; k < length; k++) {
+                values[start + k * step] = sums[Math.min(length, k + radius + 1)] - sums[Math.max(0, k - radius)];
+            }
+        }
+    };
+    sumLines(height, width, width, 1);
+    sumLines(width, 1, height, width);
+}
+
+// The edge of a white object is ragged where it hardly differs from the fill, and the fill can get into it.
+// A smooth outline around its white parts hides both, but doesn't change its dark edges
+function addOutline(grid: Grid, border: number[], opacity: Uint8Array, isObject: (i: number) => boolean, canCover: (i: number) => boolean) {
+    const {width, height, differences, unfilled, queue} = grid;
+    const pixelsCount = width * height;
+    const radius = Math.max(1, Math.round(OUTLINE_RADIUS * Math.sqrt(pixelsCount)));
+    const density = new Int32Array(pixelsCount);
+    for (const i of unfilled) {
+        density[i] = Number(differences[i] <= MAX_OUTLINED_DIFFERENCE && isObject(i));
+    }
+    // Twice, for round corners
+    sumAround(density, width, height, radius);
+    sumAround(density, width, height, radius);
+    const maxDensity = (2 * radius + 1) ** 4;
+    // 1 where the background is still visible, 2 where it's connected with the border
+    const background = new Uint8Array(pixelsCount);
+    for (let i = 0; i < pixelsCount; i++) {
+        if (canCover(i)) {
+            const coverage = 20 * (density[i] / maxDensity - MIN_OUTLINE_DENSITY) + 0.5;
+            opacity[i] = Math.max(opacity[i], 255 * Math.min(1, coverage));
+            background[i] = Number(opacity[i] < 128);
+        }
+    }
+
+    let count = 0;
+    for (const i of border) {
+        if (background[i] === 1) {
+            background[i] = 2;
+            queue[count++] = i;
+        }
+    }
+    spread(grid, background, count, 1, 2);
+    const enclosed: number[] = [];
+    for (let i = 0; i < pixelsCount; i++) {
+        if (background[i] === 1) {
+            enclosed.push(i);
+        }
+    }
+    forEachPiece(grid, enclosed, () => true, (pixels) => {
+        if (pixels.length <= MAX_OUTLINED_HOLE_PART * pixelsCount) {
+            pixels.forEach((i) => [i, i - 1, i + 1, i - width, i + width].filter(canCover).forEach((j) => opacity[j] = 255));
+        }
+    });
+}
+
 /**
  * Finds the object in an image that has a border of one color, e.g. a product on white, by filling the image
  * from its border. Returns null if there is no such border, or if the object would be hard to see on a dark
@@ -1032,6 +1101,10 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     const isSurrounded = exactCounts.every((count, side) => count >= MIN_EXACT_SIDE_PART * (side < 2 ? imageWidth : imageHeight));
     if (fillCornersCount < MIN_FILL_CORNERS_COUNT && !isSurrounded && sharpEdgePart < MIN_SHARP_EDGE_PART) {
         return null;
+    }
+
+    if (isLight) {
+        addOutline(grid, border, opacity, (i) => !isBackground(i) && kinds[i] !== LABEL, (i) => states[i] !== OUTSIDE && shadows[i] === 0 && kinds[i] !== LABEL);
     }
 
     const maxShade = Math.max(fill.r, fill.g, fill.b, 1);

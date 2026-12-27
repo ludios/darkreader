@@ -167,6 +167,24 @@ test('Keeps a pale face inside of a closed edge', () => {
     expect(shadow).toBeLessThan(20);
 });
 
+test('Draws a clean outline around a white object', () => {
+    const pale: Color = [235, 235, 235];
+    const image = createImage();
+    image.fill(20, 20, 50, 40, pale).fill(70, 20, 6, 40, RED);
+    // The fill got into it through a slit
+    image.fill(40, 20, 1, 12, WHITE).fill(38, 32, 5, 5, WHITE);
+    // A ragged edge
+    for (let y = 21; y < 59; y += 2) {
+        image.fill(20, y, 1, 1, WHITE);
+    }
+    expect(image.getOpacity([40, 24], [40, 34], [38, 32], [20, 40], [20, 41])).toEqual([255, 255, 255, 255, 255]);
+    // It's sharp, and only around the white parts
+    expect(image.getOpacity([17, 40], [17, 41], [75, 40], [77, 40])).toEqual([0, 0, 255, 0]);
+    // Larger parts of the background stay
+    image.fill(35, 32, 12, 12, WHITE);
+    expect(image.getOpacity([41, 38])).toEqual([0]);
+});
+
 test('Finds the background inside of a ring', () => {
     const image = createImage((x, y) => {
         const radius = Math.hypot(x - 50, y - 40);
