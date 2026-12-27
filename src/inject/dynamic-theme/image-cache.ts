@@ -12,7 +12,7 @@ let newAnalyses: Record<string, ImageAnalysis> = {};
 
 function canBeStored(key: string) {
     // There is no ID on a page that uses the API, or after the extension was updated
-    return key.startsWith('http') && Boolean(chrome.runtime?.id);
+    return key.startsWith('http') && Boolean(chrome.runtime?.id) && !chrome.extension?.inIncognitoContext;
 }
 
 // If an image was replaced by another one, reloading the page helps

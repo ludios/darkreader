@@ -278,9 +278,7 @@ export default class TabManager {
                     return true;
 
                 case MessageTypeCStoBG.WRITE_IMAGE_CACHE:
-                    if (!sender.tab?.incognito) {
-                        writeImageCache(message.data);
-                    }
+                    writeImageCache(message.data);
                     break;
 
                 case MessageTypeUItoBG.COLOR_SCHEME_CHANGE:
