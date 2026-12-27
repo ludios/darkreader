@@ -43,6 +43,7 @@ const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
 const MAX_HOLE_OUTLINE_PER_WIDTH = 3.5;
 const MIN_LARGE_HOLES_PART = 0.06;
+const MAX_HOLE_SHADE_RATIO = 10;
 
 const MAX_SHADOW_DIFFERENCE = 150;
 const MAX_REFLECTION_DIFFERENCE = 230;
@@ -240,6 +241,8 @@ interface Gap {
     islandsCount: number;
     // Its outline is long, both for its area and for its thickness
     isWinding: boolean;
+    // The shadow of the object in the hole
+    shade?: number[];
 }
 
 // Peels the piece like an onion. Its pixels must have the value 1, and get the value 2
@@ -551,7 +554,11 @@ function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, hole: Gap): Gap
     const offsets = [-1, 1, -width, width];
     const values = new Uint8Array(width * height);
     hole.pixels.forEach((i) => values[i] = 1);
-    const pixels = Int32Array.from([...hole.pixels, ...findShade(hole.pixels, values, REFLECTION)]);
+    // The bright spot on a white object is small next to its shading
+    const maxCount = MAX_HOLE_SHADE_RATIO * hole.pixels.length;
+    let count = 0;
+    const shade = findShade(hole.pixels, values, REFLECTION, () => ++count <= maxCount);
+    const pixels = Int32Array.from([...hole.pixels, ...shade]);
     let edgesCount = 0;
     let sharpCount = 0;
     for (const i of pixels) {
@@ -562,14 +569,17 @@ function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, hole: Gap): Gap
             }
         }
     }
-    return sharpCount >= MIN_SHARP_SHADE_EDGE_PART * edgesCount ? {...hole, thickness: getThickness(grid, values, pixels)} : null;
+    const isShadow = count > 0 && count <= maxCount && sharpCount >= MIN_SHARP_SHADE_EDGE_PART * edgesCount;
+    return isShadow ? {...hole, shade, thickness: getThickness(grid, values, pixels)} : null;
 }
 
 // Between the legs of a chair or inside of a handle, the background looks the same as around the object.
 // White parts of the object itself aren't as flat, have soft edges, are far from the background, or wind around text.
+// Returns the pixels of the shadows in the holes
 function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[], shadeFinder: ShadeFinder) {
     const {width, height, unfilled, queue} = grid;
     const offsets = [-1, 1, -width, width];
+    const shades: number[] = [];
     let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
             isFlat && exactPart >= 0.4 && islandsCount <= MAX_HOLE_ISLANDS_COUNT && !isWinding;
@@ -609,26 +619,29 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
                 }
             }
         }
-        const remaining = holes.filter(({pixels, thickness}) => {
+        const remaining = holes.filter(({pixels, thickness, shade}) => {
             const maxHoleDistance = getMaxDistance(thickness);
             if (!pixels.some((i) => distances[i] <= maxHoleDistance)) {
                 return true;
             }
             pixels.forEach((i) => states[i] = FILLED);
+            shade?.forEach((i) => shades.push(i));
             filledCount += pixels.length;
             return false;
         });
         isChanged = remaining.length < holes.length && remaining.length > 0;
         holes = remaining;
     }
+    return shades;
 }
 
 // Much of the outline of a shadow is next to the fill
-function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {averages, isGrainy, findShade}: ShadeFinder) {
+function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {averages, isGrainy, findShade}: ShadeFinder, holeShades: number[]) {
     const {width, height, differences, unfilled, queue} = grid;
     const offsets = [-1, 1, -width, width];
     // 3 in shadows, 1 and 2 where one could be
     const shadows = new Uint8Array(width * height);
+    holeShades.forEach((i) => shadows[i] = 3);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] === 3;
     const objectArea = unfilled.reduce((count, i) => count + Number(states[i] !== FILLED), 0);
 
@@ -711,7 +724,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
     };
 
     // A reflection can continue a shadow, but can also reach into the object, so looks for shadows first
-    const shadowPixels = findShades(outerPixels, SHADOW);
+    const shadowPixels = holeShades.concat(findShades(outerPixels.concat(holeShades), SHADOW));
     const around = outerPixels.concat(shadowPixels);
     const reflectionPixels = findShades(around, REFLECTION);
     // The side of an object can look like a reflection, but is often grainy, so looks again for the part without grain
@@ -859,8 +872,8 @@ export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, 
     }
     const {kinds, labelsCount} = objects;
     const shadeFinder = createShadeFinder(grid, states, kinds, fill);
-    fillHoles(grid, states, kinds, gaps, shadeFinder);
-    const shadows = findShadows(grid, states, kinds, shadeFinder);
+    const holeShades = fillHoles(grid, states, kinds, gaps, shadeFinder);
+    const shadows = findShadows(grid, states, kinds, shadeFinder, holeShades);
     const isBackground = (i: number) => states[i] === FILLED || shadows[i] > 0;
 
     let objectCount = 0;
