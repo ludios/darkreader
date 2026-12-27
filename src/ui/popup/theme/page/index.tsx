@@ -143,12 +143,14 @@ function ImagesGroup({theme, change}: ThemeGroupProps) {
                 onChange={(replaceImageBackgrounds) => change({replaceImageBackgrounds})}
             />
             {__CHROMIUM_MV3__ && theme.replaceImageBackgrounds ? (
-                <CheckButton
-                    checked={theme.refineImageCutouts}
-                    label="Precise edges of pale products"
-                    description="Find them with an AI model (430 MB, needs a fast graphics card)"
-                    onChange={(refineImageCutouts) => change({refineImageCutouts})}
-                />
+                <div class="theme-page__suboption">
+                    <CheckButton
+                        checked={theme.refineImageCutouts}
+                        label="Precise edges of pale products"
+                        description="Find them with an AI model (430 MB, needs a fast graphics card)"
+                        onChange={(refineImageCutouts) => change({refineImageCutouts})}
+                    />
+                </div>
             ) : null}
             <CheckButton
                 checked={theme.correctIconsAndBackdrops}
