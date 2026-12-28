@@ -9,6 +9,7 @@ White products on white (cables, mugs, chargers) get a rough white outline from 
 - If a larger version of an image replaces a small one, as on eBay, the edges from the model stay until the larger one is refined too. Otherwise the rough outline came back in between.
 - The model is BEN3 in ONNX Runtime Web. It's downloaded once (432 MB, checked with SHA-256) from its official repository, or from the user's mirror on ludios.org if that fails, and kept in the Cache API of the extension.
 - `applyObjectMask()` combines both: the model decides about edges, holes and shadows. It misses badges ("6 Pack"), discs behind products, text and glowing lights, so what it misses stays if it's colorful or full of edges, a separate object, a large even surface in a frame (a whiteboard), or if the mask cuts through a smooth surface. Where the analysis sees background, the model has to be sure (75% and more), or there is gray haze between thin prongs.
+- The mask is often unsure about the shiny sides of plugs, which got gray and black blotches. So a closed area with the color of the background stays or vanishes as a whole: it stays if its mask is at least 64 on average (`MIN_CLOSED_AREA_MASK`). Of 662 light images, 54 changed by more than 0.1%, nearly all photos for the better. A slot in a hang tab, a gap below a coil, a line drawing and some charts got worse.
 
 ## Traps
 
@@ -44,6 +45,7 @@ Compare all images before you change a rule: each looked good on those that it w
 - Keeping small even surfaces too: filled holes between the legs of chairs and in handles of mugs.
 - Using the model for all products: the others already have precise edges, and it misses more there (labels, text, black parts).
 - Soft edges for what the model has missed and the analysis keeps: looks the same.
+- For the blotches: a steeper curve for the mask (changed the edges in 640 of 662 images), keeping what is visible where the mask is unsure and flat (shadows on the floor came back as white patches), `keep()` for closed areas (it spreads by 8 pixels, which left white octagons in charts), and only treating areas as a whole of which 30% is unsure (left blotches).
 - Using the model only for images near the view: they are ready before one scrolls to them this way. After a jump, those in view wait for the ones before.
 - Running it in the page or in a worker of the page: every site would load it again, and pages can block it.
 - A frame in Firefox's background page, with the same messages as in Chrome: after its removal, the graphics memory stayed in use until the device was destroyed, and 1.2 GB of main memory for the 5 minutes that were measured. Loading the model also blocked the background page for 0.3 s.
