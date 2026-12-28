@@ -399,6 +399,23 @@ test('Makes narrow steep shadows transparent', () => {
     expect(getOpacity(200, 252)).toBeLessThan(60);
 });
 
+test('Makes a steep line in the middle of a shadow transparent', () => {
+    const size = 400;
+    const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
+    image.fill(100, 100, 200, 150, RED).fill(100, 250, 200, 40, (x, y) => {
+        const line = Math.abs(x - 200) < 50 ? Math.max(0, 36 - 9 * Math.abs(y - 269)) : 0;
+        const shade = 175 + 2 * (y - 250) - line;
+        return [shade, shade, shade];
+    });
+    const {opacity, width} = image.analyze()!;
+    const [object, shadow, line] = [200, 260, 271].map((y) => opacity[(y + CUTOUT_MARGIN) * width + 200 + CUTOUT_MARGIN]);
+    expect(object).toBe(255);
+    [shadow, line].forEach((value) => {
+        expect(value).toBeGreaterThan(0);
+        expect(value).toBeLessThan(100);
+    });
+});
+
 test('Keeps the white frame of a dark card', () => {
     const size = 400;
     const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);

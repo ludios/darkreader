@@ -820,6 +820,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         const outerPixels: number[] = [];
         let edgesCount = 0;
         let backgroundCount = 0;
+        let shadowCount = 0;
         let openCount = 0;
         // The edge of a light object is a thin pale line between the object and the fill
         let blockedCount = 0;
@@ -833,6 +834,7 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
                 if (isBackground(i + offset)) {
                     edgesCount++;
                     backgroundCount++;
+                    shadowCount += Number(shadows[i + offset] === 3);
                     // The edge of an object is a step, but a shadow begins softly
                     if (differences[i - offset] - differences[i + offset] < MIN_SHADE_EDGE_STEP) {
                         openCount++;
@@ -857,8 +859,9 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         }
         if (kind === STEEP_SHADOW) {
             const innerCount = edgesCount - backgroundCount;
+            // It can also be in the middle of a shadow that was found before.
             // The white frame of a dark card is a narrow strip too
-            return maxDifference >= MIN_STEEP_SHADOW_DARKNESS && innerCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
+            return maxDifference >= MIN_STEEP_SHADOW_DARKNESS && innerCount + shadowCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
                 sharpCount >= MIN_SHARP_SHADE_EDGE_PART * innerCount && darkCount >= MIN_STEEP_SHADOW_DARK_EDGE_PART * innerCount &&
                 pixels.length < MAX_STEEP_SHADOW_PART * objectArea && pixels.length <= MAX_STEEP_SHADOW_WIDTH * edgesCount;
         }
