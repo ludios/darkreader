@@ -308,6 +308,36 @@ test('Finds the background behind a steep shadow inside of a ring', () => {
     })).toEqual([255]);
 });
 
+test('Finds the background between two parts behind a shadow that gets lighter again', () => {
+    const size = 400;
+    const getOpacities = (points: Array<[x: number, y: number]>, getShade: (x: number, y: number) => number) => {
+        const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, (x, y) => {
+            const shade = getShade(x, y);
+            return [shade, shade, shade];
+        });
+        const {opacity, width} = image.analyze()!;
+        return points.map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+    };
+    // Two plugs below a cable
+    const isObject = (x: number, y: number) => x < 340 && y >= 40 && (y < 80 || (x >= 60 && y < 320 && (x < 160 || x >= 240)));
+    const [plug, inside, shadow, end] = getOpacities([[100, 200], [200, 100], [200, 225], [200, 285]], (x, y) => {
+        return isObject(x, y) ? 60 : x < 160 || x >= 240 ? 255 : 255 - Math.max(0, 25 - Math.floor(Math.abs(y - 225) / 4));
+    });
+    expect([plug, inside]).toEqual([255, 0]);
+    [shadow, end].forEach((opacity) => {
+        expect(opacity).toBeGreaterThan(0);
+        expect(opacity).toBeLessThan(50);
+    });
+    // The white tip of a plug has a thin gray outline
+    expect(getOpacities([[200, 120]], (x, y) => {
+        return isObject(x, y) && y < 180 ? 60 : x >= 160 && x < 240 && (y === 178 || y === 179) ? 248 : 255;
+    })).toEqual([255]);
+    // A white knob with soft edges on a dark object
+    expect(getOpacities([[200, 140]], (x, y) => {
+        return y >= 180 && y < 360 && x >= 60 && x < 340 ? 60 : 255 - 10 * Math.exp(-(((Math.hypot(x - 200, y - 140) - 60) / 15) ** 2));
+    })).toEqual([255]);
+});
+
 test('Finds the background in a wide hole with a long outline', () => {
     const getOpacityOfHole = (left: number) => {
         const image = createImage();
