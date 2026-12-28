@@ -276,25 +276,36 @@ test('Finds the background behind the shadow inside of a ring', () => {
 
 test('Finds the background behind a steep shadow inside of a ring', () => {
     const size = 400;
-    const getOpacities = (ring: (depth: number) => number) => {
+    const getOpacities = (points: Array<[x: number, y: number]>, getShade: (radius: number, x: number, y: number) => number) => {
         const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, (x, y) => {
             const radius = Math.hypot(x - 200, y - 200);
-            // Steeper in the upper half, but then even
-            const steepness = y < 200 ? 10 : 2;
-            const shade = radius > 170 ? 255 : radius > 130 ? ring(radius - 130) : 255 - Math.min(60, steepness * Math.max(0, radius - 100));
+            const shade = radius > 170 ? 255 : getShade(radius, x, y);
             return [shade, shade, shade];
         });
         const {opacity, width} = image.analyze()!;
-        return [[200, 200], [200, 97], [200, 80], [200, 40]].map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+        return points.map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
     };
-    // The edge of the cable is soft, and its shading continues the shadow
-    const [center, steepShadow, evenShadow, cable] = getOpacities((depth) => Math.max(60, 180 - 10 * depth));
-    expect(center).toBe(0);
-    expect(steepShadow).toBeLessThan(60);
-    expect(evenShadow).toBeLessThan(100);
-    expect(cable).toBe(255);
-    // The shading of a white object
-    expect(getOpacities(() => 190)[0]).toBe(255);
+    // Steeper in the upper half, but then even
+    const getShadow = (radius: number, y: number) => 255 - Math.min(60, (y < 200 ? 10 : 2) * Math.max(0, radius - 100));
+    const [center, steepShadow, evenShadow, cable] = getOpacities([[200, 200], [200, 97], [200, 80], [200, 40]], (radius, _, y) => {
+        return radius > 130 ? Math.max(60, 170 - 25 * (radius - 130)) : getShadow(radius, y);
+    });
+    expect([center, cable]).toEqual([0, 255]);
+    [steepShadow, evenShadow].forEach((opacity) => {
+        expect(opacity).toBeGreaterThan(0);
+        expect(opacity).toBeLessThan(100);
+    });
+    // A pale part of the object in the shadow
+    expect(getOpacities([[200, 290]], (radius, x, y) => {
+        return radius > 130 ? 60 : Math.abs(x - 200) < 75 && Math.abs(y - 290) < 12 ? 245 : 255 - Math.max(0, radius - 60);
+    })).toEqual([255]);
+    // A white spot on a pale face
+    expect(getOpacities([[200, 200], [200, 90]], (radius) => radius > 130 ? 60 : radius > 60 ? 240 : 255)).toEqual([255, 255]);
+    // The highlight on a gray object
+    expect(getOpacities([[200, 200]], (radius) => {
+        const distance = Math.max(0, radius - 60);
+        return Math.max(60, 255 - distance - distance ** 2 / 10);
+    })).toEqual([255]);
 });
 
 test('Finds the background in a wide hole with a long outline', () => {

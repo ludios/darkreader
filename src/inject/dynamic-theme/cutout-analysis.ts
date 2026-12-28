@@ -103,6 +103,7 @@ const MIN_OPEN_SHADOW_PART = 0.4;
 const SHARP_SHADE_EDGE_WEIGHT = 0.35;
 const MIN_SIDE_SHADOW_DIFFERENCE = 20;
 const MIN_SHARP_SHADE_EDGE_PART = 0.8;
+const MIN_STEEP_HOLE_SHARP_EDGE_PART = 0.4;
 const MIN_SHADE_EDGE_STEP = 16;
 const MIN_STEEP_SHADOW_OPEN_PART = 0.1;
 const MIN_STEEP_SHADOW_DARK_EDGE_PART = 0.6;
@@ -541,11 +542,13 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
 const SHADOW = 0;
 // Can have any color, and gets steeper towards the object
 const REFLECTION = 1;
+// In a hole, a shadow can have steep parts, but still only gets darker
+const HOLE_SHADOW = 2;
 // Between a shadow and the object, it can be lighter again
-const REMAINDER = 2;
+const REMAINDER = 3;
 // A narrow strip beside something much darker, e.g. below a cable. It can begin and end sharply
-const STEEP_SHADOW = 3;
-type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof REMAINDER | typeof STEEP_SHADOW;
+const STEEP_SHADOW = 4;
+type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof HOLE_SHADOW | typeof REMAINDER | typeof STEEP_SHADOW;
 
 // A shade is a gradient that begins at the fill and gets darker towards the object
 function createShadeFinder({width, height, data, differences}: Grid, states: Uint8Array, kinds: Uint8Array, fill: RGBA) {
@@ -599,7 +602,7 @@ function createShadeFinder({width, height, data, differences}: Grid, states: Uin
     const findShade = (around: ArrayLike<number>, values: Uint8Array, kind: ShadeKind, canContain?: (i: number) => boolean) => {
         const maxDifference = kind === REFLECTION ? MAX_REFLECTION_DIFFERENCE : MAX_SHADOW_DIFFERENCE;
         const slope = kind === REFLECTION ? MAX_REFLECTION_SLOPE : 0;
-        const maxStep = kind === STEEP_SHADOW ? MAX_STEEP_SHADOW_STEP : maxShadowStep;
+        const maxStep = kind === HOLE_SHADOW || kind === STEEP_SHADOW ? MAX_STEEP_SHADOW_STEP : maxShadowStep;
         const pixels: number[] = [];
         // Visits light pixels first, so that a shade only gets darker on the way from the fill
         const visitAround = (i: number, average: number) => {
@@ -709,14 +712,14 @@ function findFaces(grid: Grid, border: number[], states: Uint8Array) {
 }
 
 // If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp
-function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, values: Uint8Array, hole: Gap, kind: ShadeKind): Gap | null {
+function measureShadedHole(grid: Grid, shadeFinder: ShadeFinder, values: Uint8Array, hole: Gap, kind: ShadeKind = REFLECTION): Gap | null {
     const {width} = grid;
     const offsets = [-1, 1, -width, width];
     hole.pixels.forEach((i) => values[i] = 1);
     // The bright spot on a white object is small next to its shading
     const maxCount = MAX_HOLE_SHADE_RATIO * hole.pixels.length;
     let count = 0;
-    const shade = findShade(hole.pixels, values, kind, () => ++count <= maxCount);
+    const shade = shadeFinder.findShade(hole.pixels, values, kind, () => ++count <= maxCount);
     const pixels = Int32Array.from([...hole.pixels, ...shade]);
     let edgesCount = 0;
     let sharpCount = 0;
@@ -728,10 +731,16 @@ function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, values: Uint8Ar
             }
         }
     }
-    const isShadow = count > 0 && count <= maxCount && sharpCount >= MIN_SHARP_SHADE_EDGE_PART * edgesCount;
-    const thickness = getThickness(grid, values, pixels);
+    const sharpPart = count > 0 && count <= maxCount ? sharpCount / edgesCount : 0;
+    const isShadow = sharpPart >= MIN_SHARP_SHADE_EDGE_PART;
+    const thickness = isShadow ? getThickness(grid, values, pixels) : 0;
     pixels.forEach((i) => values[i] = 0);
-    return isShadow ? {...hole, shade, thickness} : null;
+    if (isShadow) {
+        return {...hole, shade, thickness};
+    }
+    // The search can go around a steep part of a shadow, or into the shading of a dark object, but still finds many
+    // sharp edges. The highlight on an object has none
+    return kind === REFLECTION && sharpPart >= MIN_STEEP_HOLE_SHARP_EDGE_PART ? measureShadedHole(grid, shadeFinder, values, hole, HOLE_SHADOW) : null;
 }
 
 // Between the legs of a chair or inside of a handle, the background looks the same as around the object.
@@ -742,13 +751,10 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     const offsets = [-1, 1, -width, width];
     const shades: number[] = [];
     const values = new Uint8Array(width * height);
-    // A shadow can be too steep for the first search, or continue in the shading of a dark object. The second one goes
-    // through the steep parts, but only gets as dark as a shadow
-    const measureShaded = (gap: Gap) => measureShadedHole(grid, shadeFinder, values, gap, REFLECTION) ?? measureShadedHole(grid, shadeFinder, values, gap, STEEP_SHADOW);
     let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding, isWide}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
             isFlat && exactPart >= MIN_EXACT_HOLE_PART && islandsCount <= MAX_HOLE_ISLANDS_COUNT && (!isWinding || isWide);
-    }).map((gap) => gap.hasSharpEdges ? gap : measureShaded(gap)).filter((gap) => gap != null);
+    }).map((gap) => gap.hasSharpEdges ? gap : measureShadedHole(grid, shadeFinder, values, gap)).filter((gap) => gap != null);
 
     // A hole can be behind another one
     let filledCount = 0;
