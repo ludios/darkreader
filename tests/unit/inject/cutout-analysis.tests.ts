@@ -131,6 +131,28 @@ test('Keeps the light side of a white cable', () => {
     expect(image.getOpacity([55, 25], [55, 33], [55, 40])).toEqual([0, 0, 255]);
 });
 
+test('Keeps the shiny side of a plug and the strands of a white cable', () => {
+    const side: Color = [225, 225, 225];
+    const metal: Color = [90, 90, 90];
+    const image = createImage();
+    image.fill(10, 20, 60, 40, side).box(70, 33, 16, 14, 2, metal, WHITE).fill(20, 23, 40, 6, WHITE);
+    expect(image.getOpacity([5, 40], [78, 40], [40, 26], [40, 50])).toEqual([0, 255, 255, 255]);
+    // The plug can be slanted
+    image.fill(70, 33, 16, 14, WHITE).fill(66, 26, 34, 28, (x, y) => {
+        const distance = Math.max(Math.abs(x - 80 + (y - 40) / 2) - 6, Math.abs(y - 40) - 5);
+        return x < 70 ? side : distance > 2 ? WHITE : distance > 0 ? metal : WHITE;
+    });
+    expect(image.getOpacity([80, 40], [95, 40])).toEqual([255, 0]);
+    // The hole of a handle has pale edges or is round
+    image.fill(70, 20, 30, 40, WHITE).box(70, 33, 16, 14, 2, side, WHITE);
+    expect(image.getOpacity([78, 40])).toEqual([0]);
+    image.fill(70, 20, 30, 40, (x, y) => {
+        const distance = Math.hypot(x - 78, y - 40);
+        return distance > 8 || distance < 6 ? WHITE : metal;
+    });
+    expect(image.getOpacity([78, 40])).toEqual([0]);
+});
+
 test('Fills narrow gaps in white objects', () => {
     const side: Color = [225, 225, 225];
     const gap: Color = [250, 250, 250];

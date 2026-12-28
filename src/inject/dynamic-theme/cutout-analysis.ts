@@ -62,6 +62,10 @@ const MAX_FACE_OPEN_PART = 0.15;
 const MIN_STEPPED_FACE_PART = 0.1;
 const MIN_FACE_STEP_PART = 0.3;
 const MIN_EXACT_HOLE_PART = 0.4;
+const MIN_LIGHT_OBJECT_HOLE_THICKNESS = 5;
+const MAX_PLUG_PART = 0.015;
+const MIN_PLUG_EDGE_DIFFERENCE = 100;
+const MIN_PLUG_CORNERS_AREA = 0.8;
 
 const OUTLINE_RADIUS = 0.014;
 const MAX_OUTLINED_DIFFERENCE = 48;
@@ -308,6 +312,7 @@ interface Gap {
     // Which part has the exact color of the fill, except at its edges
     exactPart: number;
     hasSharpEdges: boolean;
+    hasDarkEdges: boolean;
     isFlat: boolean;
     islandsCount: number;
     // Its outline is long, both for its area and for its thickness
@@ -420,12 +425,40 @@ function measureGap(grid: Grid, states: Uint8Array, values: Uint8Array, pixels: 
         rimPart: rimCount / edgesCount,
         exactPart: exactCount / Math.max(1, notEdgeCount),
         hasSharpEdges: getQuantile(0.1) >= 8 && getQuantile(0.25) >= 12 && getQuantile(0.5) >= 18,
+        hasDarkEdges: getQuantile(0.9) >= MIN_PLUG_EDGE_DIFFERENCE,
         isFlat: innerCount < 9 || maxCount >= 0.8 * innerCount,
         islandsCount: 1 - balance,
         isWinding: edgesCount ** 2 > MAX_HOLE_OUTLINE_PER_AREA * pixels.length && edgesCount * thickness > MAX_HOLE_OUTLINE_PER_WIDTH * pixels.length,
         isWide: thickness >= MIN_WIDE_HOLE_THICKNESS * Math.sqrt(width * height) && maxCount >= MIN_WIDE_HOLE_FLAT_PART * innerCount &&
             edgesCount ** 2 <= MAX_WIDE_HOLE_OUTLINE_PER_AREA * pixels.length,
     };
+}
+
+// The shiny side of a plug can be as white as the background. It's small, has dark edges, and nearly fills the area
+// between its four corners. The inside of a handle or a loop of cable is round
+function isPlug({width, height}: Grid, {pixels, hasDarkEdges}: Gap) {
+    if (!hasDarkEdges || pixels.length > MAX_PLUG_PART * width * height) {
+        return false;
+    }
+    const findFarthest = (getDistance: (x: number, y: number) => number) => {
+        let farthest = [0, 0, -Infinity];
+        for (const i of pixels) {
+            const x = i % width;
+            const y = Math.floor(i / width);
+            const distance = getDistance(x, y);
+            if (distance > farthest[2]) {
+                farthest = [x, y, distance];
+            }
+        }
+        return farthest;
+    };
+    const findFarthestFrom = (x0: number, y0: number) => findFarthest((x, y) => (x - x0) ** 2 + (y - y0) ** 2);
+    // The longer diagonal, and the corners on both sides of it
+    const [x1, y1] = findFarthestFrom(pixels[0] % width, Math.floor(pixels[0] / width));
+    const [x2, y2] = findFarthestFrom(x1, y1);
+    const getArea = (x: number, y: number) => ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / 2;
+    const cornersArea = findFarthest(getArea)[2] + findFarthest((x, y) => -getArea(x, y))[2];
+    return cornersArea >= MIN_PLUG_CORNERS_AREA * pixels.length && cornersArea <= pixels.length;
 }
 
 const PLAIN = 0;
@@ -1292,8 +1325,12 @@ export function analyzeCutout(
     }
     const isWhite = isWhiteObject(grid);
     const isLight = isWhite || (canBeLight && isLightObject(grid, states));
-    // A pale part of a white object looks like a hole, but its color isn't exact
-    const getExactPart = (pixels: Int32Array) => pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0) / pixels.length;
+    // A pale part of a white object looks like a hole, but its color isn't exact. The light side of a cable can be
+    // exact, but is narrow
+    const canHaveHole = (gap: Gap) => {
+        const exactCount = gap.pixels.reduce((count, i) => count + Number(differences[i] <= MAX_EXACT_DIFFERENCE), 0);
+        return gap.thickness >= MIN_LIGHT_OBJECT_HOLE_THICKNESS && exactCount >= MIN_EXACT_HOLE_PART * gap.pixels.length && !isPlug(grid, gap);
+    };
     const gaps: Gap[] = [];
     const openPixels: number[] = [];
     const values = new Uint8Array(pixelsCount);
@@ -1304,7 +1341,7 @@ export function analyzeCutout(
         const isNarrow = thickness <= MAX_NARROW_GAP_THICKNESS && !(isLight && rimPart >= MIN_RIM_PART);
         if (openPart > 0 && (isNarrow || exactPart >= 0.6 || openPart >= 0.3)) {
             pixels.forEach((i) => openPixels.push(i));
-        } else if (pixels.length >= MIN_HOLE_AREA && (!isLight || getExactPart(pixels) >= MIN_EXACT_HOLE_PART)) {
+        } else if (pixels.length >= MIN_HOLE_AREA && (!isLight || canHaveHole(gap))) {
             gaps.push({...gap, pixels: pixels.slice()});
         }
     });
