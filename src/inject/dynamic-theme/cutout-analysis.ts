@@ -66,6 +66,7 @@ const MIN_LIGHT_OBJECT_HOLE_THICKNESS = 5;
 const MAX_PLUG_PART = 0.015;
 const MIN_PLUG_EDGE_DIFFERENCE = 100;
 const MIN_PLUG_CORNERS_AREA = 0.8;
+const MIN_PLUG_CORNER_AREA = 0.2;
 
 const OUTLINE_RADIUS = 0.014;
 const MAX_OUTLINED_DIFFERENCE = 48;
@@ -461,8 +462,11 @@ function isPlug({width, height}: Grid, {pixels, hasDarkEdges}: Gap) {
         [x2, y2] = findFarthest((x, y) => (x - x1) ** 2 + (y - y1) ** 2);
     }
     const getArea = (x: number, y: number) => ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / 2;
-    const cornersArea = findFarthest(getArea)[2] + findFarthest((x, y) => -getArea(x, y))[2];
-    return cornersArea >= MIN_PLUG_CORNERS_AREA * pixels.length && cornersArea <= pixels.length;
+    const areas = [findFarthest(getArea)[2], findFarthest((x, y) => -getArea(x, y))[2]];
+    const cornersArea = areas[0] + areas[1];
+    // The gap between two parts that cross is a triangle
+    return Math.min(...areas) >= MIN_PLUG_CORNER_AREA * pixels.length &&
+        cornersArea >= MIN_PLUG_CORNERS_AREA * pixels.length && cornersArea <= pixels.length;
 }
 
 const PLAIN = 0;

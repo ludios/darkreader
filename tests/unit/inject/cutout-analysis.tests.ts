@@ -143,7 +143,7 @@ test('Keeps the shiny side of a plug and the strands of a white cable', () => {
         return x < 70 ? side : distance > 2 ? WHITE : distance > 0 ? metal : WHITE;
     });
     expect(image.getOpacity([80, 40], [95, 40])).toEqual([255, 0]);
-    // The hole of a handle has pale edges or is round
+    // The hole of a handle has pale edges, is round or has three corners
     image.fill(70, 20, 30, 40, WHITE).box(70, 33, 16, 14, 2, side, WHITE);
     expect(image.getOpacity([78, 40])).toEqual([0]);
     image.fill(70, 20, 30, 40, (x, y) => {
@@ -151,6 +151,11 @@ test('Keeps the shiny side of a plug and the strands of a white cable', () => {
         return distance > 8 || distance < 6 ? WHITE : metal;
     });
     expect(image.getOpacity([78, 40])).toEqual([0]);
+    image.fill(70, 20, 30, 40, WHITE).fill(64, 30, 26, 26, (x, y) => {
+        const distance = Math.max(68 - x, 34 - y, (x + y - 117) / 1.4);
+        return distance > 2 ? (x < 70 ? side : WHITE) : distance > 0 ? metal : WHITE;
+    });
+    expect(image.getOpacity([72, 38], [66, 38])).toEqual([0, 255]);
 });
 
 test('Fills narrow gaps in white objects', () => {
