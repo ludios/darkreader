@@ -4,4 +4,5 @@
 src/config/*.json text eol=crlf
 
 *.png binary
+*.webp binary
 *.ttf binary
