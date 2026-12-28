@@ -1358,6 +1358,12 @@ export function analyzeCutout(
     }
 
     const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);
+    // Specks beside a dark edge look like the rim of a pale object
+    forEachPiece(grid, grid.unfilled, (i) => opacity[i] >= 128, (pixels) => {
+        if (pixels.length < MAX_SPECK_PART * pixelsCount && pixels.every((i) => differences[i] < MIN_LABEL_DIFFERENCE)) {
+            pixels.forEach((i) => opacity[i] = 0);
+        }
+    });
     // A photo with white corners
     if (isDoubtful && sharpEdgePart < (isFlat ? MIN_TIGHT_SHARP_EDGE_PART : MIN_SHARP_EDGE_PART)) {
         return null;
