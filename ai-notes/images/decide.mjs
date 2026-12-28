@@ -1,6 +1,6 @@
 // Runs analyzeInk() and analyzeCutout() of the working tree on the corpus. Prints how many images would be
 // changed, how many of them are inverted by a site fix, what differs from the previous run, and which ones aren't
-// as `expected` in images.json; writes CORPUS_DIR/decisions.json.
+// as `expected` in images.json, or hide less than `minHiddenPart`; writes CORPUS_DIR/decisions.json.
 //
 //   node decide.mjs CORPUS_DIR    (about 20 seconds for 3000 images)
 import fs from 'node:fs';
@@ -98,6 +98,6 @@ if (previous.size > 0) {
     console.log(`changed since the previous run: ${changed.length}`);
     changed.forEach((image) => console.log(`    ${image.file}: ${previous.get(image.file)} -> ${describe(image)}`));
 }
-const wrong = results.filter(({expected, decision}) => expected && expected !== decision);
-wrong.forEach(({file, expected, decision}) => console.log(`WRONG: ${file} should be "${expected}", but is "${decision}"`));
+const wrong = results.filter(({expected, decision, minHiddenPart = 0, hiddenPart}) => (expected && expected !== decision) || hiddenPart < minHiddenPart);
+wrong.forEach((image) => console.log(`WRONG: ${image.file} should be "${image.expected}"${image.minHiddenPart ? ` of at least ${100 * image.minHiddenPart}%` : ''}, but is "${describe(image)}"`));
 process.exit(Number(wrong.length > 0));
