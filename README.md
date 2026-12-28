@@ -14,9 +14,21 @@ A personal fork of [Dark Reader](https://github.com/darkreader/darkreader) with 
         <td><img src="docs/logos-before.png" alt="Logos whose black text is barely visible on the dark page"></td>
         <td><img src="docs/logos-after.png" alt="The same logos with light text. A dark blue letter is light blue"></td>
     </tr>
+    <tr>
+        <td><img src="docs/computer-parts-before.webp" alt="Photos of cables, routers and circuit boards. Each is a white box on the dark page"></td>
+        <td><img src="docs/computer-parts-after.webp" alt="The same photos without the white boxes"></td>
+    </tr>
+    <tr>
+        <td><img src="docs/gamecube-before.webp" alt="A purple game console and its controller in a large white box on the dark page"></td>
+        <td><img src="docs/gamecube-after.webp" alt="The same photo without the white, also inside the loops of the cables. The white parts of the console are still white"></td>
+    </tr>
+    <tr>
+        <td><img src="docs/super-nintendo-before.webp" alt="A light gray game console, its controller, and a power supply with a black caption, each in a white box"></td>
+        <td><img src="docs/super-nintendo-after.webp" alt="The same photos without the white boxes. The caption is light"></td>
+    </tr>
 </table>
 
-From [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree) (trees by Nomen4Omen, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), [Parsing Protobuf at 2+GB/s](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html) by Josh Haberman, and [SVG logos of companies](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_companies) (the page of each file has its license).
+From [Red–black tree](https://en.wikipedia.org/wiki/Red%E2%80%93black_tree) (trees by Nomen4Omen, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)), [Parsing Protobuf at 2+GB/s](https://blog.reverberate.org/2021/04/21/musttail-efficient-interpreters.html) by Josh Haberman, and [SVG logos of companies](https://commons.wikimedia.org/wiki/Category:SVG_logos_of_companies) (the page of each file has its license). The photos of [computer parts](https://commons.wikimedia.org/wiki/User:Evan-Amos/Everyday), the [GameCube](https://commons.wikimedia.org/wiki/User:Evan-Amos/VOGM/GameCube) and the [Super NES](https://commons.wikimedia.org/wiki/User:Evan-Amos/VOGM/SNES101) are by Evan-Amos, and in the public domain except the [motherboard](https://commons.wikimedia.org/wiki/File:A790GXH-128M-Motherboard.jpg) ([CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)).
 
 Images:
 
