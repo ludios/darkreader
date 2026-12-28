@@ -108,6 +108,7 @@ const MIN_SHADE_EDGE_STEP = 16;
 const MIN_STEEP_SHADOW_OPEN_PART = 0.1;
 const MIN_STEEP_SHADOW_DARK_EDGE_PART = 0.6;
 const MIN_STEEP_SHADOW_DARKNESS = 24;
+const MIN_SURROUNDING_SHADOW_PART = 0.5;
 const MAX_STEEP_SHADOW_PART = 0.15;
 const MAX_STEEP_SHADOW_WIDTH = 4;
 
@@ -546,7 +547,8 @@ const REFLECTION = 1;
 const HOLE_SHADOW = 2;
 // Between a shadow and the object, it can be lighter again
 const REMAINDER = 3;
-// A narrow strip beside something much darker, e.g. below a cable. It can begin and end sharply
+// A narrow strip beside something much darker, e.g. below a cable, or in the middle of another shade. It can begin and
+// end sharply
 const STEEP_SHADOW = 4;
 type ShadeKind = typeof SHADOW | typeof REFLECTION | typeof HOLE_SHADOW | typeof REMAINDER | typeof STEEP_SHADOW;
 
@@ -859,9 +861,10 @@ function findShadows(grid: Grid, states: Uint8Array, kinds: Uint8Array, {average
         }
         if (kind === STEEP_SHADOW) {
             const innerCount = edgesCount - backgroundCount;
-            // It can also be in the middle of a shadow that was found before.
+            // A string can begin in a shadow and continue on the fill
+            const canBeShadow = innerCount > 0 || shadowCount >= MIN_SURROUNDING_SHADOW_PART * edgesCount;
             // The white frame of a dark card is a narrow strip too
-            return maxDifference >= MIN_STEEP_SHADOW_DARKNESS && innerCount + shadowCount > 0 && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
+            return maxDifference >= MIN_STEEP_SHADOW_DARKNESS && canBeShadow && backgroundCount >= MIN_OPEN_SHADOW_PART * edgesCount && openCount >= MIN_STEEP_SHADOW_OPEN_PART * edgesCount &&
                 sharpCount >= MIN_SHARP_SHADE_EDGE_PART * innerCount && darkCount >= MIN_STEEP_SHADOW_DARK_EDGE_PART * innerCount &&
                 pixels.length < MAX_STEEP_SHADOW_PART * objectArea && pixels.length <= MAX_STEEP_SHADOW_WIDTH * edgesCount;
         }

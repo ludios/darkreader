@@ -399,7 +399,7 @@ test('Makes narrow steep shadows transparent', () => {
     expect(getOpacity(200, 252)).toBeLessThan(60);
 });
 
-test('Makes a steep line in the middle of a shadow transparent', () => {
+test('Makes a steep line in the middle of a shadow transparent, but not a string that only touches it', () => {
     const size = 400;
     const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, WHITE);
     image.fill(100, 100, 200, 150, RED).fill(100, 250, 200, 40, (x, y) => {
@@ -407,9 +407,11 @@ test('Makes a steep line in the middle of a shadow transparent', () => {
         const shade = 175 + 2 * (y - 250) - line;
         return [shade, shade, shade];
     });
+    image.fill(280, 256, 1, 120, [165, 165, 165]);
     const {opacity, width} = image.analyze()!;
-    const [object, shadow, line] = [200, 260, 271].map((y) => opacity[(y + CUTOUT_MARGIN) * width + 200 + CUTOUT_MARGIN]);
-    expect(object).toBe(255);
+    const getOpacity = (x: number, y: number) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN];
+    const [object, shadow, line] = [200, 260, 271].map((y) => getOpacity(200, y));
+    expect([object, getOpacity(280, 330)]).toEqual([255, 255]);
     [shadow, line].forEach((value) => {
         expect(value).toBeGreaterThan(0);
         expect(value).toBeLessThan(100);
