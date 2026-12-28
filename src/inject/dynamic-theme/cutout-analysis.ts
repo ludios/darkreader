@@ -460,8 +460,13 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             maxDifference = Math.max(maxDifference, differences[i]);
         }
         if (maxDifference < MIN_SHARP_DIFFERENCE) {
-            // Compression leaves specks around the object
-            if (pixels.length < MAX_SPECK_PART * pixelsCount) {
+            // Compression leaves specks around the object. The margin repeats those at the border
+            const isInImage = (i: number) => {
+                const x = i % width;
+                const y = Math.floor(i / width);
+                return Math.min(x, width - 1 - x, y, height - 1 - y) >= CUTOUT_MARGIN;
+            };
+            if (pixels.filter(isInImage).length < MAX_SPECK_PART * pixelsCount) {
                 pixels.forEach((i) => states[i] = FILLED);
             }
             return;

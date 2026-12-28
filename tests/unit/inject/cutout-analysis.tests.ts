@@ -46,6 +46,13 @@ test('Finds an object on a slightly noisy color', () => {
     expect(image.getOpacity([0, 0], [10, 10], [50, 40], [80, 70])).toEqual([0, 0, 255, 0]);
 });
 
+test('Ignores specks at the border of the image', () => {
+    const speck: Color = [225, 225, 225];
+    const image = createImage();
+    image.fill(30, 20, 40, 40, RED).fill(0, 0, 2, 2, speck).fill(50, 79, 4, 1, speck).fill(90, 36, 10, 10, speck);
+    expect(image.getOpacity([0, 0], [51, 79], [96, 41])).toEqual([0, 0, 255]);
+});
+
 test('Finds an object between corners with noise', () => {
     const image = createImage((x, y) => {
         const shade = Math.min(x, WIDTH - 1 - x) + Math.min(y, HEIGHT - 1 - y) < 4 ? 249 : 255;
