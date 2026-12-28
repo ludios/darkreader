@@ -83,6 +83,7 @@ const MIN_SURFACE_PART = 0.05;
 const MAX_SURFACE_SHADE_RANGE = 8;
 const MAX_SMOOTH_RANGE = 4;
 const MIN_SMOOTH_CUT_PART = 0.15;
+const MIN_CLOSED_AREA_MASK = 64;
 
 const MAX_HOLE_ISLANDS_COUNT = 1;
 const MAX_HOLE_OUTLINE_PER_AREA = 74;
@@ -1268,6 +1269,18 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
             opacity[i] = Math.min(255, Math.max(0, opacity[i] < 128 ? 4 * mask[i] - 765 : 2 * mask[i] - 128));
         }
     }
+
+    // A closed area with the color of the fill is either a hole or a shiny part of the object, but the model is often
+    // only sure about some of it. In holes, it rarely sees anything
+    const isUnfilled = new Uint8Array(pixelsCount);
+    grid.unfilled.forEach((i) => isUnfilled[i] = 1);
+    forEachPiece(grid, grid.unfilled, (i) => differences[i] <= MAX_FILL_DIFFERENCE && !isLabel(i), (pixels) => {
+        const sum = pixels.reduce((total, i) => total + mask[i], 0);
+        const isClosed = pixels.every((i) => neighbors.every((offset) => isUnfilled[i + offset]));
+        if (pixels.length >= MIN_HOLE_AREA && isClosed && sum >= MIN_CLOSED_AREA_MASK * pixels.length) {
+            pixels.forEach((i) => [i, ...neighbors.map((offset) => i + offset)].filter((j) => !isLabel(j)).forEach((j) => opacity[j] = 255));
+        }
+    });
 }
 
 /**

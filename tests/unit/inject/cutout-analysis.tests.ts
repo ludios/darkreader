@@ -855,6 +855,16 @@ describe('With the mask of a model', () => {
         expect(getHoleOpacity(20, [244, 244, 244], [244, 244, 244])).toBe(255);
     });
 
+    test('Keeps or hides closed areas as a whole', () => {
+        const drawing: Drawing = [[20, 20, 160, 160, PALE], [80, 80, 40, 40, WHITE]];
+        const getOpacity = (foundHeight: number) => {
+            const found: Rect[] = [[20, 20, 160, 60 + foundHeight], [20, 80, 60, 40], [120, 80, 60, 40], [20, 120, 160, 60]];
+            return analyze(drawing, found).getOpacity([50, 100], [100, 85], [100, 115]);
+        };
+        expect(getOpacity(0)).toEqual([255, 0, 0]);
+        expect(getOpacity(15)).toEqual([255, 255, 255]);
+    });
+
     test('Finds thin objects that look like text', () => {
         const drawScrew = (_: number, y: number): Color => y % 4 === 0 ? [90, 90, 90] : [200, 200, 200];
         const drawing: Drawing = [[20, 20, 120, 160, PALE], [160, 80, 4, 40, drawScrew]];
