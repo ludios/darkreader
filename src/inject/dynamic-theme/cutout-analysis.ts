@@ -709,14 +709,14 @@ function findFaces(grid: Grid, border: number[], states: Uint8Array) {
 }
 
 // If the object casts a shadow into the hole, looks at the edges behind the shadow. Returns null if they aren't sharp
-function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, values: Uint8Array, hole: Gap): Gap | null {
+function measureShadedHole(grid: Grid, {findShade}: ShadeFinder, values: Uint8Array, hole: Gap, kind: ShadeKind): Gap | null {
     const {width} = grid;
     const offsets = [-1, 1, -width, width];
     hole.pixels.forEach((i) => values[i] = 1);
     // The bright spot on a white object is small next to its shading
     const maxCount = MAX_HOLE_SHADE_RATIO * hole.pixels.length;
     let count = 0;
-    const shade = findShade(hole.pixels, values, REFLECTION, () => ++count <= maxCount);
+    const shade = findShade(hole.pixels, values, kind, () => ++count <= maxCount);
     const pixels = Int32Array.from([...hole.pixels, ...shade]);
     let edgesCount = 0;
     let sharpCount = 0;
@@ -742,10 +742,13 @@ function fillHoles(grid: Grid, states: Uint8Array, kinds: Uint8Array, gaps: Gap[
     const offsets = [-1, 1, -width, width];
     const shades: number[] = [];
     const values = new Uint8Array(width * height);
+    // A shadow can be too steep for the first search, or continue in the shading of a dark object. The second one goes
+    // through the steep parts, but only gets as dark as a shadow
+    const measureShaded = (gap: Gap) => measureShadedHole(grid, shadeFinder, values, gap, REFLECTION) ?? measureShadedHole(grid, shadeFinder, values, gap, STEEP_SHADOW);
     let holes = gaps.filter(({pixels, thickness, exactPart, isFlat, islandsCount, isWinding, isWide}) => {
         return states[pixels[0]] !== FILLED && kinds[pixels[0]] === PLAIN && thickness >= MIN_HOLE_THICKNESS &&
             isFlat && exactPart >= MIN_EXACT_HOLE_PART && islandsCount <= MAX_HOLE_ISLANDS_COUNT && (!isWinding || isWide);
-    }).map((gap) => gap.hasSharpEdges ? gap : measureShadedHole(grid, shadeFinder, values, gap)).filter((gap) => gap != null);
+    }).map((gap) => gap.hasSharpEdges ? gap : measureShaded(gap)).filter((gap) => gap != null);
 
     // A hole can be behind another one
     let filledCount = 0;

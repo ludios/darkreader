@@ -274,6 +274,29 @@ test('Finds the background behind the shadow inside of a ring', () => {
     expect(ball.getOpacity([5, 5], [50, 40])).toEqual([0, 255]);
 });
 
+test('Finds the background behind a steep shadow inside of a ring', () => {
+    const size = 400;
+    const getOpacities = (ring: (depth: number) => number) => {
+        const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, (x, y) => {
+            const radius = Math.hypot(x - 200, y - 200);
+            // Steeper in the upper half, but then even
+            const steepness = y < 200 ? 10 : 2;
+            const shade = radius > 170 ? 255 : radius > 130 ? ring(radius - 130) : 255 - Math.min(60, steepness * Math.max(0, radius - 100));
+            return [shade, shade, shade];
+        });
+        const {opacity, width} = image.analyze()!;
+        return [[200, 200], [200, 97], [200, 80], [200, 40]].map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+    };
+    // The edge of the cable is soft, and its shading continues the shadow
+    const [center, steepShadow, evenShadow, cable] = getOpacities((depth) => Math.max(60, 180 - 10 * depth));
+    expect(center).toBe(0);
+    expect(steepShadow).toBeLessThan(60);
+    expect(evenShadow).toBeLessThan(100);
+    expect(cable).toBe(255);
+    // The shading of a white object
+    expect(getOpacities(() => 190)[0]).toBe(255);
+});
+
 test('Finds the background in a wide hole with a long outline', () => {
     const getOpacityOfHole = (left: number) => {
         const image = createImage();
