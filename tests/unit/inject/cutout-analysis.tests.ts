@@ -316,31 +316,43 @@ test('Finds the background behind a steep shadow inside of a ring', () => {
 });
 
 test('Finds the background between two parts behind a shadow that gets lighter again', () => {
-    const size = 400;
-    const getOpacities = (points: Array<[x: number, y: number]>, getShade: (x: number, y: number) => number) => {
+    const getOpacities = (size: number, points: Array<[x: number, y: number]>, getShade: (x: number, y: number) => number) => {
+        const scale = size / 400;
         const image = createTestImage(analyzeCutout, size, size).fill(0, 0, size, size, (x, y) => {
-            const shade = getShade(x, y);
+            const shade = getShade(Math.floor(x / scale), Math.floor(y / scale));
             return [shade, shade, shade];
         });
         const {opacity, width} = image.analyze()!;
-        return points.map(([x, y]) => opacity[(y + CUTOUT_MARGIN) * width + x + CUTOUT_MARGIN]);
+        return points.map(([x, y]) => opacity[(Math.floor(y * scale) + CUTOUT_MARGIN) * width + Math.floor(x * scale) + CUTOUT_MARGIN]);
     };
     // Two plugs below a cable
-    const isObject = (x: number, y: number) => x < 340 && y >= 40 && (y < 80 || (x >= 60 && y < 320 && (x < 160 || x >= 240)));
-    const [plug, inside, shadow, end] = getOpacities([[100, 200], [200, 100], [200, 225], [200, 285]], (x, y) => {
-        return isObject(x, y) ? 60 : x < 160 || x >= 240 ? 255 : 255 - Math.max(0, 25 - Math.floor(Math.abs(y - 225) / 4));
+    const isPlug = (x: number, y: number) => x < 340 && y >= 40 && (y < 80 || (x >= 60 && y < 320 && (x < 160 || x >= 240)));
+    const getPlugShade = (x: number, y: number) => {
+        return isPlug(x, y) ? 60 : x < 160 || x >= 240 ? 255 : 255 - Math.max(0, 25 - Math.floor(Math.abs(y - 225) / 4));
+    };
+    [400, 200].forEach((size) => {
+        const [plug, inside, ...shadow] = getOpacities(size, [[100, 200], [200, 100], [200, 165], [200, 225], [200, 285]], getPlugShade);
+        expect([plug, inside]).toEqual([255, 0]);
+        shadow.forEach((opacity) => {
+            expect(opacity).toBeGreaterThan(0);
+            expect(opacity).toBeLessThan(50);
+        });
     });
-    expect([plug, inside]).toEqual([255, 0]);
-    [shadow, end].forEach((opacity) => {
-        expect(opacity).toBeGreaterThan(0);
-        expect(opacity).toBeLessThan(50);
-    });
+    // Between wide plugs, the white is far from the outside
+    expect(getOpacities(400, [[190, 150]], (x, y) => {
+        const isBetween = x >= 170 && x < 210 && y >= 130;
+        return isBetween ? 255 - Math.max(0, 25 - Math.floor(Math.abs(y - 260) / 2.4)) : (x >= 20 && x < 370 && y >= 20 && y < 330) || (x < 40 && y < 60) ? 60 : 255;
+    })).toEqual([0]);
+    // A label with letters
+    expect(getOpacities(400, [[190, 110]], (x, y) => {
+        return y >= 100 && y < 120 && [170, 195, 220].some((left) => x >= left && x < left + 10) ? 60 : getPlugShade(x, y);
+    })).toEqual([255]);
     // The white tip of a plug has a thin gray outline
-    expect(getOpacities([[200, 120]], (x, y) => {
-        return isObject(x, y) && y < 180 ? 60 : x >= 160 && x < 240 && (y === 178 || y === 179) ? 248 : 255;
+    expect(getOpacities(400, [[200, 140]], (x, y) => {
+        return isPlug(x, y) && y < 180 || (y >= 80 && y < 120 && x >= 160 && x < 240) ? 60 : x >= 160 && x < 240 ? [251, 247, 251][y - 177] ?? 255 : 255;
     })).toEqual([255]);
     // A white knob with soft edges on a dark object
-    expect(getOpacities([[200, 140]], (x, y) => {
+    expect(getOpacities(400, [[200, 140]], (x, y) => {
         return y >= 180 && y < 360 && x >= 60 && x < 340 ? 60 : 255 - 10 * Math.exp(-(((Math.hypot(x - 200, y - 140) - 60) / 15) ** 2));
     })).toEqual([255]);
 });
