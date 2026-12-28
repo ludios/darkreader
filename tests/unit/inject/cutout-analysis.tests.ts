@@ -862,7 +862,7 @@ describe('With the mask of a model', () => {
         expect(getHoleOpacity(20, [244, 244, 244], [244, 244, 244])).toBe(255);
     });
 
-    test('Keeps or hides closed areas as a whole', () => {
+    test('Keeps closed areas as a whole', () => {
         const drawing: Drawing = [[20, 20, 160, 160, PALE], [80, 80, 40, 40, WHITE]];
         const getOpacity = (foundHeight: number) => {
             const found: Rect[] = [[20, 20, 160, 60 + foundHeight], [20, 80, 60, 40], [120, 80, 60, 40], [20, 120, 160, 60]];
