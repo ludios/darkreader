@@ -98,6 +98,11 @@ if (previous.size > 0) {
     console.log(`changed since the previous run: ${changed.length}`);
     changed.forEach((image) => console.log(`    ${image.file}: ${previous.get(image.file)} -> ${describe(image)}`));
 }
-const wrong = results.filter(({expected, decision, minHiddenPart = 0, hiddenPart}) => (expected && expected !== decision) || hiddenPart < minHiddenPart);
-wrong.forEach((image) => console.log(`WRONG: ${image.file} should be "${image.expected}"${image.minHiddenPart ? ` of at least ${100 * image.minHiddenPart}%` : ''}, but is "${describe(image)}"`));
+const wrong = results.filter(({expected, decision, minHiddenPart, hiddenPart}) => {
+    // Without a result, there is no hiddenPart
+    return (expected && expected !== decision) || (minHiddenPart && !(hiddenPart >= minHiddenPart));
+});
+wrong.forEach(({file, expected = 'cutout', decision, minHiddenPart, hiddenPart}) => {
+    console.log(`WRONG: ${file} should be "${expected}", but is "${decision}"${minHiddenPart ? ` and hides ${hiddenPart?.toFixed(3)} of at least ${minHiddenPart}` : ''}`);
+});
 process.exit(Number(wrong.length > 0));
