@@ -453,10 +453,13 @@ function isPlug({width, height}: Grid, {pixels, hasDarkEdges}: Gap) {
         }
         return farthest;
     };
-    const findFarthestFrom = (x0: number, y0: number) => findFarthest((x, y) => (x - x0) ** 2 + (y - y0) ** 2);
-    // The longer diagonal, and the corners on both sides of it
-    const [x1, y1] = findFarthestFrom(pixels[0] % width, Math.floor(pixels[0] / width));
-    const [x2, y2] = findFarthestFrom(x1, y1);
+    // Finds a diagonal, and the corners on both sides of it. The first steps can find a side instead
+    let [x1, y1] = [0, 0];
+    let [x2, y2] = [pixels[0] % width, Math.floor(pixels[0] / width)];
+    for (let step = 0; step < 4; step++) {
+        [x1, y1] = [x2, y2];
+        [x2, y2] = findFarthest((x, y) => (x - x1) ** 2 + (y - y1) ** 2);
+    }
     const getArea = (x: number, y: number) => ((x2 - x1) * (y - y1) - (y2 - y1) * (x - x1)) / 2;
     const cornersArea = findFarthest(getArea)[2] + findFarthest((x, y) => -getArea(x, y))[2];
     return cornersArea >= MIN_PLUG_CORNERS_AREA * pixels.length && cornersArea <= pixels.length;

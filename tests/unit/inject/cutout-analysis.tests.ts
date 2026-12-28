@@ -139,7 +139,7 @@ test('Keeps the shiny side of a plug and the strands of a white cable', () => {
     expect(image.getOpacity([5, 40], [78, 40], [40, 26], [40, 50])).toEqual([0, 255, 255, 255]);
     // The plug can be slanted
     image.fill(70, 33, 16, 14, WHITE).fill(66, 26, 34, 28, (x, y) => {
-        const distance = Math.max(Math.abs(x - 80 + (y - 40) / 2) - 6, Math.abs(y - 40) - 5);
+        const distance = Math.max(Math.abs(x - 80 + (y - 40) / 2) - 8, Math.abs(y - 40 - (x - 80) / 4) - 4);
         return x < 70 ? side : distance > 2 ? WHITE : distance > 0 ? metal : WHITE;
     });
     expect(image.getOpacity([80, 40], [95, 40])).toEqual([255, 0]);
