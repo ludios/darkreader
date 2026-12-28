@@ -1,8 +1,7 @@
 * text=auto
 
-*.* text eol=lf
+*.* text=auto eol=lf
 src/config/*.json text eol=crlf
 
 *.png binary
-*.webp binary
 *.ttf binary
