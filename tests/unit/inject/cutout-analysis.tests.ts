@@ -55,12 +55,14 @@ test('Ignores specks at the border of the image', () => {
 
 test('Ignores specks beside a sharp edge', () => {
     const image = createImage();
-    image.fill(30, 20, 40, 40, RED).fill(70, 39, 4, 3, (x) => {
-        // Compression leaves noise there
+    const drawNoise = (x: number): Color => {
         const shade = 255 - [12, 9, 5, 8][x - 70];
         return [shade, shade, shade];
-    });
+    };
+    // Compression leaves noise there, also at the border of the image
+    image.fill(30, 20, 40, 60, RED).fill(70, 39, 4, 3, drawNoise).fill(70, 78, 4, 2, drawNoise);
     expect(image.getOpacity([69, 40], [70, 40], [71, 40], [72, 40], [73, 40])).toEqual([255, 0, 0, 0, 0]);
+    expect(image.getOpacity([69, 79], [70, 79], [71, 79], [72, 79], [73, 79])).toEqual([255, 0, 0, 0, 0]);
 });
 
 test('Finds an object between corners with noise', () => {

@@ -469,6 +469,17 @@ function isPlug({width, height}: Grid, {pixels, hasDarkEdges}: Gap) {
         cornersArea >= MIN_PLUG_CORNERS_AREA * pixels.length && cornersArea <= pixels.length;
 }
 
+// Compression leaves specks around the object. The margin repeats those at the border
+function isSpeck({width, height}: Grid, pixels: Int32Array) {
+    const isInImage = (i: number) => {
+        const x = i % width;
+        const y = Math.floor(i / width);
+        return Math.min(x, width - 1 - x, y, height - 1 - y) >= CUTOUT_MARGIN;
+    };
+    let count = 0;
+    return !pixels.some((i) => isInImage(i) && ++count >= MAX_SPECK_PART * width * height);
+}
+
 const PLAIN = 0;
 const RECTANGLE = 1;
 const LABEL = 2;
@@ -502,14 +513,7 @@ function classifyObjects(grid: Grid, states: Uint8Array, fill: RGBA) {
             maxDifference = Math.max(maxDifference, differences[i]);
         }
         if (maxDifference < MIN_SHARP_DIFFERENCE) {
-            // Compression leaves specks around the object. The margin repeats those at the border
-            const isInImage = (i: number) => {
-                const x = i % width;
-                const y = Math.floor(i / width);
-                return Math.min(x, width - 1 - x, y, height - 1 - y) >= CUTOUT_MARGIN;
-            };
-            let count = 0;
-            if (!pixels.some((i) => isInImage(i) && ++count >= MAX_SPECK_PART * pixelsCount)) {
+            if (isSpeck(grid, pixels)) {
                 pixels.forEach((i) => states[i] = FILLED);
             }
             return;
@@ -1417,7 +1421,7 @@ export function analyzeCutout(
     const {opacity, sharpEdgePart} = getOpacities(grid, isBackground, kinds);
     // Specks beside a dark edge look like the rim of a pale object
     forEachPiece(grid, grid.unfilled, (i) => opacity[i] >= 128, (pixels) => {
-        if (pixels.length < MAX_SPECK_PART * pixelsCount && pixels.every((i) => differences[i] < MIN_LABEL_DIFFERENCE)) {
+        if (pixels.every((i) => differences[i] < MIN_LABEL_DIFFERENCE) && isSpeck(grid, pixels)) {
             pixels.forEach((i) => opacity[i] = 0);
         }
     });
