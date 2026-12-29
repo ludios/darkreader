@@ -619,6 +619,20 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getLightness()).toBeCloseTo(0.5, 1);
     });
 
+    it('should modify adjacent colors that contain variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --bg: white; --lightness: 1; }',
+            '    h1 { background: linear-gradient(var(--bg),OKLCH(var(--lightness) 0 0),oklch(var(--lightness) 0 0)); }',
+            '</style>',
+            '<h1>Colors with variables inside</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const {backgroundImage} = getComputedStyle(container.querySelector('h1')!);
+        expect(backgroundImage).toContain('gradient');
+        expect(backgroundImage).not.toContain('oklch');
+    });
+
     it('should replace variables in colors that only change the opacity', () => {
         container.innerHTML = multiline(
             '<style>',

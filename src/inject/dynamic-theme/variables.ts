@@ -779,22 +779,19 @@ function getVariableRange(input: string, searchStart = 0): Range | null {
 }
 
 // Colors with variables, that can only be computed by the browser
-const computedColorRegex = /(^|[\s,(])((ok)?(lab|lch)|hwb|(contrast-)?color)\(/g;
+const computedColorRegex = /(^|[\s,(])((ok)?(lab|lch)|hwb|(contrast-)?color)\(/gi;
 // For colors like oklch(from var(--color) l c h / 0.5) it's enough to replace the variable
 const sameLightnessRegex = /\(\s*from\s.*\)\s+l\s/;
 
-function getComputedColorRange(input: string, searchStart = 0): Range | null {
-    if (!isRelativeHSLColorSupported || !isVarDependant(input)) {
+function getComputedColorRange(input: string, searchStart: number, variableStart: number): Range | null {
+    if (!isRelativeHSLColorSupported) {
         return null;
     }
-    computedColorRegex.lastIndex = searchStart;
-    let match: RegExpExecArray | null;
-    while ((match = computedColorRegex.exec(input))) {
-        const start = match.index + match[1].length;
+    for (const match of input.substring(searchStart, variableStart).matchAll(computedColorRegex)) {
+        const start = searchStart + match.index + match[1].length;
         const range = getParenthesesRange(input, start);
-        const color = range ? input.substring(start, range.end) : '';
-        if (isVarDependant(color) && !sameLightnessRegex.test(color)) {
-            return {start, end: range!.end};
+        if (range && range.end > variableStart && !sameLightnessRegex.test(input.substring(start, range.end))) {
+            return {start, end: range.end};
         }
     }
     return null;
@@ -804,15 +801,13 @@ function getVariablesMatches(input: string, includeComputedColors = false): Vari
     const ranges: VariableMatch[] = [];
     let i = 0;
     let range: Range | null;
-    const getNextRange = () => {
-        const variable = getVariableRange(input, i);
-        const color = includeComputedColors && variable ? getComputedColorRange(input, i) : null;
-        return color && color.start < variable!.start ? color : variable;
-    };
-    while ((range = getNextRange())) {
+    while ((range = getVariableRange(input, i))) {
+        if (includeComputedColors) {
+            range = getComputedColorRange(input, i, range.start) ?? range;
+        }
         const {start, end} = range;
         ranges.push({start, end, value: input.substring(start, end)});
-        i = range.end + 1;
+        i = range.end;
     }
     return ranges;
 }
@@ -1022,7 +1017,7 @@ function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorM
 }
 
 function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction) {
-    const computedColorRange = getComputedColorRange(input);
+    const computedColorRange = getComputedColorRange(input, 0, input.indexOf('var('));
     if (computedColorRange?.start === 0 && computedColorRange.end === input.length) {
         return modifyComputedColor(input, theme, modifyFunction);
     }
