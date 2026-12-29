@@ -805,7 +805,9 @@ function getVariablesMatches(input: string, includeComputedColors = false): Vari
         }
         const {start, end} = range;
         ranges.push({start, end, value: input.substring(start, end)});
-        i = range.end;
+        // Skip a variable right after another one, as in minified styles it's
+        // mostly not a color, but e.g. a position that has no modified variable
+        i = range.end + 1;
     }
     return ranges;
 }

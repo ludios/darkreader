@@ -633,6 +633,19 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(backgroundImage).not.toContain('oklch');
     });
 
+    it('should keep positions right after colors in minified gradients', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --position { syntax: "<length-percentage>"; inherits: false; initial-value: 10%; }',
+            '    h1 { --from: white; --stops: var(--from)var(--position),var(--from)90%; background-image: linear-gradient(var(--stops)); }',
+            '</style>',
+            '<h1>Minified gradient</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const {backgroundImage} = getComputedStyle(container.querySelector('h1')!);
+        expect(backgroundImage).toBe('linear-gradient(rgb(0, 0, 0) 10%, rgb(0, 0, 0) 90%)');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',

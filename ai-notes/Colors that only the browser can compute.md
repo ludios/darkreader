@@ -16,3 +16,4 @@ Not handled:
 - `text-shadow` and `text-decoration-color` with variables.
 - `currentcolor` in e.g. `color-mix()`: the canvas that parses such colors takes it for black.
 - Layers and media queries of an `@import` when the rules are read from the CSSOM, i.e. for a `<link>` with a relative URL (`getRulesSync()` in `style-manager.ts`). Only the copy of the text has them. The layer of an `@import … layer;` without a name comes after all others in the override.
+- Variables that are only defined by `@property` and aren't colors, e.g. `--tw-gradient-from-position` of Tailwind 4: `var(--from) var(--position)` in a variable becomes `var(--darkreader-bg--from) var(--darkreader-bg--position)`, and as the last one doesn't exist, the gradient disappears. Minified, i.e. without the space, it works, because `getVariablesMatches()` skips a variable right after another one.
