@@ -779,12 +779,13 @@ export function getShadowModifierWithInfo(value: string): CSSValueModifierWithIn
             const matchIndex = value.indexOf(match, index);
             const matchEnd = matchIndex + match.length;
             index = matchEnd;
+            const suffix = i === colorMatches.length - 1 ? value.substring(matchEnd) : '';
             const rgb = parseColorWithCache(match);
             if (!rgb) {
                 notParsed++;
-                return () => value.substring(prefixIndex, matchEnd);
+                return () => `${value.substring(prefixIndex, matchEnd)}${suffix}`;
             }
-            return (theme: Theme) => `${value.substring(prefixIndex, matchIndex)}${modifyShadowColor(rgb, theme)}${i === colorMatches.length - 1 ? value.substring(matchEnd) : ''}`;
+            return (theme: Theme) => `${value.substring(prefixIndex, matchIndex)}${modifyShadowColor(rgb, theme)}${suffix}`;
         });
 
         return (theme: Theme) => {
