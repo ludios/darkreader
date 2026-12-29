@@ -25,9 +25,6 @@ export function parseColorWithCache($color: string): RGBA | null {
     if (rgbaParseCache.has(key)) {
         return rgbaParseCache.get(key)!;
     }
-    if ($color.includes('calc(')) {
-        $color = lowerCalcExpression($color);
-    }
     const color = parse($color);
     rgbaParseCache.set(key, color);
     return color;
@@ -158,12 +155,17 @@ const supportedColorFuncs = [
 ];
 
 export function parse($color: string): RGBA | null {
-    const c = $color.trim().toLowerCase();
+    let c = $color.trim().toLowerCase();
     if (c.includes('(from ')) {
         if (c.indexOf('(from') !== c.lastIndexOf('(from')) {
             return null;
         }
         return domParseColor(c);
+    }
+
+    // The canvas calculates by itself, and rounding would break e.g. oklch(calc(0.5 + 0.1) 0.1 30)
+    if (c.includes('calc(') && /^(rgb|hsl)a?\(/.test(c)) {
+        c = lowerCalcExpression(c);
     }
 
     if (c.match(rgbMatch)) {
