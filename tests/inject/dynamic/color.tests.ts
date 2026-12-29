@@ -136,6 +136,19 @@ describe('COLOR PARSING', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor).toBe('rgba(24, 26, 27, 0.6)');
     });
 
+    it('should not replace unknown colors with the colors parsed before', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --shadow: blue; }',
+            '    h1 { background-color: oklch(0.9 0 0) }',
+            '    h1 strong { box-shadow: 0 0 4px oklch(from var(--shadow) l c h / 0.5) }',
+            '</style>',
+            '<h1>Weird color <strong>Power</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1 strong')!).boxShadow).toMatch(/^oklch\(0\.3\d* 0\.2\d* 26\d.* \/ 0\.5\) 0px 0px 4px 0px$/);
+    });
+
     it('should update when colors change', () => {
         container.innerHTML = multiline(
             '<style>',

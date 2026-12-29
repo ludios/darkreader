@@ -567,7 +567,8 @@ export class VariablesStore {
         // e.g. rgb, hsl.
         const isColor = Boolean(
             getRGBValues(valueOrFallback) ||
-            parseColorWithCache(valueOrFallback)
+            parseColorWithCache(valueOrFallback) ||
+            (hasVar && colorFunctionRegex.test(value))
         );
         if (isColor) {
             this.unknownColorVars.add(varName);
@@ -909,6 +910,8 @@ function isConstructedColorVar(value: string) {
         value.match(/^(((\d{1,3})|(var\([\-_A-Za-z0-9]+\))),?\s*?){3}$/)
     );
 }
+
+const colorFunctionRegex = /^\s*((ok)?(lab|lch)|hwb|(contrast-)?color|color-mix|light-dark)\(/;
 
 function isFallbackResolved(modified: string) {
     if (modified.startsWith('var(') && modified.endsWith(')')) {

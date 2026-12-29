@@ -681,7 +681,15 @@ function domParseColor($color: string) {
         canvas.height = 1;
         context = canvas.getContext('2d', {willReadFrequently: true})!;
     }
-    context.fillStyle = $color;
+    // Invalid colors don't change the fill style
+    const isValid = ['#000000', '#ffffff'].some((prevColor) => {
+        context.fillStyle = prevColor;
+        context.fillStyle = $color;
+        return context.fillStyle !== prevColor;
+    });
+    if (!isValid) {
+        return null;
+    }
     context.clearRect(0, 0, 1, 1);
     context.fillRect(0, 0, 1, 1);
     const d = context.getImageData(0, 0, 1, 1).data;
