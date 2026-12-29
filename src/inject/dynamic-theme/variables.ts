@@ -572,7 +572,7 @@ export class VariablesStore {
         const isColor = Boolean(
             getRGBValues(valueOrFallback) ||
             parseColorWithCache(valueOrFallback) ||
-            (hasVar && colorFunctionRegex.test(value))
+            (hasVar && colorFunctionRegex.test(valueOrFallback))
         );
         if (isColor) {
             this.unknownColorVars.add(varName);
@@ -938,9 +938,13 @@ function isConstructedColorVar(value: string) {
     );
 }
 
-const colorFunctionRegex = /^\s*((ok)?(lab|lch)|hwb|(contrast-)?color|color-mix|light-dark)\(/;
+const colorFunctionRegex = /^\s*((rgb|hsl)a?|(ok)?(lab|lch)|hwb|(contrast-)?color|color-mix|light-dark)\(/i;
 
 function isFallbackResolved(modified: string) {
+    // The result of modifyComputedColor()
+    if (/^(var\([^\(\),]+, )+hsl\(from /.test(modified)) {
+        return true;
+    }
     if (modified.startsWith('var(') && modified.endsWith(')')) {
         const hasNestedBrackets = modified.endsWith('))');
         const hasDoubleNestedBrackets = modified.endsWith(')))');

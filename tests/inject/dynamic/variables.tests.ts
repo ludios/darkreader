@@ -633,6 +633,20 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(backgroundImage).not.toContain('oklch');
     });
 
+    it('should modify colors that contain variables in fallbacks', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --lightness: 1; --surface: var(--unknown, oklch(var(--lightness) 0 0)); }',
+            '    h1 { background: var(--surface); }',
+            '    h1 strong { background: var(--unknown, oklch(var(--lightness) 0 0)); }',
+            '</style>',
+            '<h1>Colors with <strong>variables</strong> inside</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(rgbToHSL(parse(getComputedStyle(container.querySelector('h1')!).backgroundColor)!).l).toBeLessThan(0.1);
+        expect(rgbToHSL(parse(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor)!).l).toBeLessThan(0.1);
+    });
+
     it('should keep white neutral and light overlays visible when the color contains a variable', () => {
         container.innerHTML = multiline(
             '<style>',
