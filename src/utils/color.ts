@@ -682,6 +682,7 @@ function domParseColor($color: string) {
         context = canvas.getContext('2d', {willReadFrequently: true})!;
     }
     context.fillStyle = $color;
+    context.clearRect(0, 0, 1, 1);
     context.fillRect(0, 0, 1, 1);
     const d = context.getImageData(0, 0, 1, 1).data;
     const color = `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${(d[3] / 255).toFixed(2)})`;

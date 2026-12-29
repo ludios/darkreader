@@ -124,6 +124,18 @@ describe('COLOR PARSING', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe('linear-gradient(rgb(27, 29, 30), calc(100% - 3px), rgba(0, 0, 0, 0)), linear-gradient(-90deg, rgb(204, 116, 0), rgb(193, 2, 82) 50%, rgb(0, 17, 146))');
     });
 
+    it('should not mix semi-transparent colors with the colors parsed before', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { background-color: oklch(0.9 0 0) }',
+            '    h1 strong { background-color: oklch(1 0 0 / 0.6) }',
+            '</style>',
+            '<h1>Weird color <strong>Power</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor).toBe('rgba(24, 26, 27, 0.6)');
+    });
+
     it('should update when colors change', () => {
         container.innerHTML = multiline(
             '<style>',
