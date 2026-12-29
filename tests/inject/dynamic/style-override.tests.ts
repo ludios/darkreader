@@ -239,6 +239,27 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should override style with conditional @import', async () => {
+        const getURL = (css: string) => `url("data:text/css;utf8,${encodeURIComponent(css)}")`;
+        container.innerHTML = multiline(
+            '<style>',
+            `    @import ${getURL('h1 { background: gray; color: green; }')} layer(imported);`,
+            `    @import ${getURL('h1 em { color: red; }')} layer supports(display: block) screen and (min-width: 1px);`,
+            `    @import ${getURL('h1 em { color: green !important; }')} print;`,
+            '    @layer imported { h1 strong { color: red; } }',
+            '    h1 { color: red; }',
+            '</style>',
+            '<h1>Style <strong>with</strong> <em>@import</em>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
+        expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('h1 em')!).color).toBe('rgb(255, 26, 26)');
+    });
+
     it('should not override style with @import that is handled after the theme is removed', async () => {
         container.innerHTML = multiline(
             '<style>',

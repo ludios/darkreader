@@ -249,7 +249,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
 }
 
 export const cssURLRegex = /url\((('.*?')|(".*?")|([^\)]*?))\)/g;
-export const cssImportRegex = /@import\s*(url\()?(('.+?')|(".+?")|([^\)]*?))\)? ?(screen)?;?/gi;
+export const cssImportRegex = /@import\s*(url\(\s*(?:'.+?'|".+?"|[^\)]*?)\s*\)|'.+?'|".+?")([^;{}]*);?/gi;
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
 // backslashes in the URL. (Chromium don't handle this natively). Remove all newlines

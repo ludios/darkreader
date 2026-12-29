@@ -3,7 +3,7 @@ import {forEach} from '../../utils/array';
 import {removeCSSComments} from '../../utils/css-text/css-text';
 import {loadAsText} from '../../utils/network';
 import {isShadowDomSupported, isSafari, isFirefox} from '../../utils/platform';
-import {getMatchesWithOffsets} from '../../utils/text';
+import {getMatchesWithOffsets, getParenthesesRange} from '../../utils/text';
 import {getAbsoluteURL, isRelativeHrefOnAbsolutePath} from '../../utils/url';
 import {readCSSFetchCache, writeCSSFetchCache} from '../cache';
 import {watchForNodePosition, removeNode, iterateShadowHosts, addReadyStateCompleteListener} from '../utils/dom';
@@ -615,10 +615,25 @@ async function linkLoading(link: HTMLLinkElement, loadingId: number) {
     });
 }
 
-function getCSSImportURL(importDeclaration: string) {
-    // substring(7) is used to remove `@import` from the string.
-    // And then use .trim() to remove the possible whitespaces.
-    return getCSSURLValue(importDeclaration.substring(7).trim().replace(/;$/, '').replace(/screen$/, ''));
+// E.g. `@import url("style.css") layer(base) supports(display: grid) screen;`
+function parseCSSImport(importDeclaration: string) {
+    const [, url, conditions] = importDeclaration.match(new RegExp(cssImportRegex, 'i'))!;
+    const parentRules: string[] = [];
+    let media = conditions.trim();
+    const layerMatch = media.match(/^layer(\((.*?)\)|(?![\w\-\(]))\s*/i);
+    if (layerMatch) {
+        parentRules.push(`@layer ${layerMatch[2] ?? ''}`);
+        media = media.substring(layerMatch[0].length);
+    }
+    const supportsRange = /^supports\(/i.test(media) ? getParenthesesRange(media) : null;
+    if (supportsRange) {
+        parentRules.push(`@supports ${media.substring(supportsRange.start, supportsRange.end)}`);
+        media = media.substring(supportsRange.end).trim();
+    }
+    if (media) {
+        parentRules.push(`@media ${media}`);
+    }
+    return {url: getCSSURLValue(url), parentRules};
 }
 
 async function loadText(url: string) {
@@ -680,8 +695,8 @@ async function replaceCSSImports(
             shouldIgnoreImportsInBetween = true;
             importedCSS = '';
         } else {
-            const importURL = getCSSImportURL(match.text);
-            const absoluteURL = getAbsoluteURL(basePath, importURL);
+            const {url, parentRules} = parseCSSImport(match.text);
+            const absoluteURL = getAbsoluteURL(basePath, url);
             if (cache.has(absoluteURL)) {
                 importedCSS = cache.get(absoluteURL)!;
             } else {
@@ -699,6 +714,7 @@ async function replaceCSSImports(
                     importedCSS = '';
                 }
             }
+            importedCSS = parentRules.reduce((css, rule) => `${rule} {\n${css}\n}`, importedCSS);
         }
         cssText = (
             cssText.substring(0, match.offset + diff) +
