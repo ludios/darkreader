@@ -62,7 +62,7 @@ export function parseCSS(cssText: string): ParsedCSS {
     return rules;
 }
 
-function getAllOpenCloseRanges(
+export function getAllOpenCloseRanges(
     input: string,
     openToken: string,
     closeToken: string,

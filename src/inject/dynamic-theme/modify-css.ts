@@ -2,10 +2,11 @@ import type {Theme} from '../../definitions';
 import {parseColorWithCache, rgbToHSL, hslToString} from '../../utils/color';
 import type {RGBA} from '../../utils/color';
 import type {ParsedGradient} from '../../utils/css-text/parse-gradient';
+import {getAllOpenCloseRanges} from '../../utils/css-text/parse-css';
 import {parseGradient} from '../../utils/css-text/parse-gradient';
 import {clamp} from '../../utils/math';
 import {isCSSColorSchemePropSupported, isLayerRuleSupported} from '../../utils/platform';
-import {getMatches} from '../../utils/text';
+import {getMatches, getParenthesesRange, splitExcluding} from '../../utils/text';
 import {getAbsoluteURL} from '../../utils/url';
 import {readImageDetailsCache, writeImageDetailsCache} from '../cache';
 import {logWarn, logInfo} from '../utils/log';
@@ -517,21 +518,15 @@ export function getBgImageModifier(
         const getGradientModifier = (gradient: ParsedGradient) => {
             const {typeGradient, match, hasComma} = gradient;
 
-            const partsRegex = /([^\(\),]+(\([^\(\)]*(\([^\(\)]*\)*[^\(\)]*)?\))?([^\(\), ]|( (?!calc)))*),?/g;
             const colorStopRegex = /^(from|color-stop|to)\(([^\(\)]*?,\s*)?(.*?)\)$/;
 
-            const parts = getMatches(partsRegex, match, 1).map((part) => {
-                part = part.trim();
-
-                let rgb = parseColorWithCache(part);
+            const parts = splitExcluding(match, ',', getAllOpenCloseRanges(match, '(', ')')).map((part) => {
+                // The positions follow the color, e.g. `rgb(0, 0, 0) 10% calc(100% - 1px)`
+                const nameEnd = part.search(/[\s\(]|$/);
+                const colorEnd = (part[nameEnd] === '(' && getParenthesesRange(part, nameEnd)?.end) || nameEnd;
+                let rgb = parseColorWithCache(part.substring(0, colorEnd));
                 if (rgb) {
-                    return (theme: Theme) => modifyGradientColor(rgb!, theme);
-                }
-
-                const space = part.lastIndexOf(' ');
-                rgb = parseColorWithCache(part.substring(0, space));
-                if (rgb) {
-                    return (theme: Theme) => `${modifyGradientColor(rgb!, theme)} ${part.substring(space + 1)}`;
+                    return (theme: Theme) => `${modifyGradientColor(rgb!, theme)}${part.substring(colorEnd)}`;
                 }
 
                 const colorStopMatch = part.match(colorStopRegex);

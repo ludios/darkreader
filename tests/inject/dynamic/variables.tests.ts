@@ -1079,6 +1079,23 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('.third')!).color).toBe('rgb(255, 198, 208)');
     });
 
+    it('should handle variables with gradients that have colors with variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root {',
+            '        --lightness: 1;',
+            '        --gradient: linear-gradient(white 10% 20%, oklch(var(--lightness) 0 0) 50%, red);',
+            '    }',
+            '    h1 { background-image: var(--gradient); }',
+            '</style>',
+            '<h1>Gradient</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const {backgroundImage} = getComputedStyle(container.querySelector('h1')!);
+        expect(backgroundImage).toMatch(/^linear-gradient\(rgb\(0, 0, 0\)( 10%, rgb\(0, 0, 0\))? 20%, .* 50%, rgb\(204, 0, 0\)\)$/);
+        expect(backgroundImage).not.toContain('oklch');
+    });
+
     it('should handle variables with background images', async () => {
         const darkIcon = multiline(
             '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" width="8" height="8">',
