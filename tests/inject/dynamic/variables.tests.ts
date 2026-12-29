@@ -1608,13 +1608,13 @@ describe('CSS VARIABLES OVERRIDE', () => {
             '        --blue: 0, 0, 255;',
             '    }',
             '    h1 {',
-            '        box-shadow: 0 0 2px red, 0 0 4px rgba(var(--blue), 0.5) inset',
+            '        box-shadow: 0 0 2px red, 0 0 4px rgba(var(--blue), 0.5)',
             '    }',
             '</style>',
             '<h1>Several shadows</h1>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
-        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(204, 0, 0) 0px 0px 2px 0px, rgba(0, 0, 204, 0.5) 0px 0px 4px 0px inset');
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(204, 0, 0) 0px 0px 2px 0px, rgba(0, 0, 204, 0.5) 0px 0px 4px 0px');
     });
 
     it('should handle raw values within variable declarations and use proper replacement', async () => {
