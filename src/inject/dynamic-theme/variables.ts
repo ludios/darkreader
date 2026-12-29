@@ -778,10 +778,8 @@ function getVariableRange(input: string, searchStart = 0): Range | null {
     return null;
 }
 
-// Colors with variables, that can only be computed by the browser
+// The names of functions whose colors with variables have to be computed by the browser
 const computedColorRegex = /(^|[\s,(])((ok)?(lab|lch)|hwb|(contrast-)?color)\(/gi;
-// For colors like oklch(from var(--color) l c h / 0.5) it's enough to replace the variable
-const sameLightnessRegex = /\(\s*from\s.*\)\s+l\s/;
 
 function getComputedColorRange(input: string, searchStart: number, variableStart: number): Range | null {
     if (!isRelativeHSLColorSupported) {
@@ -790,7 +788,7 @@ function getComputedColorRange(input: string, searchStart: number, variableStart
     for (const match of input.substring(searchStart, variableStart).matchAll(computedColorRegex)) {
         const start = searchStart + match.index + match[1].length;
         const range = getParenthesesRange(input, start);
-        if (range && range.end > variableStart && !sameLightnessRegex.test(input.substring(start, range.end))) {
+        if (range && range.end > variableStart) {
             return {start, end: range.end};
         }
     }
@@ -1004,16 +1002,18 @@ function parseRawColorValue(input: string) {
 type ColorModifyFunction = (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boolean) => string;
 
 // The variables of a color like oklch(from var(--color) 0.2 c h) can differ between elements,
-// so the browser has to modify it. The lightness changes evenly between black, gray and white.
+// so the browser has to modify it. Between black and gray, and between gray and white,
+// the lightness changes evenly.
 function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorModifyFunction) {
     variablesStore.hasComputedColors = true;
     const modify = (r: number, g: number, b: number) => parseToHSLWithCache(modifyFunction({r, g, b, a: 1}, theme, false))!;
     const [black, gray, white] = [0, 127.5, 255].map((v) => Math.round(modify(v, v, v).l * 100));
     const saturation = Number(modify(255, 0, 0).s.toFixed(2));
-    // Colors close to black look neutral
-    const s = `calc(min(s, l * l / 4, 100) * ${saturation})`;
-    const l = `calc(${gray} + min(l / 50 - 1, 0) * ${gray - black} + max(l / 50 - 1, 0) * ${white - gray})`;
-    return `hsl(from ${color} h ${s} ${l})`;
+    // Colors close to black look neutral, and white can have any saturation because of rounding
+    const s = `calc(max(0, min(s, l * l / 4, (100 - l) * 20, 100)) * ${saturation})`;
+    const l = `${gray} + min(l / 50 - 1, 0) * ${gray - black} + max(l / 50 - 1, 0) * ${white - gray}`;
+    // Light colors of a low opacity are mostly used on dark backgrounds and have to stay visible
+    return `hsl(from ${color} h ${s} max(${l}, min(l, ${white} / alpha)))`;
 }
 
 function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction) {

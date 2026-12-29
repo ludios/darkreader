@@ -633,16 +633,24 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(backgroundImage).not.toContain('oklch');
     });
 
-    it('should replace variables in colors that only change the opacity', () => {
+    it('should keep white neutral and light overlays visible when the color contains a variable', () => {
         container.innerHTML = multiline(
             '<style>',
-            '    :root { --bg: white; }',
-            '    h1 { background: oklch(from var(--bg) l c h / 0.5); }',
+            '    :root { --white: 1 0 0; --bg: white; --opacity: 0.1; }',
+            '    h1 { background: oklch(var(--white)); }',
+            '    h1 strong { background: oklch(var(--white) / var(--opacity)); border: 1px solid oklch(from var(--bg) l c h / 0.1); }',
             '</style>',
-            '<h1>Colors with variables inside</h1>',
+            '<h1>Colors with <strong>variables</strong> inside</h1>',
         );
-        createOrUpdateDynamicTheme(theme, null, false);
-        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toMatch(/^oklch\(0 0 (0|none) \/ 0\.5\)$/);
+        createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#181a1b'}, null, false);
+        const h1 = parse(getComputedStyle(container.querySelector('h1')!).backgroundColor)!;
+        expect(Math.max(h1.r, h1.g, h1.b)).toBeLessThan(28);
+        expect(Math.min(h1.r, h1.g, h1.b)).toBeGreaterThan(22);
+        const strongStyle = getComputedStyle(container.querySelector('h1 strong')!);
+        const overlay = parse(strongStyle.backgroundColor)!;
+        expect(overlay.a).toBeCloseTo(0.1, 1);
+        expect(rgbToHSL(overlay).l).toBeGreaterThan(0.9);
+        expect(rgbToHSL(parse(strongStyle.borderTopColor)!).l).toBeGreaterThan(0.9);
     });
 
     it('should handle variables that are both contructed and usual colors', async () => {
