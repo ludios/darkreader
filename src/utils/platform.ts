@@ -96,6 +96,9 @@ export const isXMLHttpRequestSupported = typeof XMLHttpRequest === 'function';
 
 export const isFetchSupported = typeof fetch === 'function';
 
+// Older browsers support relative colors, but use percentages instead of numbers there
+export const isRelativeHSLColorSupported = typeof CSS !== 'undefined' && CSS.supports('color', 'hsl(from red h s calc(l - 1))');
+
 export const isCSSColorSchemePropSupported = __CHROMIUM_MV3__ || (() => {
     try {
         if (typeof document === 'undefined') {

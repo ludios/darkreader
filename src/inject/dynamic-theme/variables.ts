@@ -1,6 +1,7 @@
 import type {Theme} from '../../definitions';
 import type {RGBA} from '../../utils/color';
-import {getRGBValues, parseColorWithCache} from '../../utils/color';
+import {getRGBValues, parseColorWithCache, parseToHSLWithCache} from '../../utils/color';
+import {isRelativeHSLColorSupported} from '../../utils/platform';
 import {getParenthesesRange} from '../../utils/text';
 
 import {iterateColorRules, iterateColorRuleDeclarations, iterateCSSDeclarations} from './css-rules';
@@ -51,6 +52,8 @@ export class VariablesStore {
     private varsChanged = false;
     // Tells whether something that depends on the types can be outdated
     typeChangesCount = 0;
+    // Such colors aren't in the palette, so they have to be rendered again when the theme changes
+    hasComputedColors = false;
     private theme: Theme | null = null;
     private onRootVariableDefined: () => void;
 
@@ -73,6 +76,7 @@ export class VariablesStore {
         this.varFilterTypes.clear();
         this.notifyingVarFilterTypes.clear();
         this.filterVarWatchers.clear();
+        this.hasComputedColors = false;
         this.theme = null;
     }
 
@@ -774,11 +778,38 @@ function getVariableRange(input: string, searchStart = 0): Range | null {
     return null;
 }
 
-function getVariablesMatches(input: string): VariableMatch[] {
+// Colors with variables, that can only be computed by the browser
+const computedColorRegex = /(^|[\s,(])((ok)?(lab|lch)|hwb|(contrast-)?color)\(/g;
+// For colors like oklch(from var(--color) l c h / 0.5) it's enough to replace the variable
+const sameLightnessRegex = /\(\s*from\s.*\)\s+l\s/;
+
+function getComputedColorRange(input: string, searchStart = 0): Range | null {
+    if (!isRelativeHSLColorSupported || !isVarDependant(input)) {
+        return null;
+    }
+    computedColorRegex.lastIndex = searchStart;
+    let match: RegExpExecArray | null;
+    while ((match = computedColorRegex.exec(input))) {
+        const start = match.index + match[1].length;
+        const range = getParenthesesRange(input, start);
+        const color = range ? input.substring(start, range.end) : '';
+        if (isVarDependant(color) && !sameLightnessRegex.test(color)) {
+            return {start, end: range!.end};
+        }
+    }
+    return null;
+}
+
+function getVariablesMatches(input: string, includeComputedColors = false): VariableMatch[] {
     const ranges: VariableMatch[] = [];
     let i = 0;
     let range: Range | null;
-    while ((range = getVariableRange(input, i))) {
+    const getNextRange = () => {
+        const variable = getVariableRange(input, i);
+        const color = includeComputedColors && variable ? getComputedColorRange(input, i) : null;
+        return color && color.start < variable!.start ? color : variable;
+    };
+    while ((range = getNextRange())) {
         const {start, end} = range;
         ranges.push({start, end, value: input.substring(start, end)});
         i = range.end + 1;
@@ -786,8 +817,8 @@ function getVariablesMatches(input: string): VariableMatch[] {
     return ranges;
 }
 
-function replaceVariablesMatches(input: string, replacer: (match: string, count: number) => string | null) {
-    const matches = getVariablesMatches(input);
+function replaceVariablesMatches(input: string, replacer: (match: string, count: number) => string | null, includeComputedColors = false) {
+    const matches = getVariablesMatches(input, includeComputedColors);
     const matchesCount = matches.length;
     if (matchesCount === 0) {
         return input;
@@ -827,6 +858,9 @@ export function replaceCSSVariablesNames(
     finalFallback?: string,
 ): string {
     const matchReplacer = (match: string) => {
+        if (!match.startsWith('var(')) {
+            return fallbackReplacer!(match);
+        }
         const {name, fallback} = getVariableNameAndFallback(match);
         const newName = nameReplacer(name);
         if (!fallback) {
@@ -847,7 +881,7 @@ export function replaceCSSVariablesNames(
         return `var(${newName}, ${newFallback})`;
     };
 
-    return replaceVariablesMatches(value, matchReplacer);
+    return replaceVariablesMatches(value, matchReplacer, Boolean(fallbackReplacer));
 }
 
 function getVarFallback(value: string): string {
@@ -972,11 +1006,27 @@ function parseRawColorValue(input: string) {
     return {isRaw: false, color: input};
 }
 
-function handleRawColorValue(
-    input: string,
-    theme: Theme,
-    modifyFunction: (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boolean) => string,
-) {
+type ColorModifyFunction = (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boolean) => string;
+
+// The variables of a color like oklch(from var(--color) 0.2 c h) can differ between elements,
+// so the browser has to modify it. The lightness changes evenly between black, gray and white.
+function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorModifyFunction) {
+    variablesStore.hasComputedColors = true;
+    const modify = (r: number, g: number, b: number) => parseToHSLWithCache(modifyFunction({r, g, b, a: 1}, theme, false))!;
+    const [black, gray, white] = [0, 127.5, 255].map((v) => Math.round(modify(v, v, v).l * 100));
+    const saturation = Number(modify(255, 0, 0).s.toFixed(2));
+    // Colors close to black look neutral
+    const s = `calc(min(s, l * l / 4, 100) * ${saturation})`;
+    const l = `calc(${gray} + min(l / 50 - 1, 0) * ${gray - black} + max(l / 50 - 1, 0) * ${white - gray})`;
+    return `hsl(from ${color} h ${s} ${l})`;
+}
+
+function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction) {
+    const computedColorRange = getComputedColorRange(input);
+    if (computedColorRange?.start === 0 && computedColorRange.end === input.length) {
+        return modifyComputedColor(input, theme, modifyFunction);
+    }
+
     const {isRaw, color} = parseRawColorValue(input);
 
     const rgb = parseColorWithCache(color);

@@ -1,7 +1,9 @@
 import '../support/polyfills';
 import {DEFAULT_THEME} from '../../../src/defaults';
+import type {DynamicThemeFix} from '../../../src/definitions';
 import {createOrUpdateDynamicTheme, removeDynamicTheme} from '../../../src/inject/dynamic-theme';
 import {injectProxy} from '../../../src/inject/dynamic-theme/stylesheet-proxy';
+import {parse, rgbToHSL} from '../../../src/utils/color';
 import {isFirefox} from '../../../src/utils/platform';
 import {stubChromeRuntimeGetURL} from '../support/background-stub';
 import {getJSEchoURL} from '../support/echo-client';
@@ -551,6 +553,82 @@ describe('CSS VARIABLES OVERRIDE', () => {
         await timeout(0);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(204, 0, 0)');
         expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(51, 125, 255)');
+    });
+
+    it('should modify colors of other color spaces that contain variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root {',
+            '        --main: oklch(0.6 0.2 30);',
+            '        --lightness: 0.1;',
+            '        --dark: oklch(from var(--main) calc(abs(0 - var(--lightness))) c h);',
+            '    }',
+            '    h1 {',
+            '        background: oklch(from var(--main) 0.9 0.08 h);',
+            '        border: 1px solid var(--dark);',
+            '        color: var(--dark);',
+            '    }',
+            '    h1 strong {',
+            '        color: lch(var(--lightness) 0 0);',
+            '    }',
+            '    .green {',
+            '        --main: oklch(0.6 0.2 145);',
+            '    }',
+            '</style>',
+            '<h1>Colors with <strong>variables</strong> inside</h1>',
+            '<h1 class="green">Colors with variables inside</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const getHSL = (selector: string, property: 'backgroundColor' | 'borderTopColor' | 'color') => {
+            return rgbToHSL(parse(getComputedStyle(container.querySelector(selector)!)[property])!);
+        };
+        const redBg = getHSL('h1', 'backgroundColor');
+        expect(redBg.l).toBeLessThan(0.2);
+        expect(redBg.h).toBeLessThan(30);
+        const greenBg = getHSL('.green', 'backgroundColor');
+        expect(greenBg.l).toBeLessThan(0.2);
+        expect(greenBg.h).toBeGreaterThan(90);
+        expect(greenBg.h).toBeLessThan(150);
+        expect(getHSL('h1', 'color').l).toBeGreaterThan(0.9);
+        expect(getHSL('h1 strong', 'color').l).toBeGreaterThan(0.95);
+        expect(getHSL('h1', 'borderTopColor').l).toBeCloseTo(0.5, 1);
+    });
+
+    it('should update colors that the browser computes when only the colors of the theme change', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --text: oklch(0.6 0.2 30); }',
+            '    h1 { color: oklch(from var(--text) 0 0 h); }',
+            '</style>',
+            '<h1>Colors with variables inside</h1>',
+        );
+        const fixes: DynamicThemeFix[] = [{
+            url: ['*'],
+            invert: [],
+            css: '',
+            ignoreInlineStyle: [],
+            ignoreImageAnalysis: [],
+            ignoreCSSUrl: [],
+            disableStyleSheetsProxy: false,
+            disableCustomElementRegistryProxy: false,
+        }];
+        const getLightness = () => rgbToHSL(parse(getComputedStyle(container.querySelector('h1')!).color)!).l;
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        expect(getLightness()).toBeCloseTo(1, 1);
+        createOrUpdateDynamicTheme({...theme, brightness: 50}, fixes, false);
+        expect(getLightness()).toBeCloseTo(0.5, 1);
+    });
+
+    it('should replace variables in colors that only change the opacity', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --bg: white; }',
+            '    h1 { background: oklch(from var(--bg) l c h / 0.5); }',
+            '</style>',
+            '<h1>Colors with variables inside</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toMatch(/^oklch\(0 0 (0|none) \/ 0\.5\)$/);
     });
 
     it('should handle variables that are both contructed and usual colors', async () => {
