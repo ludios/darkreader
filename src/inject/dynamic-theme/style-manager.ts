@@ -620,7 +620,7 @@ function parseCSSImport(importDeclaration: string) {
     const [, url, conditions] = importDeclaration.match(new RegExp(cssImportRegex, 'i'))!;
     const parentRules: string[] = [];
     let media = conditions.trim();
-    const layerMatch = media.match(/^layer(\((.*?)\)|(?![\w\-\(]))\s*/i);
+    const layerMatch = media.match(/^layer(\(([^\)]*)\)|(?![\w\-\(]))\s*/i);
     if (layerMatch) {
         parentRules.push(`@layer ${layerMatch[2] ?? ''}`);
         media = media.substring(layerMatch[0].length);
@@ -676,7 +676,8 @@ async function replaceCSSImports(
     cssText = replaceCSSFontFace(cssText);
     cssText = replaceCSSRelativeURLsWithAbsolute(cssText, basePath);
 
-    const importMatches = getMatchesWithOffsets(cssImportRegex, cssText);
+    const sourceText = cssText;
+    const importMatches = getMatchesWithOffsets(cssImportRegex, sourceText);
     let prev: {text: string; offset: number} | null = null;
     let shouldIgnoreImportsInBetween = false;
     let diff = 0;
@@ -684,8 +685,8 @@ async function replaceCSSImports(
         let importedCSS: string;
         const prevImportEnd = prev ? (prev.offset + prev.text.length) : 0;
         const nextImportStart = match.offset;
-        const openBraceIndex = cssText.indexOf('{', prevImportEnd);
-        const closeBraceIndex = cssText.indexOf('}', prevImportEnd);
+        const openBraceIndex = sourceText.indexOf('{', prevImportEnd);
+        const closeBraceIndex = sourceText.indexOf('}', prevImportEnd);
         if (
             shouldIgnoreImportsInBetween || (
                 openBraceIndex >= 0 && openBraceIndex < nextImportStart &&
@@ -702,13 +703,15 @@ async function replaceCSSImports(
             } else {
                 try {
                     importedCSS = await loadText(absoluteURL);
-                    cache.set(absoluteURL, importedCSS);
+                    // Stops cyclic imports
+                    cache.set(absoluteURL, '');
                     importedCSS = await replaceCSSImports(
                         importedCSS,
                         getCSSBaseBath(absoluteURL),
                         cache,
                         depth + 1
                     );
+                    cache.set(absoluteURL, importedCSS);
                 } catch (err) {
                     logWarn(err);
                     importedCSS = '';

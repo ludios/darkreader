@@ -244,9 +244,10 @@ describe('STYLE ELEMENTS', () => {
         container.innerHTML = multiline(
             '<style>',
             `    @import ${getURL('h1 { background: gray; color: green; }')} layer(imported);`,
-            `    @import ${getURL('h1 em { color: red; }')} layer supports(display: block) screen and (min-width: 1px);`,
+            `    @import ${getURL('h1 em { color: blue; }')} layer supports(display: block) screen and (min-width: 1px);`,
+            `    @import ${getURL('h1 em { color: green !important; }')} supports(display: unknown);`,
             `    @import ${getURL('h1 em { color: green !important; }')} print;`,
-            '    @layer imported { h1 strong { color: red; } }',
+            '    @layer imported { h1 strong { color: gray; } }',
             '    h1 { color: red; }',
             '</style>',
             '<h1>Style <strong>with</strong> <em>@import</em>!</h1>',
@@ -256,8 +257,25 @@ describe('STYLE ELEMENTS', () => {
         await timeout(50);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
         expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
-        expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
-        expect(getComputedStyle(container.querySelector('h1 em')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(141, 141, 141)');
+        expect(getComputedStyle(container.querySelector('h1 em')!).color).toBe('rgb(51, 125, 255)');
+    });
+
+    it('should override style with the same @import in several layers', async () => {
+        const getURL = (css: string) => `url("data:text/css;utf8,${encodeURIComponent(css)}")`;
+        const nestedURL = getURL(`@import ${getURL('h1 { color: red; }')}; a{color:red}b{color:red}a{color:red}b{color:red}`);
+        container.innerHTML = multiline(
+            '<style>',
+            `    @import ${nestedURL} layer(first) print;`,
+            '    @layer first, second;',
+            `    @import ${nestedURL} layer(second);`,
+            '</style>',
+            '<h1>Style with @import!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
     });
 
     it('should not override style with @import that is handled after the theme is removed', async () => {
