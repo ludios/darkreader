@@ -66,6 +66,9 @@ if (__CHROMIUM_MV3__) {
     keepListeningToEvents();
 }
 
+// Chrome remembers the page that older versions have set
+chrome.runtime.setUninstallURL('');
+
 if (__WATCH__) {
     const PORT = __PORT__;
     const ALARM_NAME = 'socket-close';
