@@ -238,7 +238,7 @@ export class VariablesStore {
                     if (isVarDependant(sourceValue)) {
                         modifiedValue = replaceCSSVariablesNames(
                             sourceValue,
-                            (v) => wrapBgColorVariableName(v),
+                            (v) => this.isVarType(v, VAR_TYPE_BG_IMG) ? wrapBgImgVariableName(v) : wrapBgColorVariableName(v),
                             (fallback) => tryModifyBgColor(fallback, theme),
                         );
                     }
@@ -618,7 +618,8 @@ export class VariablesStore {
             const type = this.varTypes.get(v)!;
             this.varRefs.get(v)?.forEach((ref) => {
                 const prevType = this.varTypes.get(ref);
-                this.resolveVariableType(ref, type);
+                const isPartOfImage = (type & VAR_TYPE_BG_IMG) > 0 && !this.isVarType(ref, VAR_TYPE_BG_IMG);
+                this.resolveVariableType(ref, isPartOfImage ? (type & ~VAR_TYPE_BG_IMG) | VAR_TYPE_BG_COLOR : type);
                 if (this.varTypes.get(ref) !== prevType) {
                     queue.push(ref);
                 }

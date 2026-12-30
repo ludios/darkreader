@@ -794,6 +794,22 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundColor).toBe('rgba(0, 0, 0, 0.5)');
     });
 
+    it('should handle gradients in variables that depend on other variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --from: white; --gradient: linear-gradient(var(--from), var(--from)); }',
+            '    h1 { background-image: var(--gradient); }',
+            '    h2 { --gradients: var(--gradient), linear-gradient(white, white); background-image: var(--gradients); }',
+            '</style>',
+            '<h1>Color</h1>',
+            '<h2>Image</h2>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const gradient = 'linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))';
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe(gradient);
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',
