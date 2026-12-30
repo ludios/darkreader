@@ -817,14 +817,17 @@ describe('CSS VARIABLES OVERRIDE', () => {
             '    :root { --from: white; --gradient: linear-gradient(var(--from), var(--from)); }',
             '    h1 { background-image: var(--gradient); }',
             '    h2 { --gradients: var(--gradient), linear-gradient(white, white); background-image: var(--gradients); }',
+            '    h3 { --gradients: var(--unknown, linear-gradient(white, white)), linear-gradient(white, white); background-image: var(--gradients); }',
             '</style>',
             '<h1>Color</h1>',
             '<h2>Image</h2>',
+            '<h3>Image in a fallback</h3>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
         const gradient = 'linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))';
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe(gradient);
         expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
+        expect(getComputedStyle(container.querySelector('h3')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
     });
 
     it('should modify variables that have images and colors as values', () => {

@@ -9,7 +9,6 @@ const linearGradient = 'linear-';
 export interface ParsedGradient {
     typeGradient: string;
     match: string;
-    hasComma: boolean;
     index: number;
     offset: number;
 }
@@ -73,15 +72,8 @@ export function parseGradient(value: string): ParsedGradient[] {
             // we add that length as offset.
             offset: typeGradient.length + 2,
             index: index - typeGradient.length + gradientLength,
-            hasComma: true,
         });
     }
-
-    // Set the last result to not have a comma.
-    if (result.length) {
-        result[result.length - 1].hasComma = false;
-    }
-
 
     return result;
 }

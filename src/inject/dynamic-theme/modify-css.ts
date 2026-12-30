@@ -413,7 +413,6 @@ interface BgImageMatches {
     match: string;
     offset: number;
     typeGradient?: string;
-    hasComma?: boolean;
 }
 
 const imageSelectorQueue = new Map<string, Set<() => void>>();
@@ -508,7 +507,7 @@ export function getBgImageModifier(
                 .sort((a, b) => a.index > b.index ? 1 : -1);
 
         const getGradientModifier = (gradient: ParsedGradient) => {
-            const {typeGradient, match, hasComma} = gradient;
+            const {typeGradient, match} = gradient;
 
             const colorStopRegex = /^(from|color-stop|to)\(([^\(\)]*?,\s*)?(.*?)\)$/;
 
@@ -533,7 +532,7 @@ export function getBgImageModifier(
             });
 
             return (theme: Theme) => {
-                return `${typeGradient}(${parts.map((modify) => modify(theme)).join(', ')})${hasComma ? ', ' : ''}`;
+                return `${typeGradient}(${parts.map((modify) => modify(theme)).join(', ')})`;
             };
         };
 
@@ -698,8 +697,7 @@ export function getBgImageModifier(
         const modifiers: Array<CSSValueModifier | null> = [];
 
         let matchIndex = 0;
-        let prevHasComma = false;
-        matches.forEach(({type, match, index, typeGradient, hasComma, offset}, i) => {
+        matches.forEach(({type, match, index, typeGradient, offset}, i) => {
             const matchStart = index;
             const prefixStart = matchIndex;
             const matchEnd = matchStart + match.length + offset;
@@ -707,24 +705,13 @@ export function getBgImageModifier(
 
             // Make sure we still push all the unrelated content between gradients and URLs.
             if (prefixStart !== matchStart) {
-                if (prevHasComma) {
-                    modifiers.push(() => {
-                        let betweenValue = value.substring(prefixStart, matchStart);
-                        if (betweenValue[0] === ',') {
-                            betweenValue = betweenValue.substring(1);
-                        }
-                        return betweenValue;
-                    });
-                } else {
-                    modifiers.push(() => value.substring(prefixStart, matchStart));
-                }
+                modifiers.push(() => value.substring(prefixStart, matchStart));
             }
-            prevHasComma = hasComma || false;
 
             if (type === 'url') {
                 modifiers.push(getURLModifier(match));
             } else if (type === 'gradient') {
-                modifiers.push(getGradientModifier({match, index, typeGradient: typeGradient as string, hasComma: hasComma || false, offset}));
+                modifiers.push(getGradientModifier({match, index, typeGradient: typeGradient as string, offset}));
             }
 
             if (i === matches.length - 1) {
