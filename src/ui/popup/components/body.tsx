@@ -4,7 +4,7 @@ import {withForms} from 'malevic/forms';
 import {withState, useState} from 'malevic/state';
 
 import type {ExtensionData, ExtensionActions, News as NewsObject} from '../../../definitions';
-import {DONATE_URL, HOMEPAGE_URL, MOBILE_URL, getHelpURL} from '../../../utils/links';
+import {MOBILE_URL, getHelpURL} from '../../../utils/links';
 import {getLocalMessage} from '../../../utils/locales';
 import {isMobile} from '../../../utils/platform';
 import {getDuration} from '../../../utils/time';
@@ -21,7 +21,7 @@ import {MobileLinks, MobileLinksButton} from './news/mobile-links';
 import SiteListSettings from './site-list-settings';
 
 
-import {PlusBody, activate} from '@plus/popup/plus-body';
+import {PlusBody} from '@plus/popup/plus-body';
 
 declare const __THUNDERBIRD__: boolean;
 declare const __PLUS__: boolean;
@@ -138,87 +138,13 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
         }
     }
 
-    const birthdayMessage = getLocalMessage('we_celebrate_10_years');
-    let birthdayMessageSpec = <span>{birthdayMessage}</span>;
-    try {
-        const index10 = birthdayMessage.indexOf('10');
-        const indexDot = birthdayMessage.indexOf('.', index10);
-        if (index10 >= 0 && indexDot > index10) {
-            const timePassed = Date.now() - (new Date(2014, 6, 7)).getTime();
-            let years = Math.abs((new Date(timePassed)).getFullYear() - 1970);
-            years = Math.max(10, years);
-            birthdayMessageSpec = (
-                <span>
-                    {birthdayMessage.substring(0, index10)}
-                    <a href={`${HOMEPAGE_URL}/timeline/`} target="_blank" rel="noopener noreferrer">
-                        {`${years}${birthdayMessage.substring(index10 + 2, indexDot)}`}
-                    </a>
-                    {birthdayMessage.substring(indexDot)}
-                </span>
-            );
-        }
-    } catch (err) {
-        console.error(err);
-    }
-
-    const filterTab = <FilterSettings data={props.data} actions={props.actions}>
-        {__PLUS__ ? (
-            props.data.uiHighlights.includes('anniversary') ? (
-                <div class="ui-upgrade">
-                    <i class="ui-upgrade__icon">
-                    </i>
-                    <span class="ui-upgrade__message">
-                        Support the development and get access to the latest features
-                    </span>
-                    <a class="ui-upgrade__button" href={`${HOMEPAGE_URL}/plus/`} target="_blank" rel="noopener noreferrer">
-                        <span class="ui-upgrade__button__text">
-                            Upgrade
-                        </span>
-                    </a>
-                </div>
-            ) : (
-                <div class="ui-upgrade">
-                    <i class="ui-upgrade__icon">
-                    </i>
-                    <span class="ui-upgrade__message">
-                        Activate the latest features
-                    </span>
-                    <a class="ui-upgrade__button" target="_blank" rel="noopener noreferrer" onclick={() => {
-                        chrome.storage.local.get<Record<string, any>>({activationEmail: '', activationKey: ''}, async ({activationEmail, activationKey}) => {
-                            const result = await activate(activationEmail, activationKey);
-                            if (result) {
-                                context.refresh();
-                            } else {
-                                props.actions.changeSettings({previewNewestDesign: true});
-                            }
-                        });
-                    }}>
-                        <span class="ui-upgrade__button__text">
-                            Enable new design
-                        </span>
-                    </a>
-                </div>
-            )
-        ) : props.data.uiHighlights.includes('anniversary') ? (
-            <div class="birthday-container">
-                <i class="birthday-icon">🎉</i>
-                <span class="birthday-message">
-                    {birthdayMessageSpec}
-                </span>
-                <a class="donate-link" href={DONATE_URL} target="_blank" rel="noopener noreferrer">
-                    <span class="donate-link__text">{getLocalMessage('pay_for_using')}</span>
-                </a>
-            </div>
-        ) : null}
-    </FilterSettings>;
-
+    const filterTab = <FilterSettings data={props.data} actions={props.actions} />;
     const moreTab = <MoreSettings data={props.data} actions={props.actions} fonts={props.fonts} />;
 
     return (
         <body
             class={{
                 'ext-disabled': !props.data.isEnabled,
-                'ext-tall': __PLUS__ || props.data.uiHighlights.includes('anniversary'),
             }}
         >
             <Loader complete />

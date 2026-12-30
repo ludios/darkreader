@@ -1,8 +1,6 @@
 import {readLocalStorage, writeLocalStorage} from './utils/extension-api';
 
-const proposedHighlights: string[] = [
-    'anniversary',
-];
+const proposedHighlights: string[] = [];
 
 const KEY_UI_HIDDEN_HIGHLIGHTS = 'ui-hidden-highlights';
 
@@ -22,14 +20,7 @@ async function hideHighlights(keys: string[]): Promise<void> {
     await writeLocalStorage({[KEY_UI_HIDDEN_HIGHLIGHTS]: update});
 }
 
-async function restoreHighlights(keys: string[]): Promise<void> {
-    const hiddenHighlights = await getHiddenHighlights();
-    const update = Array.from(new Set([...hiddenHighlights.filter((h) => !keys.includes(h))]));
-    await writeLocalStorage({[KEY_UI_HIDDEN_HIGHLIGHTS]: update});
-}
-
 export default {
     getHighlightsToShow,
     hideHighlights,
-    restoreHighlights,
 };
