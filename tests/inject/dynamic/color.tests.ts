@@ -168,14 +168,15 @@ describe('COLOR PARSING', () => {
     it('should keep the channels of colors that are almost transparent', () => {
         container.innerHTML = multiline(
             '<style>',
-            '    :root { --bg: hwb(0 28% 20% / 0.04); }',
+            '    :root { --bg: hwb(0 12% 40% / 0.04); }',
             '    h1 { background-color: var(--bg) }',
-            '    h1 strong { background-color: rgba(204, 71, 71, 0.04) }',
+            '    h1 strong { background-color: rgba(153, 31, 31, 0.04) }',
             '</style>',
             '<h1>Weird color <strong>Power</strong>!</h1>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
         const {backgroundColor} = getComputedStyle(container.querySelector('h1 strong')!);
+        expect(backgroundColor).not.toBe('rgba(153, 31, 31, 0.04)');
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe(backgroundColor);
     });
 
