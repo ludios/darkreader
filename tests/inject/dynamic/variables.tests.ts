@@ -888,7 +888,7 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(rgbToHSL(parse(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor)!).l).toBeLessThan(0.1);
     });
 
-    it('should keep white neutral and light overlays visible when the color contains a variable', () => {
+    it('should give white the tint of the theme and keep light overlays visible when the color contains a variable', () => {
         container.innerHTML = multiline(
             '<style>',
             '    :root { --white: 1 0 0; --bg: white; --opacity: 0.1; }',
@@ -897,10 +897,11 @@ describe('CSS VARIABLES OVERRIDE', () => {
             '</style>',
             '<h1>Colors with <strong>variables</strong> inside</h1>',
         );
-        createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#181a1b'}, null, false);
+        createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: '#1b1a2f'}, null, false);
         const h1 = parse(getComputedStyle(container.querySelector('h1')!).backgroundColor)!;
-        expect(Math.max(h1.r, h1.g, h1.b)).toBeLessThan(28);
-        expect(Math.min(h1.r, h1.g, h1.b)).toBeGreaterThan(22);
+        expect(Math.abs(h1.r - 0x1b)).toBeLessThan(2);
+        expect(Math.abs(h1.g - 0x1a)).toBeLessThan(2);
+        expect(Math.abs(h1.b - 0x2f)).toBeLessThan(2);
         const strongStyle = getComputedStyle(container.querySelector('h1 strong')!);
         const overlay = parse(strongStyle.backgroundColor)!;
         expect(overlay.a).toBeCloseTo(0.1, 1);

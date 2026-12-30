@@ -1108,13 +1108,24 @@ type ColorModifyFunction = (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boo
 function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorModifyFunction) {
     variablesStore.hasUnregisteredColors = true;
     const modify = (r: number, g: number, b: number) => parseToHSLWithCache(modifyFunction({r, g, b, a: 1}, theme, false))!;
-    const [black, gray, white] = [0, 127.5, 255].map((v) => Math.round(modify(v, v, v).l * 100));
-    const saturation = Number(modify(255, 0, 0).s.toFixed(2));
-    // Colors close to black look neutral, and white can have any saturation because of rounding
-    const s = `calc(max(0, min(s, l * l / 4, (100 - l) * 20, 100)) * ${saturation})`;
-    const l = `${gray} + min(l / 50 - 1, 0) * ${gray - black} + max(l / 50 - 1, 0) * ${white - gray}`;
+    const round = (value: number) => Number(value.toFixed(3));
+    const [black, gray, white] = [0, 127.5, 255].map((v) => round(modify(v, v, v).l * 100));
+    const [darkSlope, lightSlope] = [round((gray - black) / 50), round((white - gray) / 50)];
+    const l = `${darkSlope > lightSlope ? 'min' : 'max'}(${black} + ${darkSlope} * l, ${round(2 * gray - white)} + ${lightSlope} * l)`;
+
+    // Neutral colors get the tint of the theme, which can be another one for dark colors. It's not exact,
+    // as the modified colors are rounded. White can have any saturation for the same reason.
+    const neutrality = 'clamp(0, max(13 - s, l - 99, 7 - l), 1)';
+    const [darkTint, lightTint] = [64, 192].map((v) => modify(v, v, v));
+    const getTint = (dark: number, light: number) => Math.abs(dark - light) < 5 ? light : `(${light} + ${dark - light} * clamp(0, (50 - l) * 9, 1))`;
+    const tintHue = getTint(Math.round(darkTint.h), Math.round(lightTint.h));
+    const tintSaturation = getTint(Math.round(darkTint.s * 100), Math.round(lightTint.s * 100));
+    // Colors close to black look neutral
+    const saturation = `min(s, l * l / 4, 100) * ${round(modify(255, 0, 0).s)}`;
+    const h = `calc(h + (${tintHue} - h) * ${neutrality})`;
+    const s = `calc(${saturation} + (${tintSaturation} - ${saturation}) * ${neutrality})`;
     // Light colors of a low opacity are mostly used on dark backgrounds and have to stay visible
-    return `hsl(from ${color} h ${s} max(${l}, min(l, ${white} / alpha)))`;
+    return `hsl(from ${color} ${h} ${s} max(${l}, min(l, ${white} / alpha)))`;
 }
 
 function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction, useRegisteredVarColor = true) {
