@@ -912,7 +912,8 @@ export function replaceCSSVariablesNames(
             if (finalFallback) {
                 return `var(${newName}, ${finalFallback})`;
             }
-            return `var(${newName})`;
+            // With an empty fallback, an undefined variable is valid
+            return match.includes(',') ? `var(${newName},)` : `var(${newName})`;
         }
 
         let newFallback: string;

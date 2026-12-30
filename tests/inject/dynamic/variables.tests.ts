@@ -721,6 +721,17 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(h1Style.backgroundImage).toContain('linear-gradient(rgb(0, 0, 0) 10%, ');
     });
 
+    it('should keep empty fallbacks of variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { --ring: var(--inset,) 0 0 0 1px white; box-shadow: var(--ring); }',
+            '</style>',
+            '<h1>Shadow</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toContain('0px 0px 0px 1px');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',
