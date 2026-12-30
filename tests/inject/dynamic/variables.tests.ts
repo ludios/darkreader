@@ -1630,17 +1630,43 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(58, 58, 58) 0px 0px 2px 0px, rgba(58, 58, 58, 0.5) 0px 0px 4px 0px');
     });
 
-    it('should modify a box-shadow in the fallback of a variable', () => {
+    it('should find the colors of a box-shadow with variables', () => {
+        const shadows = {
+            '0 0 var(--blur) white': 'rgb(0, 0, 0) 0px 0px 4px 0px',
+            '0 0 max(calc(var(--blur) * 0.5), 2px) white': 'rgb(0, 0, 0) 0px 0px 2px 0px',
+            'inset white 0 0 var(--blur)': 'rgb(0, 0, 0) 0px 0px 4px 0px inset',
+            'white 0 0 var(--blur),white 0 0 2px': 'rgb(0, 0, 0) 0px 0px 4px 0px, rgb(0, 0, 0) 0px 0px 2px 0px',
+            'oklch(calc(2 - max(1, min(1, 2))) 0 0) 0 0 var(--blur)': 'rgb(0, 0, 0) 0px 0px 4px 0px',
+            'color-mix(in srgb, white, #ffffff) 0 0 var(--blur)': 'rgb(0, 0, 0) 0px 0px 4px 0px',
+            '0 0 1px darkred, red 0 0 var(--blur)': 'rgb(111, 0, 0) 0px 0px 1px 0px, rgb(204, 0, 0) 0px 0px 4px 0px',
+            'var(--none, 0 0 2px white, 0 0 4px rgb(255, 255, 255))': 'rgb(0, 0, 0) 0px 0px 2px 0px, rgb(0, 0, 0) 0px 0px 4px 0px',
+            '0 0 4px var(--none, white)': 'rgb(0, 0, 0) 0px 0px 4px 0px',
+            '0 0 4px var(--none, var(--none, white))': 'rgb(0, 0, 0) 0px 0px 4px 0px',
+        };
         container.innerHTML = multiline(
             '<style>',
-            '    h1 {',
-            '        box-shadow: var(--shadow, 0 0 2px rgba(0, 0, 0, 0.5), 0 0 4px rgba(102, 102, 102, 0.5))',
-            '    }',
+            '    :root { --blur: 4px; }',
+            ...Object.keys(shadows).map((shadow, i) => `    .shadow-${i} { box-shadow: ${shadow} }`),
             '</style>',
-            '<h1>Shadows in a fallback</h1>',
+            ...Object.keys(shadows).map((_, i) => `<i class="shadow-${i}"></i>`),
         );
         createOrUpdateDynamicTheme(theme, null, false);
-        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgba(0, 0, 0, 0.5) 0px 0px 2px 0px, rgba(82, 82, 82, 0.5) 0px 0px 4px 0px');
+        Object.entries(shadows).forEach(([shadow, expected], i) => {
+            const {boxShadow} = getComputedStyle(container.querySelector(`.shadow-${i}`)!);
+            expect(boxShadow).withContext(shadow).toBe(expected);
+        });
+    });
+
+    it('should keep a box-shadow without a color', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { box-shadow: 0 0 2px white }',
+            '    h1 { box-shadow: 0 0 7px }',
+            '</style>',
+            '<h1>Shadow without a color</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toContain(' 0px 0px 7px 0px');
     });
 
     it('should keep the end of a box-shadow when its last color contains a variable', () => {

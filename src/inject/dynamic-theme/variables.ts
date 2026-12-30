@@ -6,7 +6,7 @@ import {getParenthesesRange} from '../../utils/text';
 
 import {iterateColorRules, iterateColorRuleDeclarations, iterateCSSDeclarations} from './css-rules';
 import {modifyBorderColor, modifyForegroundColor, modifySolidBackgroundColor} from './modify-colors';
-import {getBgImageModifier, getShadowModifierWithInfo, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
+import {getBgImageModifier, getShadowModifier, isFilterCompatibleProp, pushFilterSelector, setAsyncModificationCanceller} from './modify-css';
 import type {CSSValueModifier, FilterType} from './modify-css';
 
 export interface ModifiedVarDeclaration {
@@ -346,11 +346,7 @@ export class VariablesStore {
                     );
                     // Check if the property is box-shadow and if so, do a pass-through to modify the shadow.
                     if (property === 'box-shadow') {
-                        const shadowModifier = getShadowModifierWithInfo(variableReplaced)!;
-                        const modifiedShadow = shadowModifier(theme);
-                        if (modifiedShadow.unparsableMatchesLength !== modifiedShadow.matchesLength) {
-                            return modifiedShadow.result;
-                        }
+                        return getShadowModifier(variableReplaced)(theme);
                     }
                     return variableReplaced;
                 };

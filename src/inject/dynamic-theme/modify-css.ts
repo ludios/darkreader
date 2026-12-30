@@ -40,14 +40,6 @@ export function cancelAsyncModification(promise: Promise<unknown>): void {
     }
 }
 
-export interface CSSValueModifierResult {
-    result: string;
-    matchesLength: number;
-    unparsableMatchesLength: number;
-}
-
-export type CSSValueModifierWithInfo = (theme: Theme) => CSSValueModifierResult;
-
 export interface ModifiableCSSDeclaration {
     property: string;
     value: string | CSSValueModifier | CSSVariableModifier;
@@ -764,47 +756,51 @@ export function getBgImageModifier(
     }
 }
 
-export function getShadowModifierWithInfo(value: string): CSSValueModifierWithInfo | null {
-    try {
-        let index = 0;
-        // Colors can contain other functions, e.g. `rgba(0, 0, 0, calc((1 - 0.5) * 0.5))`.
-        // Variables end at the first bracket, so that the colors in their fallbacks are found.
-        const colorMatches = getMatches(/(^|\s)(?!calc)(var\(.+?\)|[a-z]+\(([^()]|\(([^()]|\([^()]*\))*\))+\)|#[0-9a-f]+|[a-z]+)(.*?(inset|outset)?($|,))/ig, value, 2);
-        let notParsed = 0;
-        const modifiers = colorMatches.map((match, i) => {
-            const prefixIndex = index;
-            const matchIndex = value.indexOf(match, index);
-            const matchEnd = matchIndex + match.length;
-            index = matchEnd;
-            const suffix = i === colorMatches.length - 1 ? value.substring(matchEnd) : '';
-            const rgb = parseColorWithCache(match);
-            if (!rgb) {
-                notParsed++;
-                return () => `${value.substring(prefixIndex, matchEnd)}${suffix}`;
-            }
-            return (theme: Theme) => `${value.substring(prefixIndex, matchIndex)}${modifyShadowColor(rgb, theme)}${suffix}`;
-        });
-
-        return (theme: Theme) => {
-            const modified = modifiers.map((modify) => modify(theme)).join('');
-            return {
-                matchesLength: colorMatches.length,
-                unparsableMatchesLength: notParsed,
-                result: modified,
-            };
-        };
-    } catch (err) {
-        logWarn(`Unable to parse shadow ${value}`, err);
-        return null;
-    }
+interface ShadowColor {
+    start: number;
+    end: number;
+    rgb: RGBA;
 }
 
-export function getShadowModifier(value: string): CSSValueModifier | null {
-    const shadowModifier = getShadowModifierWithInfo(value);
-    if (!shadowModifier) {
-        return null;
+function findShadowColors(value: string, start = 0, end = value.length): ShadowColor[] {
+    const colors: ShadowColor[] = [];
+    const nameRegex = /[^\s,\(\)]+/g;
+    nameRegex.lastIndex = start;
+    let componentsCount = 0;
+    let match: RegExpExecArray | null;
+    while ((match = nameRegex.exec(value)) && match.index < end) {
+        const nameStart = match.index;
+        const nameEnd = nameRegex.lastIndex;
+        const componentEnd = (value[nameEnd] === '(' && getParenthesesRange(value, nameEnd)?.end) || nameEnd;
+        if (match[0] === 'var') {
+            const commaIndex = value.indexOf(',', nameEnd);
+            if (commaIndex >= 0 && commaIndex < componentEnd) {
+                colors.push(...findShadowColors(value, commaIndex + 1, componentEnd - 1));
+            }
+        } else if (/^[a-z#]/i.test(match[0])) {
+            const rgb = parseColorWithCache(value.substring(nameStart, componentEnd));
+            if (rgb) {
+                colors.push({start: nameStart, end: componentEnd, rgb});
+            }
+        }
+        componentsCount++;
+        nameRegex.lastIndex = componentEnd;
     }
-    return (theme: Theme) => shadowModifier(theme).result;
+    // A fallback that is a single color was already modified with its variable
+    return start > 0 && componentsCount === 1 ? [] : colors;
+}
+
+export function getShadowModifier(value: string): (theme: Theme) => string {
+    const colors = findShadowColors(value);
+    return (theme: Theme) => {
+        let index = 0;
+        const parts = colors.map(({start, end, rgb}) => {
+            const prefix = value.substring(index, start);
+            index = end;
+            return `${prefix}${modifyShadowColor(rgb, theme)}`;
+        });
+        return `${parts.join('')}${value.substring(index)}`;
+    };
 }
 
 export function getScrollbarColorModifier(value: string): string | CSSValueModifier | null {
