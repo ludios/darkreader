@@ -1,4 +1,5 @@
 import {isSystemDarkModeEnabled} from './media-query';
+import {getParenthesesRange} from './text';
 
 export interface RGBA {
     r: number;
@@ -639,6 +640,10 @@ let canvas: HTMLCanvasElement;
 let context: CanvasRenderingContext2D;
 
 function domParseColor($color: string) {
+    // The canvas would add missing brackets
+    if (getParenthesesRange($color)?.end !== $color.length) {
+        return null;
+    }
     if (!context) {
         canvas = document.createElement('canvas');
         canvas.width = 1;

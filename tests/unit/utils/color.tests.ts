@@ -64,6 +64,8 @@ test('Color parsing', () => {
     expect(parse('sponge')).toBeNull();
     expect(parse('hsl(0, 0%, 0%) rgb(0, 0, 0)')).toBeNull();
     expect(parse('#hello')).toBeNull();
+    expect(parse('rgb(255 0 0 / calc(0.25 + 0.25)')).toBeNull();
+    expect(parse('oklch(calc(0.25 + 0.25) 0 0')).toBeNull();
 });
 
 test('Stringify color', () => {
