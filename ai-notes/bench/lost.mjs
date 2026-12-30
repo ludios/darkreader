@@ -1,4 +1,4 @@
-// Counts the elements whose whole `background-image` or `box-shadow` is gone with Dark Reader, e.g. as a variable
+// Counts each `background-image` and `box-shadow` that is gone with Dark Reader, e.g. as a variable
 // of an override isn't defined. Needs CHROME_BIN.
 //
 //   node lost.mjs CORPUS_DIR darkreader.js [SITE...]
@@ -61,7 +61,7 @@ for (const name of pages.keys()) {
         const before = await page.evaluate(dump);
         await page.evaluate(`${code}; DarkReader.setFetchMethod(window.fetch); DarkReader.enable(); 0`);
         await wait(3000);
-        if (!await page.evaluate(() => document.querySelector('.darkreader--user-agent'))) {
+        if (!await page.evaluate(() => Boolean(document.querySelector('.darkreader--user-agent')))) {
             throw new Error('not themed');
         }
         const after = await page.evaluate(dump);
