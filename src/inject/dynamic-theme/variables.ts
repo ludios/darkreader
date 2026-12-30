@@ -557,8 +557,12 @@ export class VariablesStore {
     }
 
     private inspectVariable(varName: string, value: string, isInline = false) {
-        this.unstableVarValues.set(varName, value);
-        if (!isInline || !this.sheetVarValues.has(varName)) {
+        // An empty value mostly turns something off, so other ones are better for inserting
+        const isEmpty = value === ' ';
+        if (!isEmpty || !this.unstableVarValues.has(varName)) {
+            this.unstableVarValues.set(varName, value);
+        }
+        if (!(isInline || isEmpty) || !this.sheetVarValues.has(varName)) {
             this.sheetVarValues.set(varName, value);
         }
 
@@ -573,8 +577,6 @@ export class VariablesStore {
         if (this.definedVars.has(varName)) {
             return;
         }
-        this.definedVars.add(varName);
-        this.varsChanged = true;
 
         const valueOrFallback = hasVar ? getVarFallback(value) : value;
 
@@ -586,12 +588,15 @@ export class VariablesStore {
             (hasVar && colorFunctionRegex.test(valueOrFallback))
         );
         if (isColor) {
+            this.definedVars.add(varName);
             this.unknownColorVars.add(varName);
+            this.varsChanged = true;
         } else if (
             valueOrFallback.includes('url(') ||
             valueOrFallback.includes('linear-gradient(') ||
             valueOrFallback.includes('radial-gradient(')
         ) {
+            this.definedVars.add(varName);
             this.resolveVariableType(varName, VAR_TYPE_BG_IMG);
         }
     }

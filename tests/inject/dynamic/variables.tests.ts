@@ -874,6 +874,25 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h3')!).backgroundColor).toBe('rgb(0, 0, 0)');
     });
 
+    it('should find colors and images after other values of the same variable', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --bg: ; --image: none; --channels: 0 0% 100%; }',
+            '    h1 { --bg: white; background: var(--bg); }',
+            '    h2 { --image: linear-gradient(white, white); background: var(--image); }',
+            '    h3 { background: hsl(var(--channels)); }',
+            '    h4 { --channels: ; }',
+            '</style>',
+            '<h1>Color</h1>',
+            '<h2>Image</h2>',
+            '<h3>Channels</h3>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(0, 0, 0)');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))');
+        expect(getComputedStyle(container.querySelector('h3')!).backgroundColor).toBe('rgb(0, 0, 0)');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',
