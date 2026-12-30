@@ -1,24 +1,18 @@
 @import "../../theme.less";
 
-.page-viewer {
-    height: 100%;
-    position: relative;
-}
-
 .page {
     align-items: stretch;
-    background-color: @color-back;
     display: none;
     flex-direction: column;
-    height: 100%;
-    justify-content: stretch;
-    left: 0;
-    position: absolute;
-    top: 0;
-    width: 100%;
 
     &--active {
         display: flex;
+    }
+
+    // Fits all groups of the theme page,
+    // so expanding another one doesn't resize the popup
+    &:not(:first-child) {
+        min-height: 26.75rem;
     }
 
     &__back-button {
