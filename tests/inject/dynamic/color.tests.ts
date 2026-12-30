@@ -149,6 +149,20 @@ describe('COLOR PARSING', () => {
         expect(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor).toBe('rgba(24, 26, 27, 0.6)');
     });
 
+    it('should keep the channels of colors that are almost transparent', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --bg: hwb(0 28% 20% / 0.04); }',
+            '    h1 { background-color: var(--bg) }',
+            '    h1 strong { background-color: rgba(204, 71, 71, 0.04) }',
+            '</style>',
+            '<h1>Weird color <strong>Power</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const {backgroundColor} = getComputedStyle(container.querySelector('h1 strong')!);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe(backgroundColor);
+    });
+
     it('should not replace colors that contain variables with the colors parsed before', () => {
         container.innerHTML = multiline(
             '<style>',

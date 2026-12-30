@@ -692,6 +692,11 @@ function domParseColor($color: string) {
     if (!isValid) {
         return null;
     }
+    // Pixels are less exact for semi-transparent colors, and random if fingerprinting is resisted
+    const fillStyle = context.fillStyle as string;
+    if (/^(#|rgba\()/.test(fillStyle)) {
+        return parse(fillStyle);
+    }
     context.clearRect(0, 0, 1, 1);
     context.fillRect(0, 0, 1, 1);
     const d = context.getImageData(0, 0, 1, 1).data;
