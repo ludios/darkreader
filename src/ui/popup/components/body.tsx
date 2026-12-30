@@ -4,7 +4,7 @@ import {withForms} from 'malevic/forms';
 import {withState, useState} from 'malevic/state';
 
 import type {ExtensionData, ExtensionActions, News as NewsObject} from '../../../definitions';
-import {MOBILE_URL, getHelpURL} from '../../../utils/links';
+import {getHelpURL} from '../../../utils/links';
 import {getLocalMessage} from '../../../utils/locales';
 import {isMobile} from '../../../utils/platform';
 import {getDuration} from '../../../utils/time';
@@ -17,7 +17,6 @@ import {Header, MoreSiteSettings, MoreToggleSettings} from './header';
 import Loader from './loader';
 import MoreSettings from './more-settings';
 import {NewsGroup, NewsButton} from './news';
-import {MobileLinks, MobileLinksButton} from './news/mobile-links';
 import SiteListSettings from './site-list-settings';
 
 
@@ -34,7 +33,6 @@ interface BodyProps {
 interface BodyState {
     activeTab: string;
     newsOpen: boolean;
-    mobileLinksOpen: boolean;
     didNewsSlideIn: boolean;
     moreSiteSettingsOpen: boolean;
     moreToggleSettingsOpen: boolean;
@@ -45,7 +43,6 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
     const {state, setState} = useState<BodyState>({
         activeTab: 'Filter',
         newsOpen: false,
-        mobileLinksOpen: false,
         didNewsSlideIn: false,
         moreSiteSettingsOpen: false,
         moreToggleSettingsOpen: false,
@@ -95,11 +92,7 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
         if (state.newsOpen && unreadNews.length > 0) {
             props.actions.markNewsAsRead(unreadNews.map(({id}) => id));
         }
-        setState({newsOpen: !state.newsOpen, mobileLinksOpen: false, didNewsSlideIn: state.didNewsSlideIn || !state.newsOpen});
-    }
-
-    function toggleMobileLinks() {
-        setState({mobileLinksOpen: !state.mobileLinksOpen, newsOpen: false});
+        setState({newsOpen: !state.newsOpen, didNewsSlideIn: state.didNewsSlideIn || !state.newsOpen});
     }
 
     function onNewsOpen(...news: NewsObject[]) {
@@ -155,19 +148,10 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
                 }}
             />
 
-            <div class="mobile-link-container">
-                <a class="mobile-link" href={MOBILE_URL} target="_blank" rel="noopener noreferrer">
-                    <span class="mobile-link__icon"></span>
-                    <span class="mobile-link__text">
-                        {getLocalMessage('mobile_link')}
-                    </span>
-                </a>
-            </div>
             <footer>
                 <div class="footer-buttons">
                     <a class="footer-help-link" href={getHelpURL()} target="_blank" rel="noopener noreferrer">{getLocalMessage('help')}</a>
                     <NewsButton active={state.newsOpen} count={displayedNewsCount} onClick={toggleNews} />
-                    <MobileLinksButton active={state.mobileLinksOpen} onClick={toggleMobileLinks} />
                 </div>
             </footer>
             <NewsGroup
@@ -175,10 +159,6 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
                 expanded={state.newsOpen}
                 onNewsOpen={onNewsOpen}
                 onClose={toggleNews}
-            />
-            <MobileLinks
-                expanded={state.mobileLinksOpen}
-                onClose={toggleMobileLinks}
             />
             <MoreSiteSettings
                 data={props.data}
