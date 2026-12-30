@@ -766,28 +766,30 @@ function findShadowColors(value: string, start = 0, end = value.length): ShadowC
     const colors: ShadowColor[] = [];
     const nameRegex = /[^\s,\(\)]+/g;
     nameRegex.lastIndex = start;
-    let componentsCount = 0;
     let match: RegExpExecArray | null;
     while ((match = nameRegex.exec(value)) && match.index < end) {
-        const nameStart = match.index;
+        const name = match[0];
         const nameEnd = nameRegex.lastIndex;
         const componentEnd = (value[nameEnd] === '(' && getParenthesesRange(value, nameEnd)?.end) || nameEnd;
-        if (match[0] === 'var') {
-            const commaIndex = value.indexOf(',', nameEnd);
-            if (commaIndex >= 0 && commaIndex < componentEnd) {
-                colors.push(...findShadowColors(value, commaIndex + 1, componentEnd - 1));
+        const component = value.substring(match.index, componentEnd);
+        if (name === 'var') {
+            const commaIndex = component.indexOf(',');
+            // The fallbacks of the palette's variables are already modified
+            if (commaIndex >= 0 && !/^var\(--darkreader-(background|overlay)-/.test(component)) {
+                colors.push(...findShadowColors(value, match.index + commaIndex + 1, componentEnd - 1));
             }
-        } else if (/^[a-z#]/i.test(match[0])) {
-            const rgb = parseColorWithCache(value.substring(nameStart, componentEnd));
+        } else if (name === 'color-mix' || name === 'light-dark') {
+            // The result can depend on the color and the scheme of the element
+            colors.push(...findShadowColors(value, nameEnd + 1, componentEnd - 1));
+        } else if (/^[a-z#]/i.test(name) && !/currentcolor/i.test(component)) {
+            const rgb = parseColorWithCache(component);
             if (rgb) {
-                colors.push({start: nameStart, end: componentEnd, rgb});
+                colors.push({start: match.index, end: componentEnd, rgb});
             }
         }
-        componentsCount++;
         nameRegex.lastIndex = componentEnd;
     }
-    // A fallback that is a single color was already modified with its variable
-    return start > 0 && componentsCount === 1 ? [] : colors;
+    return colors;
 }
 
 export function getShadowModifier(value: string): (theme: Theme) => string {
