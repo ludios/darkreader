@@ -91,6 +91,14 @@ test('type gradients', () => {
             index: 142,
         },
     ]);
+    expect(parseGradient('var(--gradient), var(--linear-gradient), linear-gradient(red, blue)')).toEqual([{
+        typeGradient: 'linear-gradient',
+        match: 'red, blue',
+        offset: 17,
+        index: 41,
+        hasComma: false,
+    }]);
+
     expect(parseGradient('radial-gradient(rgb(200))')).toEqual([{
         typeGradient: 'radial-gradient',
         match: 'rgb(200)',

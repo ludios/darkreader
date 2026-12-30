@@ -53,8 +53,10 @@ export function parseGradient(value: string): ParsedGradient[] {
             }
         });
 
-        if (!typeGradient) {
-            break;
+        // The name of a variable can also contain it, e.g. `var(--linear-gradient)`
+        if (!typeGradient || value[index + gradientLength] !== '(') {
+            startIndex = index + gradientLength;
+            continue;
         }
 
         // Now we know the type of gradient.
