@@ -1065,6 +1065,15 @@ function parseRawColorValue(input: string) {
     return {isRaw: false, color: input};
 }
 
+// `rgb(var(--color) / 0.5)` is only valid without commas, and `rgba(var(--color), 0.5)` only with commas
+function formatRawColorValue({r, g, b, a}: RGBA, hasCommas: boolean) {
+    const hasAlpha = a != null && !Number.isNaN(a) && a !== 1;
+    if (hasCommas) {
+        return hasAlpha ? `${r}, ${g}, ${b}, ${a}` : `${r}, ${g}, ${b}`;
+    }
+    return hasAlpha ? `${r} ${g} ${b} / ${a}` : `${r} ${g} ${b}`;
+}
+
 type ColorModifyFunction = (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boolean) => string;
 
 // The variables of a color like oklch(from var(--color) 0.2 c h) can differ between elements,
@@ -1101,11 +1110,7 @@ function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorM
             // but just to be safe, we will return outputColor.
             const outputInRGB = parseColorWithCache(outputColor);
             return (
-                outputInRGB ? (
-                    Number.isNaN(outputInRGB.a) || outputInRGB.a === 1 ?
-                        `${outputInRGB.r}, ${outputInRGB.g}, ${outputInRGB.b}` :
-                        `${outputInRGB.r}, ${outputInRGB.g}, ${outputInRGB.b}, ${outputInRGB.a}`
-                ) : outputColor
+                outputInRGB ? formatRawColorValue(outputInRGB, input.includes(',')) : outputColor
             );
         }
         return outputColor;

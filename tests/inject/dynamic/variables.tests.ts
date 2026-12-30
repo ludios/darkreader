@@ -779,6 +779,21 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(0, 0, 0) 0px 0px 3px 0px');
     });
 
+    it('should keep the separators of raw colors', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --spaces: 255 255 255; --commas: 255, 255, 255; }',
+            '    h1 { background-color: rgb(var(--spaces) / 0.5); }',
+            '    h2 { background-color: rgba(var(--commas), 0.5); }',
+            '</style>',
+            '<h1>Spaces</h1>',
+            '<h2>Commas</h2>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgba(0, 0, 0, 0.5)');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundColor).toBe('rgba(0, 0, 0, 0.5)');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',
