@@ -813,8 +813,8 @@ describe('CSS VARIABLES OVERRIDE', () => {
     it('should modify each color in the value of a variable', () => {
         container.innerHTML = multiline(
             '<style>',
-            '    :root { --white: 0 0% 100%; --start: 10%; --end: 90%; }',
-            '    h1 { --from: white var(--start); --to: hsl(var(--white)) var(--end); --stops: var(--from), rgb(255 255 255) 50%, var(--to); }',
+            '    :root { --white: 255 255 255; --start: 10%; --end: 90%; }',
+            '    h1 { --from: white var(--start); --to: rgb(var(--white)) var(--end); --stops: var(--from), rgb(255 255 255) 50%, var(--to); }',
             '    h1 { background-image: linear-gradient(var(--stops)); }',
             '    h2 { --a: white; --b: white; --c: white; --stops: var(--a), var(--b), var(--c); }',
             '    h2 { background-image: linear-gradient(var(--stops)); }',
@@ -830,6 +830,30 @@ describe('CSS VARIABLES OVERRIDE', () => {
         const h3Style = getComputedStyle(container.querySelector('h3')!);
         expect(h3Style.borderTopColor).not.toBe('rgb(255, 255, 255)');
         expect(h3Style.boxShadow).toBe('rgb(0, 0, 0) 0px 0px 1px 0px, rgb(0, 0, 0) 0px 0px 2px 0px');
+    });
+
+    it('should modify colors with variables in longer values', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --white: 0 0% 100%; }',
+            '    h1 { border: 1px solid hsl(var(--white)); background-image: linear-gradient(hsl(var(--white)), hsl(var(--white))); }',
+            '    h2 { --shadow: 0 0 1px rgb(255 255 255 / var(--alpha)); box-shadow: var(--shadow); --alpha: 0.5; }',
+            '    h3 { box-shadow: rgb(255 255 255) 0 0 var(--blur); --blur: 1px; --alpha: 1; }',
+            '</style>',
+            '<h1>Border and gradient</h1>',
+            '<h2>Shadow in a variable</h2>',
+            '<h3>Shadow that starts with a color</h3>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const h1Style = getComputedStyle(container.querySelector('h1')!);
+        expect(h1Style.borderTopStyle).toBe('solid');
+        expect(rgbToHSL(parse(h1Style.borderTopColor)!).l).toBeCloseTo(0.2, 1);
+        const stop = h1Style.backgroundImage.match(/^linear-gradient\((.*), \1\)$/)![1];
+        expect(rgbToHSL(parse(stop)!).l).toBe(0);
+        const shadowColor = parse(getComputedStyle(container.querySelector('h2')!).boxShadow.replace(' 0px 0px 1px 0px', ''))!;
+        expect(shadowColor.a).toBeCloseTo(0.5, 1);
+        expect(rgbToHSL(shadowColor).l).toBeLessThan(0.1);
+        expect(getComputedStyle(container.querySelector('h3')!).boxShadow).toBe('rgb(0, 0, 0) 0px 0px 1px 0px');
     });
 
     it('should handle empty variables', () => {
