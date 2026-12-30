@@ -8,8 +8,11 @@ Sites build palettes with e.g. `oklch(from var(--main) 0.1 c h)` or `oklch(var(-
 - The wrapped colors aren't in the palette. Once a page had one (`hasComputedColors`), a change of the theme's colors renders everything again.
 - The browser needs relative colors where the channels of `hsl()` are numbers (`isRelativeHSLColorSupported`), else only the variables are replaced.
 
+Colors without variables, e.g. `rgb(calc(1 + 2), max(3, 4), 5)` once the values of its variables are in it, are parsed by a canvas (`domParseColor()` in `color.ts`). Upstream calculates `calc()` itself (`lowerCalcExpression()`, `math-eval.ts`), but rounds each result to an integer, so opacities became 0 or 1, and can't read parentheses. The canvas costs about 1 µs more per new color, and 0.5 ms (Chrome) or 1.2 ms (Firefox) once per page. `fillStyle` gives `rgb()`, `hsl()` and `hwb()` colors back exactly; the painted pixel is up to 6 levels off at an opacity of 4%, and random in pages with Firefox's `privacy.resistFingerprinting` (not tried in the extension's own world). The canvas also takes colors whose last bracket is missing, so the code that cuts a color out of a value has to find all of it.
+
 Not handled:
 
+- A color that comes after a variable in the same shadow, e.g. `0 0 var(--blur) red`: `getShadowModifierWithInfo()` takes the variable for the color.
 - `border-image` in shorthand form. Matuzo paints the bar of its menu with it on narrow screens, so it has a fix in `dynamic-theme-fixes.config`.
 - Variables in the inline style of `<html>` that refer to other variables: `getRootVarsText()` doesn't replace the names, so `<html style="--bg: var(--white)">` stays white.
 - Literal colors in a gradient that also has a variable, if it isn't in a variable itself.

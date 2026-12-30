@@ -1,6 +1,4 @@
-import {evalMath} from './math-eval';
 import {isSystemDarkModeEnabled} from './media-query';
-import {getParenthesesRange} from './text';
 
 export interface RGBA {
     r: number;
@@ -142,6 +140,8 @@ export function hslToString(hsl: HSLA): string {
 
 const rgbMatch = /^rgba?\([^\(\)]+\)$/;
 const hslMatch = /^hsla?\([^\(\)]+\)$/;
+// Channels can contain functions, e.g. rgb(calc(1 + 2), max(3, 4), 5)
+const calculatedMatch = /^(rgb|hsl)a?\([^\)]*\(/;
 const hexMatch = /^#[0-9a-f]+$/i;
 
 const supportedColorFuncs = [
@@ -155,17 +155,12 @@ const supportedColorFuncs = [
 ];
 
 export function parse($color: string): RGBA | null {
-    let c = $color.trim().toLowerCase();
+    const c = $color.trim().toLowerCase();
     if (c.includes('(from ')) {
         if (c.indexOf('(from') !== c.lastIndexOf('(from')) {
             return null;
         }
         return domParseColor(c);
-    }
-
-    // The canvas calculates by itself, and rounding would break e.g. oklch(calc(0.5 + 0.1) 0.1 30)
-    if (c.includes('calc(') && /^(rgb|hsl)a?\(/.test(c)) {
-        c = lowerCalcExpression(c);
     }
 
     if (c.match(rgbMatch)) {
@@ -180,6 +175,10 @@ export function parse($color: string): RGBA | null {
 
     if (c.match(hslMatch)) {
         return parseHSL(c);
+    }
+
+    if (c.match(calculatedMatch)) {
+        return domParseColor(c);
     }
 
     if (c.match(hexMatch)) {
@@ -446,43 +445,6 @@ function getSystemColor($color: string): RGBA {
         b: (n >> 0) & 255,
         a: 1,
     };
-}
-
-// lowerCalcExpression is a helper function that tries to remove `calc(...)`
-// expressions from the given string. It can only lower expressions to a certain
-// degree so we can keep this function easy and simple to understand.
-export function lowerCalcExpression(color: string): string {
-    // searchIndex will be used as searchIndex and as a "cursor" within
-    // the calc(...) expression.
-    let searchIndex = 0;
-
-    // Replace the content between two indices.
-    const replaceBetweenIndices = (start: number, end: number, replacement: string) => {
-        color = color.substring(0, start) + replacement + color.substring(end);
-    };
-
-    // Run this code until it doesn't find any `calc(...)`.
-    while ((searchIndex = color.indexOf('calc(')) !== -1) {
-        // Get the parentheses ranges of `calc(...)`.
-        const range = getParenthesesRange(color, searchIndex);
-        if (!range) {
-            break;
-        }
-
-        // Get the content between the parentheses.
-        let slice = color.slice(range.start + 1, range.end - 1);
-        // Does the content include a percentage?
-        const includesPercentage = slice.includes('%');
-        // Remove all percentages.
-        slice = slice.split('%').join('');
-
-        // Pass the content to the evalMath library and round its output.
-        const output = Math.round(evalMath(slice));
-
-        // Replace `calc(...)` with the result.
-        replaceBetweenIndices(range.start - 4, range.end, output + (includesPercentage ? '%' : ''));
-    }
-    return color;
 }
 
 const knownColors: Map<string, number> = new Map(Object.entries({

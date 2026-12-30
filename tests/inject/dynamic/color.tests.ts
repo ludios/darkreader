@@ -91,6 +91,22 @@ describe('COLOR PARSING', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(35, 38, 40)');
     });
 
+    it('should handle fractions, parentheses and other functions in calculated colors', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --alpha: 0.5; --lightness: 40; }',
+            '    h1 { background-color: rgba(255, 255, 255, calc(var(--alpha) * 0.5)) }',
+            '    h1 strong { background-color: hsl(0, 0%, calc((60 + var(--lightness)) * 1%)) }',
+            '    h1 em { background-color: rgb(255 255 max(var(--lightness), 255)) }',
+            '</style>',
+            '<h1>Weird color <strong>Power</strong> <em>and more</em>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgba(96, 104, 108, 0.25)');
+        expect(getComputedStyle(container.querySelector('h1 strong')!).backgroundColor).toBe('rgb(24, 26, 27)');
+        expect(getComputedStyle(container.querySelector('h1 em')!).backgroundColor).toBe('rgb(24, 26, 27)');
+    });
+
     it('should handle gradient\'s cases with rgb(...) xx%', async () => {
         container.innerHTML = multiline(
             '<style>',
