@@ -810,6 +810,28 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
     });
 
+    it('should modify each color in the value of a variable', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --white: 0 0% 100%; --start: 10%; --end: 90%; }',
+            '    h1 { --from: white var(--start); --to: hsl(var(--white)) var(--end); --stops: var(--from), rgb(255 255 255) 50%, var(--to); }',
+            '    h1 { background-image: linear-gradient(var(--stops)); }',
+            '    h2 { --a: white; --b: white; --c: white; --stops: var(--a), var(--b), var(--c); }',
+            '    h2 { background-image: linear-gradient(var(--stops)); }',
+            '    h3 { --line: 1px solid white; --shadow: 0 0 1px white, 0 0 2px white; border: var(--line); box-shadow: var(--shadow); }',
+            '</style>',
+            '<h1>Colors and positions</h1>',
+            '<h2>Three colors</h2>',
+            '<h3>Border and shadow</h3>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0) 10%, rgb(0, 0, 0) 50%, rgb(0, 0, 0) 90%)');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0), rgb(0, 0, 0))');
+        const h3Style = getComputedStyle(container.querySelector('h3')!);
+        expect(h3Style.borderTopColor).not.toBe('rgb(255, 255, 255)');
+        expect(h3Style.boxShadow).toBe('rgb(0, 0, 0) 0px 0px 1px 0px, rgb(0, 0, 0) 0px 0px 2px 0px');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',

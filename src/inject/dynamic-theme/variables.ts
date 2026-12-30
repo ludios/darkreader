@@ -205,24 +205,28 @@ export class VariablesStore {
                         return;
                     }
                     const property = varNameWrapper(varName);
-                    let modifiedValue: string;
-                    if (isVarDependant(sourceValue)) {
-                        if (isConstructedColorVar(sourceValue)) {
-                            let value = insertVarValues(sourceValue, rule.selectorText ? this.sheetVarValues : this.unstableVarValues);
+                    const varValues = rule.selectorText ? this.sheetVarValues : this.unstableVarValues;
+                    const modifyPart = (part: string) => {
+                        if (!isVarDependant(part)) {
+                            return parseColorWithCache(part) ? colorModifier(part, theme) : part;
+                        }
+                        if (part === sourceValue ? constructedColorRegex.test(part) : hasInsertedVarValues(part)) {
+                            let value = insertVarValues(part, varValues);
                             if (!value) {
                                 value = typeNum === VAR_TYPE_BG_COLOR ? '#ffffff' : '#000000';
                             }
-                            modifiedValue = colorModifier(value, theme);
-                        } else {
-                            modifiedValue = replaceCSSVariablesNames(
-                                sourceValue,
-                                (v) => varNameWrapper(v),
-                                (fallback) => colorModifier(fallback, theme),
-                            );
+                            return colorModifier(value, theme);
                         }
-                    } else {
-                        modifiedValue = colorModifier(sourceValue, theme);
-                    }
+                        return replaceCSSVariablesNames(
+                            part,
+                            (v) => varNameWrapper(v),
+                            (fallback) => colorModifier(fallback, theme),
+                        );
+                    };
+                    const rawColor = rawColorWithVarsRegex.test(sourceValue) ? insertVarValues(sourceValue, varValues) : sourceValue;
+                    const modifiedValue = rawColor && getRGBValues(rawColor) ?
+                        colorModifier(rawColor, theme) :
+                        replaceValueParts(sourceValue, modifyPart);
                     declarations.push({
                         property,
                         value: modifiedValue,
@@ -277,7 +281,7 @@ export class VariablesStore {
 
                 callbacks.add(callback);
                 this.subscribeForVarTypeChange(varName, callback);
-                if (isVarDependant(sourceValue) && isConstructedColorVar(sourceValue)) {
+                if (isVarDependant(sourceValue) && (/(rgb|hsl)a?\(/.test(sourceValue) || rawColorWithVarsRegex.test(sourceValue))) {
                     unsubscribeFromInsertedValues = this.subscribeForInsertedValues(sourceValue, callback);
                 }
             };
@@ -888,6 +892,21 @@ function replaceVariablesMatches(input: string, replacer: (match: string, count:
     return parts.join('');
 }
 
+// Replaces the colors, variables etc. of a value like `white var(--position), rgb(var(--red) 0 0) 50%`
+function replaceValueParts(value: string, replacer: (part: string) => string): string {
+    const nameRegex = /[^\s,(]+/g;
+    let result = '';
+    let prevEnd = 0;
+    let match: RegExpExecArray | null;
+    while ((match = nameRegex.exec(value))) {
+        const nameEnd = nameRegex.lastIndex;
+        const end = (value[nameEnd] === '(' && getParenthesesRange(value, nameEnd)?.end) || nameEnd;
+        result += value.substring(prevEnd, match.index) + replacer(value.substring(match.index, end));
+        prevEnd = nameRegex.lastIndex = end;
+    }
+    return result + value.substring(prevEnd);
+}
+
 function getVariableNameAndFallback(match: string) {
     const commaIndex = match.indexOf(',');
     let name: string;
@@ -994,11 +1013,11 @@ export function hasInsertedVarValues(value: string): boolean {
     return isVarDependant(value) && constructedColorRegex.test(value) && !simpleConstructedColorRegex.test(value);
 }
 
+// E.g. `255, var(--green), var(--blue)`, but also a list of three colors
+const rawColorWithVarsRegex = /^(((\d{1,3})|(var\([\-_A-Za-z0-9]+\))),?\s*?){3}$/;
+
 function isConstructedColorVar(value: string) {
-    return (
-        value.match(/^\s*(rgb|hsl)a?\(/) ||
-        value.match(/^(((\d{1,3})|(var\([\-_A-Za-z0-9]+\))),?\s*?){3}$/)
-    );
+    return constructedColorRegex.test(value) || rawColorWithVarsRegex.test(value);
 }
 
 const colorFunctionRegex = /^\s*((rgb|hsl)a?|(ok)?(lab|lch)|hwb|(contrast-)?color|color-mix|light-dark)\(/i;
