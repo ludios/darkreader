@@ -767,7 +767,9 @@ export function getBgImageModifier(
 export function getShadowModifierWithInfo(value: string): CSSValueModifierWithInfo | null {
     try {
         let index = 0;
-        const colorMatches = getMatches(/(^|\s)(?!calc)([a-z]+\(.+?\)|#[0-9a-f]+|[a-z]+)(.*?(inset|outset)?($|,))/ig, value, 2);
+        // Colors can contain other functions, e.g. `rgba(0, 0, 0, calc((1 - 0.5) * 0.5))`.
+        // Variables end at the first bracket, so that the colors in their fallbacks are found.
+        const colorMatches = getMatches(/(^|\s)(?!calc)(var\(.+?\)|[a-z]+\(([^()]|\(([^()]|\([^()]*\))*\))+\)|#[0-9a-f]+|[a-z]+)(.*?(inset|outset)?($|,))/ig, value, 2);
         let notParsed = 0;
         const modifiers = colorMatches.map((match, i) => {
             const prefixIndex = index;

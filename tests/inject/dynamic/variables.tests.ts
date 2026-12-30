@@ -1614,6 +1614,35 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(elementStyle.boxShadow).toBe('rgb(0, 102, 0) 0px -1px 0px 0px inset');
     });
 
+    it('should modify colors that contain calc(...) in a box-shadow with variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root {',
+            '        --blur: 4px;',
+            '    }',
+            '    h1 {',
+            '        box-shadow: 0 0 2px oklch(calc(0.2 + 0.2) 0 0), oklch(0.4 0 0 / calc((0.5 + 0.5) * 0.5)) 0 0 var(--blur)',
+            '    }',
+            '</style>',
+            '<h1>Shadows with calc()</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(58, 58, 58) 0px 0px 2px 0px, rgba(58, 58, 58, 0.5) 0px 0px 4px 0px');
+    });
+
+    it('should modify a box-shadow in the fallback of a variable', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 {',
+            '        box-shadow: var(--shadow, 0 0 2px rgba(0, 0, 0, 0.5), 0 0 4px rgba(102, 102, 102, 0.5))',
+            '    }',
+            '</style>',
+            '<h1>Shadows in a fallback</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgba(0, 0, 0, 0.5) 0px 0px 2px 0px, rgba(82, 82, 82, 0.5) 0px 0px 4px 0px');
+    });
+
     it('should keep the end of a box-shadow when its last color contains a variable', () => {
         container.innerHTML = multiline(
             '<style>',
