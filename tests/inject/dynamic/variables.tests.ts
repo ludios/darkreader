@@ -748,6 +748,25 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toContain('0px 0px 0px 1px');
     });
 
+    it('should keep animating gradients with @property', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }',
+            '    @keyframes rotate { to { --angle: 90deg; } }',
+            '    :root { --from: white; }',
+            '    h1, h2 { animation: rotate 1s linear -0.5s paused; }',
+            '    h1 { background-image: conic-gradient(from var(--angle), var(--from), var(--from)); }',
+            '    h2 { --gradient: conic-gradient(from var(--angle), var(--from), var(--from)); background-image: var(--gradient); }',
+            '</style>',
+            '<h1>Gradient</h1>',
+            '<h2>Gradient in a variable</h2>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const expected = 'conic-gradient(from 45deg, rgb(0, 0, 0), rgb(0, 0, 0))';
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe(expected);
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(expected);
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',

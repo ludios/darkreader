@@ -29,6 +29,8 @@ const VAR_TYPE_BG_IMG = 1 << 3;
 
 const shouldSetDefaultColor = !location.hostname.startsWith('www.ebay.') && !location.hostname.includes('.ebay.');
 
+const syntaxWithoutColorRegex = /^<(angle|integer|length|length-percentage|number|percentage)>$/;
+
 export class VariablesStore {
     private varTypes = new Map<string, number>();
     private rulesQueue = new Set<CSSRuleList | CSSRule[]>();
@@ -591,6 +593,11 @@ export class VariablesStore {
         }
     }
 
+    isRegisteredWithoutColor(varName: string): boolean {
+        const registered = this.registeredVars.get(varName);
+        return registered != null && syntaxWithoutColorRegex.test(registered.syntax);
+    }
+
     private inspectPropertyRule({name, syntax, inherits, initialValue}: CSSPropertyRule) {
         const registered = this.registeredVars.get(name);
         if (registered?.syntax === syntax && registered.inherits === inherits && registered.initialValue === initialValue) {
@@ -907,6 +914,10 @@ export function replaceCSSVariablesNames(
             return fallbackReplacer!(match);
         }
         const {name, fallback} = getVariableNameAndFallback(match);
+        // The browser can animate the original variable, e.g. the angle of a gradient
+        if (variablesStore.isRegisteredWithoutColor(name)) {
+            return match;
+        }
         const newName = nameReplacer(name);
         if (!fallback) {
             if (finalFallback) {
