@@ -934,7 +934,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
 
         // Updating only the palette doesn't regenerate images and other values outside of it,
         // so without fixes (e.g. in API usage) the theme is always rendered again
-        if (prevFixes && !variablesStore.hasComputedColors) {
+        if (prevFixes && !variablesStore.hasUnregisteredColors) {
             const themeKeys = new Set<keyof Theme>([
                 ...(Object.keys(theme) as Array<keyof Theme>),
                 ...(Object.keys(prevTheme) as Array<keyof Theme>),

@@ -717,6 +717,27 @@ describe('STYLE ELEMENTS', () => {
         expect(setProperty).toHaveBeenCalled();
     });
 
+    it('should update colors made of channels when only the colors of the theme change', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --channels: 255, 238, 221; }',
+            '    h1 { background: rgba(var(--channels), 0.8); color: rgb(var(--channels)); border: 1px solid rgba(var(--channels), 0.8); }',
+            '</style>',
+            '<h1>Channels</h1>',
+        );
+        const getColors = () => {
+            const {backgroundColor, color, borderTopColor} = getComputedStyle(container.querySelector('h1')!);
+            return [backgroundColor, color, borderTopColor];
+        };
+        const changedTheme = {...theme, brightness: 60, darkSchemeBackgroundColor: '#220044'};
+        createOrUpdateDynamicTheme(changedTheme, fixesWithoutCSS, false);
+        const expected = getColors();
+        removeDynamicTheme();
+        createOrUpdateDynamicTheme(theme, fixesWithoutCSS, false);
+        createOrUpdateDynamicTheme(changedTheme, fixesWithoutCSS, false);
+        expect(getColors()).toEqual(expected);
+    });
+
     it('should update all colors when only the colors of the theme change', async () => {
         container.innerHTML = '<style>h1 { background: #ffeedd; color: #112233; }</style><h1 style="border: 1px solid #445566">Palette</h1>';
         const h1 = container.querySelector('h1')!;

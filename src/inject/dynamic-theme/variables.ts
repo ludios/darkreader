@@ -56,7 +56,7 @@ export class VariablesStore {
     // Tells whether something that depends on the types can be outdated
     typeChangesCount = 0;
     // Such colors aren't in the palette, so they have to be rendered again when the theme changes
-    hasComputedColors = false;
+    hasUnregisteredColors = false;
     private theme: Theme | null = null;
     private onRootVariableDefined: () => void;
     private onRegisteredVariableChange: (() => void) | null = null;
@@ -82,7 +82,7 @@ export class VariablesStore {
         this.filterVarWatchers.clear();
         this.registeredVars.clear();
         this.registeredVarsChanged = false;
-        this.hasComputedColors = false;
+        this.hasUnregisteredColors = false;
         this.theme = null;
     }
 
@@ -1062,7 +1062,7 @@ type ColorModifyFunction = (rgb: RGBA, theme: Theme, useRegisteredVarColor?: boo
 // so the browser has to modify it. Between black and gray, and between gray and white,
 // the lightness changes evenly.
 function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorModifyFunction) {
-    variablesStore.hasComputedColors = true;
+    variablesStore.hasUnregisteredColors = true;
     const modify = (r: number, g: number, b: number) => parseToHSLWithCache(modifyFunction({r, g, b, a: 1}, theme, false))!;
     const [black, gray, white] = [0, 127.5, 255].map((v) => Math.round(modify(v, v, v).l * 100));
     const saturation = Number(modify(255, 0, 0).s.toFixed(2));
@@ -1087,6 +1087,7 @@ function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorM
 
         // If it's raw, we need to convert it back to the "raw" format.
         if (isRaw) {
+            variablesStore.hasUnregisteredColors = true;
             // This should technically never fail(returning an empty string),
             // but just to be safe, we will return outputColor.
             const outputInRGB = parseColorWithCache(outputColor);
