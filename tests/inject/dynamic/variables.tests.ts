@@ -767,6 +767,18 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(expected);
     });
 
+    it('should modify variables right after other ones', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --lengths: 0 0 3px; --shadow-color: white; }',
+            '    h1 { box-shadow: var(--lengths)var(--shadow-color); }',
+            '</style>',
+            '<h1>Minified shadow</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(0, 0, 0) 0px 0px 3px 0px');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',
