@@ -832,6 +832,24 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(h3Style.boxShadow).toBe('rgb(0, 0, 0) 0px 0px 1px 0px, rgb(0, 0, 0) 0px 0px 2px 0px');
     });
 
+    it('should handle empty variables', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --inset: ; --position: ; --if-light: initial; --if-dark: ; }',
+            '    h1 { --ring: var(--inset) 0 0 0 1px white; box-shadow: var(--ring); }',
+            '    h2 { --from: white var(--position); background-image: linear-gradient(var(--from), var(--from)); }',
+            '    h3 { --bg: var(--if-light, white) var(--if-dark, red); background-color: var(--bg); }',
+            '</style>',
+            '<h1>Shadow</h1>',
+            '<h2>Gradient</h2>',
+            '<h3>Light or dark</h3>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('rgb(0, 0, 0) 0px 0px 0px 1px');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))');
+        expect(getComputedStyle(container.querySelector('h3')!).backgroundColor).toBe('rgb(0, 0, 0)');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',

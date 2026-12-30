@@ -226,10 +226,12 @@ export function iterateCSSDeclarations(style: CSSStyleDeclaration, iterate: (pro
             return;
         }
         const value = style.getPropertyValue(property).trim();
-        if (!value) {
-            return;
+        if (value) {
+            iterate(property, value);
+        } else if (property.startsWith('--')) {
+            // Unlike an undefined variable, an empty one is valid
+            iterate(property, ' ');
         }
-        iterate(property, value);
     });
 }
 
