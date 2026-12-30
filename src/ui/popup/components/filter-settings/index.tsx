@@ -8,7 +8,7 @@ import CustomSettingsToggle from '../custom-settings-toggle';
 
 import ModeToggle from './mode-toggle';
 
-export default function FilterSettings({data, actions}: ExtWrapper, ...children: Malevic.Child[]) {
+export default function FilterSettings({data, actions}: ExtWrapper) {
     const custom = data.settings.customThemes.find(({url}) => isURLInList(data.activeTab.url, url));
     const theme = custom ? custom.theme : data.settings.theme;
 
@@ -77,9 +77,6 @@ export default function FilterSettings({data, actions}: ExtWrapper, ...children:
             {sepia}
             {grayscale}
             <CustomSettingsToggle data={data} actions={actions} />
-            <div class="filter-settings__content">
-                {...children}
-            </div>
         </section>
     );
 }
