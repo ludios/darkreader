@@ -70,6 +70,9 @@ const $colors: { [key: string]: string } = {
 };
 
 export function setWindowTheme(theme: Theme): void {
+    if (typeof browser === 'undefined' || !browser.theme?.update) {
+        return;
+    }
     const colors = Object.entries($colors).reduce((obj: { [key: string]: string }, [key, value]) => {
         const type: 'bg' | 'text' | 'border' = themeColorTypes[key];
         const modify: ((rgb: RGBA, theme: Theme, shouldRegister: boolean) => string) = {
@@ -82,9 +85,7 @@ export function setWindowTheme(theme: Theme): void {
         obj[key] = modified;
         return obj;
     }, {});
-    if (typeof browser !== 'undefined' && browser.theme && browser.theme.update) {
-        browser.theme.update({colors});
-    }
+    browser.theme.update({colors});
 }
 
 export function resetWindowTheme(): void {
