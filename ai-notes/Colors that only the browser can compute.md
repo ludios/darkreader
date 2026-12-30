@@ -17,7 +17,7 @@ A canvas parses the colors that `parse()` in `color.ts` can't read itself, also 
 
 Not handled:
 
-- Shadows that start with `rgb()` or `hsl()` and contain a variable: `hasInsertedVarValues()` takes the whole shadow for a color. Shadows in a variable (`--shadow: 0 0 4px white`).
+- Shadows that start with `rgb()` or `hsl()` and contain a variable: `hasInsertedVarValues()` takes the whole shadow for a color.
 - More forms of colors that aren't parsed or parsed wrong, most of them in upstream too (channels that are `none`, `light-dark()` with hex colors or nested functions, nested `color-mix()`, negative hues), are in the reviews in `~/.ai-code-reviews/*/3d7346f4004f*..9db8af59a19c*`.
 - `border-image` in shorthand form. Matuzo paints the bar of its menu with it on narrow screens, so it has a fix in `dynamic-theme-fixes.config`.
 - Variables in the inline style of `<html>` that refer to other variables, if they are only used in `background`, gradients or shadows: `getRootVarsText()` doesn't replace the names, so with `<html style="--bg: var(--white)">`, `background: var(--bg)` stays white. For `background-color` and `color`, the inline style gets the right copies too, and they win. Of 757 home pages, only chem.libretexts.org had such colors (Hypothesis), and they were right.
