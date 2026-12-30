@@ -65,6 +65,28 @@ test('Ignores specks beside a sharp edge', () => {
     expect(image.getOpacity([69, 79], [70, 79], [71, 79], [72, 79], [73, 79])).toEqual([255, 0, 0, 0, 0]);
 });
 
+test('Ignores a thin line along a side of the image', () => {
+    const gray: Color = [200, 200, 200];
+    const line: Color = [211, 210, 216];
+    // The product reaches the line and has soft edges, like a person in front of a wall
+    const horizontal = createImage();
+    horizontal.fill(30, 10, 40, 70, gray).fill(0, 79, 100, 1, line);
+    expect(horizontal.getOpacity([0, 79], [99, 79], [50, 79], [50, 40], [10, 40])).toEqual([0, 0, 255, 255, 0]);
+    const vertical = createImage();
+    vertical.fill(0, 20, 60, 40, gray).fill(0, 0, 1, 80, line);
+    expect(vertical.getOpacity([0, 0], [0, 79], [0, 40], [30, 40], [90, 40])).toEqual([0, 0, 255, 255, 0]);
+});
+
+test('Keeps wider and lighter strips along a side of the image', () => {
+    const image = createImage();
+    image.fill(30, 10, 40, 70, [200, 200, 200]).fill(0, 77, 100, 3, [211, 210, 216]);
+    expect(image.analyze()).toBeNull();
+    // The strip has the color of the background, and there is a floor behind it
+    const room = createImage();
+    room.fill(30, 10, 40, 60, RED).fill(0, 70, 100, 9, [190, 185, 180]);
+    expect(room.getOpacity([10, 40], [0, 79], [99, 79], [50, 40], [10, 75])).toEqual([0, 0, 0, 255, 255]);
+});
+
 test('Finds an object between corners with noise', () => {
     const image = createImage((x, y) => {
         const shade = Math.min(x, WIDTH - 1 - x) + Math.min(y, HEIGHT - 1 - y) < 4 ? 249 : 255;

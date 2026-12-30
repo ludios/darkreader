@@ -28,6 +28,8 @@ const MIN_EXACT_SIDE_PART = 0.3;
 const MIN_SHARP_EDGE_PART = 0.75;
 const MIN_TIGHT_SHARP_EDGE_PART = 0.45;
 const MIN_SHARP_DIFFERENCE = 64;
+const MAX_SIDE_LINE_WIDTH = 0.01;
+const MAX_SIDE_LINE_DIFFERENCE = 32;
 
 const MAX_SPECK_PART = 0.0005;
 const MIN_RECTANGLE_PART = 0.02;
@@ -144,26 +146,34 @@ interface Grid {
     queue: Int32Array;
 }
 
-// Repeats the pixels at the border
-function addMargin<T extends Uint8Array | Uint32Array>(pixels: T, imageWidth: number, imageHeight: number): T {
+// The first and last column and row
+interface Bounds {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+}
+
+// Repeats the pixels at the bounds
+function addMargin<T extends Uint8Array | Uint32Array>(pixels: T, imageWidth: number, imageHeight: number, {left, top, right, bottom}: Bounds): T {
     const width = imageWidth + 2 * CUTOUT_MARGIN;
     const height = imageHeight + 2 * CUTOUT_MARGIN;
     const result = new (pixels.constructor as new (length: number) => T)(width * height);
     for (let y = 0; y < height; y++) {
-        const sourceY = Math.min(imageHeight - 1, Math.max(0, y - CUTOUT_MARGIN));
+        const sourceY = Math.min(bottom, Math.max(top, y - CUTOUT_MARGIN));
         const row = pixels.subarray(sourceY * imageWidth, (sourceY + 1) * imageWidth);
         const start = y * width;
-        result.fill(row[0], start, start + CUTOUT_MARGIN);
         result.set(row, start + CUTOUT_MARGIN);
-        result.fill(row[imageWidth - 1], start + width - CUTOUT_MARGIN, start + width);
+        result.fill(row[left], start, start + CUTOUT_MARGIN + left);
+        result.fill(row[right], start + CUTOUT_MARGIN + right + 1, start + width);
     }
     return result;
 }
 
-function createGrid(data: Uint8ClampedArray, imageWidth: number, imageHeight: number): Grid {
+function createGrid(data: Uint8ClampedArray, imageWidth: number, imageHeight: number, bounds: Bounds): Grid {
     const width = imageWidth + 2 * CUTOUT_MARGIN;
     const height = imageHeight + 2 * CUTOUT_MARGIN;
-    const pixels = addMargin(new Uint32Array(data.buffer, data.byteOffset, imageWidth * imageHeight), imageWidth, imageHeight);
+    const pixels = addMargin(new Uint32Array(data.buffer, data.byteOffset, imageWidth * imageHeight), imageWidth, imageHeight, bounds);
     return {
         width,
         height,
@@ -214,6 +224,46 @@ function getColorDifference(data: Uint8ClampedArray, i: number, {r, g, b}: RGBA)
 
 function getLightness(data: Uint8ClampedArray, i: number) {
     return 0.3 * data[4 * i] + 0.59 * data[4 * i + 1] + 0.11 * data[4 * i + 2];
+}
+
+// Some photos have a thin darker line of one color along a whole side, with the fill behind it. Returns how many
+// rows or columns have to be left out
+function getSideLineWidth(data: Uint8ClampedArray, size: number, length: number, getIndex: (distance: number, position: number) => number) {
+    const maxWidth = Math.ceil(MAX_SIDE_LINE_WIDTH * size);
+    const ends = [getIndex(maxWidth + 1, 0), getIndex(maxWidth + 1, length - 1)];
+    const fill = getMostCommonColor(data, ends);
+    if (!fill || ends.some((i) => getColorDifference(data, i, fill) > MAX_FILL_DIFFERENCE)) {
+        return 0;
+    }
+    const isLine = (distance: number) => {
+        const start = getIndex(distance, 0);
+        const color = getMostCommonColor(data, [start]);
+        if (!color || getLightness(data, start) > getLightness(data, ends[0])) {
+            return false;
+        }
+        for (let position = 0; position < length; position++) {
+            const i = getIndex(distance, position);
+            if (getColorDifference(data, i, color) > MAX_SIDE_LINE_DIFFERENCE || getColorDifference(data, i, fill) <= MAX_FILL_DIFFERENCE) {
+                return false;
+            }
+        }
+        return true;
+    };
+    let width = 0;
+    while (width <= maxWidth && isLine(width)) {
+        width++;
+    }
+    // The pixels next to the line can be mixed with it
+    return width > 0 && width <= maxWidth ? width + 1 : 0;
+}
+
+function getBoundsWithoutLines(data: Uint8ClampedArray, width: number, height: number): Bounds {
+    return {
+        left: getSideLineWidth(data, width, height, (x, y) => y * width + x),
+        top: getSideLineWidth(data, height, width, (y, x) => y * width + x),
+        right: width - 1 - getSideLineWidth(data, width, height, (x, y) => (y + 1) * width - 1 - x),
+        bottom: height - 1 - getSideLineWidth(data, height, width, (y, x) => (height - 1 - y) * width + x),
+    };
 }
 
 // Changes the value of the pixels that are connected to those at the start of the queue. Returns their count
@@ -1303,7 +1353,8 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
 export function analyzeCutout(
     imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array, canBeLight = true,
 ): CutoutDetails | null {
-    const grid = createGrid(imageData, imageWidth, imageHeight);
+    const bounds = getBoundsWithoutLines(imageData, imageWidth, imageHeight);
+    const grid = createGrid(imageData, imageWidth, imageHeight, bounds);
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
     const border = getBorder(grid);
@@ -1438,7 +1489,7 @@ export function analyzeCutout(
         return null;
     }
 
-    const mask = objectMask ? addMargin(objectMask, imageWidth, imageHeight) : null;
+    const mask = objectMask ? addMargin(objectMask, imageWidth, imageHeight, bounds) : null;
     const hasMask = mask !== null && grid.unfilled.some((i) => mask[i] >= 128);
     // The faint edges were those of a shadow. A mask is better than both ways
     if (isLight && !isWhite && !hasMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
