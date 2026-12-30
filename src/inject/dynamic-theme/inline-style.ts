@@ -597,6 +597,9 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
                 if (value && targetCSSProp === 'background' && value.startsWith('var(--darkreader-bg--')) {
                     setStaticValue(value);
                 }
+                if (value && targetCSSProp === 'box-shadow' && element.style.getPropertyValue(targetCSSProp) === sourceValue) {
+                    setStaticValue(value);
+                }
                 if (value && targetCSSProp === 'background-image') {
                     if ((element === document.documentElement || element === document.body) && value === sourceValue) {
                         // Remove big bright backgrounds from root or body

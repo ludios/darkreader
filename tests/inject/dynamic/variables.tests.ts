@@ -1749,6 +1749,21 @@ describe('CSS VARIABLES OVERRIDE', () => {
         });
     });
 
+    it('should modify an inline box-shadow with variables', async () => {
+        container.innerHTML = multiline(
+            '<style>:root { --shadow: 0 0 4px var(--red); --blur: 4px; --red: red; }</style>',
+            '<i style="box-shadow: var(--shadow, 0 0 4px red)"></i>',
+            '<i style="box-shadow: var(--none, 0 0 4px red)"></i>',
+            '<i style="box-shadow: 0 0 var(--blur) red"></i>',
+            '<i style="box-shadow: 0 0 4px var(--red)"></i>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(0);
+        container.querySelectorAll('i').forEach((el) => {
+            expect(getComputedStyle(el).boxShadow).withContext(el.style.boxShadow).toBe('rgb(204, 0, 0) 0px 0px 4px 0px');
+        });
+    });
+
     it('should keep a box-shadow without a color', () => {
         container.innerHTML = multiline(
             '<style>',
