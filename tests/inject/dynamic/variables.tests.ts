@@ -721,8 +721,12 @@ describe('CSS VARIABLES OVERRIDE', () => {
 
     it('should handle @property that is added later', async () => {
         container.innerHTML = multiline(
-            '<style>h1 { --stops: var(--from) var(--position), white 90%; background-image: linear-gradient(var(--stops)); }</style>',
+            '<style>',
+            '    h1 { --stops: var(--from) var(--position), white 90%; background-image: linear-gradient(var(--stops)); }',
+            '    h2 { --to: white; background-image: linear-gradient(var(--to) var(--position), var(--to)); }',
+            '</style>',
             '<h1>Gradient</h1>',
+            '<h2>Position</h2>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
         const h1Style = getComputedStyle(container.querySelector('h1')!);
@@ -735,6 +739,19 @@ describe('CSS VARIABLES OVERRIDE', () => {
         container.append(style);
         await timeout(50);
         expect(h1Style.backgroundImage).toContain('linear-gradient(rgb(0, 0, 0) 10%, ');
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0) 10%, rgb(0, 0, 0))');
+    });
+
+    it('should not wait for the types of angles and lengths in gradients', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --angle: 45deg; --position: 10%; --empty: ; --color: white; }',
+            '    h1 { background-image: linear-gradient(var(--angle), var(--color)var(--position), var(--color) var(--empty)); }',
+            '</style>',
+            '<h1>Gradient</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe('linear-gradient(45deg, rgb(0, 0, 0) 10%, rgb(0, 0, 0))');
     });
 
     it('should keep empty fallbacks of variables', () => {
@@ -751,7 +768,7 @@ describe('CSS VARIABLES OVERRIDE', () => {
     it('should keep animating gradients with @property', () => {
         container.innerHTML = multiline(
             '<style>',
-            '    @property --angle { syntax: "<angle>"; inherits: false; initial-value: 0deg; }',
+            '    @property --angle { syntax: "<angle> | <number>"; inherits: false; initial-value: 0deg; }',
             '    @keyframes rotate { to { --angle: 90deg; } }',
             '    :root { --from: white; }',
             '    h1, h2 { animation: rotate 1s linear -0.5s paused; }',

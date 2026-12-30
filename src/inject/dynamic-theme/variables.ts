@@ -29,7 +29,9 @@ const VAR_TYPE_BG_IMG = 1 << 3;
 
 const shouldSetDefaultColor = !location.hostname.startsWith('www.ebay.') && !location.hostname.includes('.ebay.');
 
-const syntaxWithoutColorRegex = /^<(angle|integer|length|length-percentage|number|percentage)>$/;
+const syntaxWithoutColorRegex = /^\s*(<(angle|integer|length|length-percentage|number|percentage)>[\s|]*)+$/;
+// An empty value, or a number that can have a unit
+const valueWithoutColorRegex = /^\s*([+\-]?[\d.]+(%|[a-z]+)?)?$/i;
 
 export class VariablesStore {
     private varTypes = new Map<string, number>();
@@ -354,6 +356,9 @@ export class VariablesStore {
                             if (this.isVarType(v, VAR_TYPE_BG_IMG)) {
                                 return wrapBgImgVariableName(v);
                             }
+                            if (valueWithoutColorRegex.test(this.unstableVarValues.get(v) ?? '-')) {
+                                return v;
+                            }
                             unknownVars.add(v);
                             return wrapUnknownVars ? wrapBgColorVariableName(v) : v;
                         },
@@ -614,7 +619,10 @@ export class VariablesStore {
         this.registeredVars.set(name, {syntax, inherits, initialValue});
         this.registeredVarsChanged = true;
         this.varsChanged = true;
-        if (initialValue && (getRGBValues(initialValue) || parseColorWithCache(initialValue))) {
+        if (this.isRegisteredWithoutColor(name)) {
+            // Gradients don't have to wait for its type anymore
+            this.changedTypeVars.add(name);
+        } else if (initialValue && (getRGBValues(initialValue) || parseColorWithCache(initialValue))) {
             this.unknownColorVars.add(name);
         }
     }
