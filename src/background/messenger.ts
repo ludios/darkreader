@@ -16,7 +16,6 @@ export interface ExtensionAdapter {
     loadConfig: (options: {local: boolean}) => Promise<void>;
     applyDevFixes: (type: DevFixType, text: string) => Error | null;
     resetDevFixes: (type: DevFixType) => void;
-    hideHighlights: (ids: string[]) => Promise<void>;
     waitUntilReady: () => Promise<void>;
 }
 
@@ -132,9 +131,6 @@ export default class Messenger {
             }
             case MessageTypeUItoBG.RESET_DEV_FIXES:
                 Messenger.adapter.resetDevFixes(data.type);
-                break;
-            case MessageTypeUItoBG.HIDE_HIGHLIGHTS:
-                Messenger.adapter.hideHighlights(data);
                 break;
             default:
                 break;

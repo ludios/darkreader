@@ -16,7 +16,6 @@ export interface ExtensionData {
     colorScheme: ParsedColorSchemeConfig;
     forcedScheme: 'dark' | 'light' | null;
     activeTab: TabInfo;
-    uiHighlights: string[];
 }
 
 export type DevFixType = 'detector' | 'dynamic' | 'filter' | 'static';
@@ -38,7 +37,6 @@ export interface ExtensionActions {
     loadConfig(options: {local: boolean}): void;
     applyDevFixes(type: DevFixType, text: string): Promise<void>;
     resetDevFixes(type: DevFixType): void;
-    hideHighlights(ids: string[]): void;
 }
 
 export interface ExtWrapper {

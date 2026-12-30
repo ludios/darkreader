@@ -11,8 +11,7 @@ export enum MessageTypeUItoBG {
     LOAD_CONFIG = 'ui-bg-load-config',
     APPLY_DEV_FIXES = 'ui-bg-apply-dev-fixes',
     RESET_DEV_FIXES = 'ui-bg-reset-dev-fixes',
-    COLOR_SCHEME_CHANGE = 'ui-bg-color-scheme-change',
-    HIDE_HIGHLIGHTS = 'ui-bg-hide-highlights'
+    COLOR_SCHEME_CHANGE = 'ui-bg-color-scheme-change'
 }
 
 export enum MessageTypeBGtoUI {

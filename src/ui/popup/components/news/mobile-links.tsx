@@ -9,11 +9,10 @@ import {Button} from '../../../controls';
 
 interface MobileLinksProps {
     expanded: boolean;
-    onLinkClick: () => void;
     onClose: () => void;
 }
 
-export function MobileLinks({expanded, onLinkClick, onClose}: MobileLinksProps) {
+export function MobileLinks({expanded, onClose}: MobileLinksProps) {
     return (
         <div class={{'news': true, 'news--expanded': expanded}}>
             <div class="news__header">
@@ -41,7 +40,6 @@ export function MobileLinks({expanded, onLinkClick, onClose}: MobileLinksProps) 
                             <a
                                 href={MOBILE_URL}
                                 class="news__mobile__learn-more"
-                                onclick={onLinkClick}
                                 target="_blank"
                                 rel="noopener noreferrer"
                             >

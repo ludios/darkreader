@@ -36,10 +36,8 @@ interface BodyState {
     newsOpen: boolean;
     mobileLinksOpen: boolean;
     didNewsSlideIn: boolean;
-    didMobileLinksSlideIn: boolean;
     moreSiteSettingsOpen: boolean;
     moreToggleSettingsOpen: boolean;
-    newToggleMenusHighlightHidden: boolean;
 }
 
 function Body(props: BodyProps & {fonts: string[]} & {installation: {date: number; version: string}}) {
@@ -49,10 +47,8 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
         newsOpen: false,
         mobileLinksOpen: false,
         didNewsSlideIn: false,
-        didMobileLinksSlideIn: false,
         moreSiteSettingsOpen: false,
         moreToggleSettingsOpen: false,
-        newToggleMenusHighlightHidden: false,
     });
 
     if (!props.data.isReady) {
@@ -90,9 +86,7 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
     const displayedNewsCount = newsWereLongTimeAgo ? 0 : unreadNews.length;
 
     context.onRender(() => {
-        if (props.data.uiHighlights.includes('mobile-links') && !state.mobileLinksOpen && !state.didMobileLinksSlideIn) {
-            setTimeout(toggleMobileLinks, 750);
-        } else if (props.data.settings.fetchNews && isFirstNewsUnread && !state.newsOpen && !state.didNewsSlideIn && !newsWereLongTimeAgo) {
+        if (props.data.settings.fetchNews && isFirstNewsUnread && !state.newsOpen && !state.didNewsSlideIn && !newsWereLongTimeAgo) {
             setTimeout(toggleNews, 750);
         }
     });
@@ -105,16 +99,7 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
     }
 
     function toggleMobileLinks() {
-        setState({mobileLinksOpen: !state.mobileLinksOpen, newsOpen: false, didMobileLinksSlideIn: state.didMobileLinksSlideIn || !state.mobileLinksOpen});
-        if (state.mobileLinksOpen && props.data.uiHighlights.includes('mobile-links')) {
-            disableMobileLinksSlideIn();
-        }
-    }
-
-    function disableMobileLinksSlideIn() {
-        if (props.data.uiHighlights.includes('mobile-links')) {
-            props.actions.hideHighlights(['mobile-links']);
-        }
+        setState({mobileLinksOpen: !state.mobileLinksOpen, newsOpen: false});
     }
 
     function onNewsOpen(...news: NewsObject[]) {
@@ -125,17 +110,11 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
     }
 
     function toggleMoreSiteSettings() {
-        setState({moreSiteSettingsOpen: !state.moreSiteSettingsOpen, moreToggleSettingsOpen: false, newToggleMenusHighlightHidden: true});
-        if (props.data.uiHighlights.includes('new-toggle-menus')) {
-            props.actions.hideHighlights(['new-toggle-menus']);
-        }
+        setState({moreSiteSettingsOpen: !state.moreSiteSettingsOpen, moreToggleSettingsOpen: false});
     }
 
     function toggleMoreToggleSettings() {
-        setState({moreToggleSettingsOpen: !state.moreToggleSettingsOpen, moreSiteSettingsOpen: false, newToggleMenusHighlightHidden: true});
-        if (props.data.uiHighlights.includes('new-toggle-menus')) {
-            props.actions.hideHighlights(['new-toggle-menus']);
-        }
+        setState({moreToggleSettingsOpen: !state.moreToggleSettingsOpen, moreSiteSettingsOpen: false});
     }
 
     const filterTab = <FilterSettings data={props.data} actions={props.actions} />;
@@ -199,7 +178,6 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
             />
             <MobileLinks
                 expanded={state.mobileLinksOpen}
-                onLinkClick={disableMobileLinksSlideIn}
                 onClose={toggleMobileLinks}
             />
             <MoreSiteSettings

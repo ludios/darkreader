@@ -23,7 +23,6 @@ import type {ExtensionAdapter} from './messenger';
 import Messenger from './messenger';
 import Newsmaker from './newsmaker';
 import TabManager from './tab-manager';
-import UIHighlights from './ui-highlights';
 import UserStorage from './user-storage';
 import {getCommands, canInjectScript} from './utils/extension-api';
 import {logInfo, logWarn} from './utils/log';
@@ -293,7 +292,6 @@ export class Extension {
             loadConfig: ConfigManager.load,
             applyDevFixes: DevTools.applyFixes,
             resetDevFixes: DevTools.resetFixes,
-            hideHighlights: UIHighlights.hideHighlights,
             waitUntilReady: Extension.waitUntilReady,
         };
     }
@@ -409,13 +407,11 @@ export class Extension {
             shortcuts,
             activeTab,
             isAllowedFileSchemeAccess,
-            uiHighlights,
         ] = await Promise.all([
             Newsmaker.getLatest(),
             Extension.getShortcuts(),
             Extension.getActiveTabInfo(),
             new Promise<boolean>((r) => chrome.extension.isAllowedFileSchemeAccess(r)),
-            UIHighlights.getHighlightsToShow(),
         ]);
         return {
             isEnabled: Extension.isExtensionSwitchedOn(),
@@ -427,7 +423,6 @@ export class Extension {
             colorScheme: ConfigManager.COLOR_SCHEMES_RAW!,
             forcedScheme: Extension.autoState === 'scheme-dark' ? 'dark' : Extension.autoState === 'scheme-light' ? 'light' : null,
             activeTab,
-            uiHighlights,
         };
     }
 
