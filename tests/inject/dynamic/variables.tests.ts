@@ -463,6 +463,22 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(204, 0, 0)');
     });
 
+    it('should use a light fallback of a low opacity when variables are undefined', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    h1 { background: var(--none, rgba(255, 255, 255, 0.4)); }',
+            '    h2 { background: var(--none, var(--none, rgba(255, 255, 255, 0.4))); }',
+            '    h3 { background: rgba(255, 255, 255, 0.4); }',
+            '</style>',
+            '<h1>Fallback</h1><h2>Nested fallback</h2><h3>Color</h3>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const [h1, h2, h3] = ['h1', 'h2', 'h3'].map((tag) => getComputedStyle(container.querySelector(tag)!).backgroundColor);
+        expect(h3).not.toBe('rgba(255, 255, 255, 0.4)');
+        expect(h1).toBe(h3);
+        expect(h2).toBe(h3);
+    });
+
     it('should inspect fallback when variable is undefined', () => {
         container.innerHTML = multiline(
             '<style>',

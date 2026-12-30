@@ -1017,8 +1017,8 @@ function isFallbackResolved(modified: string) {
                 fallback.startsWith('hsl(') ||
                 fallback.startsWith('hsla(') ||
                 fallback.startsWith('var(--darkreader-bg--') ||
-                fallback.startsWith('var(--darkreader-background-') ||
-                (hasDoubleNestedBrackets && fallback.includes('var(--darkreader-background-'))
+                /^var\(--darkreader-(background|overlay)-/.test(fallback) ||
+                (hasDoubleNestedBrackets && /var\(--darkreader-(background|overlay)-/.test(fallback))
             );
         }
         return fallback.match(/^(#[0-9a-f]+)|([a-z]+)$/i);
