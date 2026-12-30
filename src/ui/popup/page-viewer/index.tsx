@@ -34,7 +34,7 @@ export function PageViewer(
     ...pages: Array<Malevic.ComponentSpec<PageProps>>
 ) {
     return (
-        <div class="page-viewer">
+        <div>
             {pages.map((pageSpec, i) => {
                 return {
                     ...pageSpec,

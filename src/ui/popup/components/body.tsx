@@ -77,6 +77,7 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
     return (
         <body
             class={{
+                'ext-body': true,
                 'ext-disabled': !props.data.isEnabled,
             }}
         >

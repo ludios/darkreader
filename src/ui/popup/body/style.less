@@ -1,13 +1,16 @@
 .mobile {
     body {
         border: none;
-        height: auto;
         position: relative;
     }
 }
 
 .mobile,
 .preview {
+    body {
+        height: auto;
+    }
+
     .m-section {
         width: 100%;
 
@@ -112,12 +115,6 @@
     @import "../theme/controls/mode.less";
     @import "../theme/page/style.less";
     @import "../theme/preset-picker/style.less";
-}
-
-.preview {
-    body {
-        height: auto;
-    }
 }
 
 .mobile.firefox {

@@ -113,7 +113,7 @@ export default function Body(props: ViewProps) {
             <section class="m-section">
                 <Logo />
             </section>
-            <section class="m-section pages-section">
+            <section class="m-section">
                 <Pages {...props} />
             </section>
             <Overlay />

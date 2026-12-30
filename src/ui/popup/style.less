@@ -20,11 +20,16 @@ body {
     box-sizing: content-box;
     display: flex;
     flex-direction: column;
-    height: @popup-content-height;
+    // While loading. The same as the main page of the new design
+    height: 26.75rem;
     margin: 0 auto;
     padding: @popup-content-padding;
     position: relative;
     width: @popup-content-width;
+}
+
+.ext-body {
+    height: @popup-content-height;
 }
 
 .header {
