@@ -15,6 +15,7 @@ Not fixed:
 
 - `border: 1px var(--style) red`: the line stays, but its color isn't modified.
 - An `@property` rule in a shadow root, which the browser ignores, is used for the copies in the whole document. Variables of `CSS.registerProperty()` aren't known. An initial value that is an image has no copy.
+- `ai-notes/bench/lost.mjs` finds elements that lose a gradient or shadow. It also takes live pages. What it still finds wasn't looked at: the "Edit in Chat" buttons of mui, the end of the sidebar of wikipedia, many shadows on lovable.dev, and chips on ui.nuxt.com.
 - The opacity isn't known when it is outside of the variable: `rgba(var(--rgb), 0.15)`, `color-mix(in oklab, var(--white) 15%, transparent)`.
 - The override of `border: 1px solid var(--c)` wins over a later `border-top-width: 0` in the same sheet that has no variable (airbnb, mui, guardian, mdn, imdb and reddit have borders that differ, which wasn't traced for each).
 - nytimes loses the borders of about 30 elements; the cause wasn't looked for.
