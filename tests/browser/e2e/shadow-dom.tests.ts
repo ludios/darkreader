@@ -168,6 +168,21 @@ describe('Adopted style sheets', () => {
         ]);
     });
 
+    it('Sheet with @property', async () => {
+        await loadTestPage({'/': page});
+
+        await pageUtils.evaluateScript(async () => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync('@property --bg { syntax: "<color>"; inherits: false; initial-value: white; } p { background: var(--bg); }');
+            document.adoptedStyleSheets = [sheet];
+            document.body.innerHTML = '<p>Text</p>';
+        });
+
+        await expectStyles([
+            ['p', 'background-color', 'rgb(24, 26, 27)'],
+        ]);
+    });
+
     it('Same sheets adopted again', async () => {
         await loadTestPage({'/': page});
 

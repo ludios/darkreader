@@ -1,12 +1,12 @@
 import {forEach} from '../../utils/array';
-import {isContainerRuleSupported, isFirefox, isLayerRuleSupported, isSafari} from '../../utils/platform';
+import {isContainerRuleSupported, isFirefox, isLayerRuleSupported, isPropertyRuleSupported, isSafari} from '../../utils/platform';
 import {escapeRegExpSpecialChars} from '../../utils/text';
 import {parseURL, getAbsoluteURL} from '../../utils/url';
 import {logInfo, logWarn} from '../utils/log';
 
 export function iterateCSSRules(
     rules: CSSRuleList | CSSRule[] | Set<CSSRule>,
-    iterate: (rule: CSSStyleRule) => void,
+    iterate: (rule: CSSStyleRule | CSSPropertyRule) => void,
     onImportError?: () => void,
     importedSheets = new Set<CSSStyleSheet>()
 ): void {
@@ -43,6 +43,8 @@ export function iterateCSSRules(
             iterateCSSRules(rule.cssRules, iterate, onImportError, importedSheets);
         } else if (isContainerRule(rule)) {
             iterateCSSRules(rule.cssRules, iterate, onImportError, importedSheets);
+        } else if (isPropertyRule(rule)) {
+            iterate(rule);
         } else {
             logWarn(`CSSRule type not supported`, rule);
         }
@@ -67,6 +69,7 @@ export interface ColorRule {
 
 interface ColorRules {
     rules: ColorRule[];
+    propertyRules: CSSPropertyRule[];
     hasImportErrors: boolean;
 }
 
@@ -88,8 +91,12 @@ export function cacheColorRulesDuring(callback: () => void): void {
 }
 
 function collectColorRules(rules: CSSRuleList | CSSRule[]): ColorRules {
-    const result: ColorRules = {rules: [], hasImportErrors: false};
+    const result: ColorRules = {rules: [], propertyRules: [], hasImportErrors: false};
     iterateCSSRules(rules, (rule) => {
+        if (!isStyleRule(rule)) {
+            result.propertyRules.push(rule);
+            return;
+        }
         // The text of a rule includes its nested rules
         const cssText = rule.cssRules?.length > 0 ? `${rule.selectorText} { ${rule.style.cssText} }` : rule.cssText;
         // Selectors often have such names too, e.g. `.button--primary`
@@ -104,12 +111,13 @@ function collectColorRules(rules: CSSRuleList | CSSRule[]): ColorRules {
 }
 
 /**
- * Iterates the style rules that can have colors, images or variables
+ * Iterates the style rules that can have colors, images or variables, and then the `@property` rules
  */
 export function iterateColorRules(
     rules: CSSRuleList | CSSRule[],
     iterate: (colorRule: ColorRule) => void,
-    onImportError?: () => void,
+    onImportError?: (() => void) | null,
+    iteratePropertyRule?: (rule: CSSPropertyRule) => void,
 ): void {
     let colorRules = colorRulesCache?.get(rules);
     if (!colorRules) {
@@ -117,6 +125,9 @@ export function iterateColorRules(
         colorRulesCache?.set(rules, colorRules);
     }
     colorRules.rules.forEach(iterate);
+    if (iteratePropertyRule) {
+        colorRules.propertyRules.forEach(iteratePropertyRule);
+    }
     if (colorRules.hasImportErrors) {
         onImportError?.();
     }
@@ -337,6 +348,10 @@ export function isContainerRule(rule: CSSRule | null): rule is CSSContainerRule 
         return true;
     }
     return false;
+}
+
+function isPropertyRule(rule: CSSRule): rule is CSSPropertyRule {
+    return isPropertyRuleSupported && rule.type === 0 && (rule instanceof CSSPropertyRule || isPageWorldRule(rule, 'CSSPropertyRule'));
 }
 
 export function getRuleMediaText(rule: CSSRule): string {

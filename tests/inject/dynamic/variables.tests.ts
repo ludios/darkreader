@@ -646,6 +646,81 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(backgroundImage).toBe('linear-gradient(rgb(0, 0, 0) 10%, rgb(0, 0, 0) 90%)');
     });
 
+    it('should keep gradients and shadows that use initial values of @property', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --position { syntax: "<length-percentage>"; inherits: false; initial-value: 10%; }',
+            '    @property --offset { syntax: "<length>"; inherits: false; initial-value: 0; }',
+            '    @property --shadow { syntax: "*"; inherits: false; initial-value: 0 0 transparent; }',
+            '    h1 { --from: white; --stops: var(--from) var(--position), var(--from) 90%; background-image: linear-gradient(var(--stops)); }',
+            '    h2 { --ring: 0 0 0 calc(1px + var(--offset)) white; box-shadow: var(--shadow), var(--ring); }',
+            '</style>',
+            '<h1>Gradient</h1>',
+            '<h2>Shadow</h2>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe('linear-gradient(rgb(0, 0, 0) 10%, rgb(0, 0, 0) 90%)');
+        expect(getComputedStyle(container.querySelector('h2')!).boxShadow).toContain('0px 0px 0px 1px');
+    });
+
+    it('should modify initial colors of @property', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --bg { syntax: "<color>"; inherits: false; initial-value: white; }',
+            '    @property --text { syntax: "*"; inherits: true; initial-value: black; }',
+            '    @property --line { syntax: "<color>"; inherits: false; initial-value: red; }',
+            '    h1 { background: var(--bg); border: 1px solid var(--line); color: var(--text); }',
+            '</style>',
+            '<h1>Initial colors</h1>',
+        );
+        const fixes = [{url: ['*'], css: ''}] as DynamicThemeFix[];
+        createOrUpdateDynamicTheme(theme, fixes, false);
+        const h1Style = getComputedStyle(container.querySelector('h1')!);
+        expect(h1Style.backgroundColor).toBe('rgb(0, 0, 0)');
+        expect(h1Style.color).toBe('rgb(255, 255, 255)');
+        expect(h1Style.borderTopColor).toBe('rgb(179, 0, 0)');
+
+        // Only updates the colors
+        createOrUpdateDynamicTheme({...theme, darkSchemeBackgroundColor: 'rgb(0, 0, 50)'}, fixes, false);
+        expect(h1Style.backgroundColor).toBe('rgb(0, 0, 50)');
+        removeDynamicTheme();
+        expect(h1Style.backgroundColor).toBe('rgb(255, 255, 255)');
+    });
+
+    it('should not inherit modified variables when @property forbids it', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    @property --own { syntax: "*"; inherits: false; }',
+            '    @property --shared { syntax: "*"; inherits: true; }',
+            '    div { --own: 0 0 0 1px red; --shared: 0 0 0 2px red; }',
+            '    h1 { box-shadow: var(--own); }',
+            '    h2 { box-shadow: var(--shared); }',
+            '</style>',
+            '<div><h1>Own</h1><h2>Shared</h2></div>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        expect(getComputedStyle(container.querySelector('h1')!).boxShadow).toBe('none');
+        expect(getComputedStyle(container.querySelector('h2')!).boxShadow).toContain('0px 0px 0px 2px');
+    });
+
+    it('should handle @property that is added later', async () => {
+        container.innerHTML = multiline(
+            '<style>h1 { --stops: var(--from) var(--position), white 90%; background-image: linear-gradient(var(--stops)); }</style>',
+            '<h1>Gradient</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const h1Style = getComputedStyle(container.querySelector('h1')!);
+        expect(h1Style.backgroundImage).toBe('none');
+        const style = document.createElement('style');
+        style.textContent = multiline(
+            '@property --from { syntax: "<color>"; inherits: false; initial-value: white; }',
+            '@property --position { syntax: "<length-percentage>"; inherits: false; initial-value: 10%; }',
+        );
+        container.append(style);
+        await timeout(50);
+        expect(h1Style.backgroundImage).toContain('linear-gradient(rgb(0, 0, 0) 10%, ');
+    });
+
     it('should modify colors that contain variables in fallbacks', () => {
         container.innerHTML = multiline(
             '<style>',

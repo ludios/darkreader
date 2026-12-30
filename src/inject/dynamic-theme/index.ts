@@ -318,6 +318,7 @@ function createStaticStyleOverrides() {
     });
     registerVariablesSheet(variableSheet, fixes?.css);
     staticStyleInjector.inject('root-vars', '', 'beginning');
+    staticStyleInjector.inject('registered-vars', variablesStore.getRegisteredVarsText(theme!), 'beginning');
 
     const enableStyleSheetsProxy = !(fixes && fixes.disableStyleSheetsProxy);
     const enableCustomElementRegistryProxy = !(fixes && fixes.disableCustomElementRegistryProxy);
@@ -491,6 +492,20 @@ function updateRootVars() {
     variablesStore.putRootVars(rootVarsStyle, theme!);
 }
 
+function updateRegisteredVars() {
+    const cssText = variablesStore.getRegisteredVarsText(theme!);
+    if (__PLUS__) {
+        updateExtendedStaticStyle('registered-vars', cssText);
+        return;
+    }
+
+    const registeredVarsStyle = createOrUpdateStyle('darkreader--registered-vars', document);
+    // Any change makes the browser calculate the styles of all elements again
+    if (registeredVarsStyle.textContent !== cssText) {
+        registeredVarsStyle.textContent = cssText;
+    }
+}
+
 function createDynamicStyleOverrides() {
     const allStyles = getManageableStyles(document);
 
@@ -508,6 +523,8 @@ function createDynamicStyleOverrides() {
         variablesStore.matchVariablesAndDependents();
         variablesStore.setOnRootVariableChange(() => updateRootVars());
         updateRootVars();
+        variablesStore.setOnRegisteredVariableChange(() => updateRegisteredVars());
+        updateRegisteredVars();
 
         styleManagers.forEach((manager) => manager.render(theme!, ignoredImageAnalysisSelectors!));
     });
@@ -946,6 +963,7 @@ export function createOrUpdateDynamicThemeInternal(themeConfig: Theme, dynamicTh
                 }
                 // Not when the page is locked or has no head yet
                 if (staticStyleInjector) {
+                    updateRegisteredVars();
                     scheduleInversionStyleUpdate();
                     updateImageInkTheme(theme);
                     changeMetaThemeColorWhenAvailable(theme);
@@ -1131,6 +1149,7 @@ export function removeDynamicTheme(): void {
             '.darkreader--override',
             '.darkreader--variables',
             '.darkreader--root-vars',
+            '.darkreader--registered-vars',
             'meta[name="darkreader"]',
         ];
 

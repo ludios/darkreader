@@ -49,6 +49,9 @@ export class VariablesStore {
     private varFilterTypes = new Map<string, FilterType>();
     private notifyingVarFilterTypes = new Set<string>();
     private filterVarWatchers = new Map<string, () => void>();
+    // The variables that `@property` rules define
+    private registeredVars = new Map<string, {syntax: string; inherits: boolean; initialValue: string | null}>();
+    private registeredVarsChanged = false;
     private varsChanged = false;
     // Tells whether something that depends on the types can be outdated
     typeChangesCount = 0;
@@ -56,6 +59,7 @@ export class VariablesStore {
     hasComputedColors = false;
     private theme: Theme | null = null;
     private onRootVariableDefined: () => void;
+    private onRegisteredVariableChange: (() => void) | null = null;
 
     clear(): void {
         this.varTypes.clear();
@@ -76,6 +80,8 @@ export class VariablesStore {
         this.varFilterTypes.clear();
         this.notifyingVarFilterTypes.clear();
         this.filterVarWatchers.clear();
+        this.registeredVars.clear();
+        this.registeredVarsChanged = false;
         this.hasComputedColors = false;
         this.theme = null;
     }
@@ -168,6 +174,10 @@ export class VariablesStore {
             }
         });
         this.changedTypeVars.clear();
+        if (this.registeredVarsChanged) {
+            this.registeredVarsChanged = false;
+            this.onRegisteredVariableChange?.();
+        }
         this.notifyAboutInsertedValues();
     }
 
@@ -506,7 +516,7 @@ export class VariablesStore {
                 if (mayHaveVariables(colorRule.declarationsText)) {
                     iterateColorRuleDeclarations(colorRule, inspectDeclaration);
                 }
-            });
+            }, null, (rule) => this.inspectPropertyRule(rule));
         });
         this.inlineStyleQueue.forEach((style) => {
             const cssText = style.cssText;
@@ -581,6 +591,19 @@ export class VariablesStore {
         }
     }
 
+    private inspectPropertyRule({name, syntax, inherits, initialValue}: CSSPropertyRule) {
+        const registered = this.registeredVars.get(name);
+        if (registered?.syntax === syntax && registered.inherits === inherits && registered.initialValue === initialValue) {
+            return;
+        }
+        this.registeredVars.set(name, {syntax, inherits, initialValue});
+        this.registeredVarsChanged = true;
+        this.varsChanged = true;
+        if (initialValue && (getRGBValues(initialValue) || parseColorWithCache(initialValue))) {
+            this.unknownColorVars.add(name);
+        }
+    }
+
     private passTypesToRefs() {
         const queue = Array.from(this.varRefs.keys()).filter((v) => this.varTypes.has(v));
         while (queue.length > 0) {
@@ -610,6 +633,9 @@ export class VariablesStore {
             this.changedTypeVars.add(varName);
             this.undefinedVars.delete(varName);
             this.typeChangesCount++;
+            if (this.registeredVars.has(varName)) {
+                this.registeredVarsChanged = true;
+            }
         }
         if (
             newType !== currentType ||
@@ -749,6 +775,34 @@ export class VariablesStore {
         } else {
             styleElement.textContent = cssText;
         }
+    }
+
+    setOnRegisteredVariableChange(callback: () => void): void {
+        this.onRegisteredVariableChange = callback;
+    }
+
+    // Without a declaration, a modified variable has to get the initial value or the parent's value
+    // in the same cases as the original one. An initial value can't use the variables of the palette.
+    getRegisteredVarsText(theme: Theme): string {
+        const lines: string[] = [];
+        this.registeredVars.forEach(({syntax, inherits, initialValue}, name) => {
+            const addRule = (typeNum: number, property: string, modifyFunction: ColorModifyFunction) => {
+                if (!this.isVarType(name, typeNum)) {
+                    return;
+                }
+                lines.push(`@property ${property} {`);
+                lines.push(`    syntax: "${syntax}";`);
+                lines.push(`    inherits: ${inherits};`);
+                if (initialValue != null) {
+                    lines.push(`    initial-value: ${handleRawColorValue(initialValue, theme, modifyFunction, false)};`);
+                }
+                lines.push('}');
+            };
+            addRule(VAR_TYPE_BG_COLOR, wrapBgColorVariableName(name), modifySolidBackgroundColor);
+            addRule(VAR_TYPE_TEXT_COLOR, wrapTextColorVariableName(name), modifyForegroundColor);
+            addRule(VAR_TYPE_BORDER_COLOR, wrapBorderColorVariableName(name), modifyBorderColor);
+        });
+        return lines.join('\n');
     }
 }
 
@@ -1018,7 +1072,7 @@ function modifyComputedColor(color: string, theme: Theme, modifyFunction: ColorM
     return `hsl(from ${color} h ${s} max(${l}, min(l, ${white} / alpha)))`;
 }
 
-function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction) {
+function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorModifyFunction, useRegisteredVarColor = true) {
     const computedColorRange = getComputedColorRange(input, 0, input.indexOf('var('));
     if (computedColorRange?.start === 0 && computedColorRange.end === input.length) {
         return modifyComputedColor(input, theme, modifyFunction);
@@ -1028,7 +1082,7 @@ function handleRawColorValue(input: string, theme: Theme, modifyFunction: ColorM
 
     const rgb = parseColorWithCache(color);
     if (rgb) {
-        const outputColor = modifyFunction(rgb, theme, !isRaw);
+        const outputColor = modifyFunction(rgb, theme, useRegisteredVarColor && !isRaw);
 
         // If it's raw, we need to convert it back to the "raw" format.
         if (isRaw) {
