@@ -98,8 +98,6 @@ async function bundleJS(/** @type {JSEntry} */entry, platform, debug, watch, log
         case PLATFORM.CHROMIUM_MV3_PLUS:
             replace = {
                 'chrome.browserAction.setIcon': 'chrome.action.setIcon',
-                'chrome.browserAction.setBadgeBackgroundColor': 'chrome.action.setBadgeBackgroundColor',
-                'chrome.browserAction.setBadgeText': 'chrome.action.setBadgeText',
             };
             break;
     }

@@ -2,8 +2,6 @@ import {getUILanguage} from './locales';
 import {isEdge, isMobile} from './platform';
 
 export const HOMEPAGE_URL = 'https://darkreader.org';
-export const BLOG_URL = 'https://darkreader.org/blog/';
-export const NEWS_URL = 'https://darkreader.org/blog/posts.json';
 export const DEVTOOLS_DOCS_URL = 'https://github.com/darkreader/darkreader/blob/main/CONTRIBUTING.md';
 export const GITHUB_URL = 'https://github.com/darkreader/darkreader';
 export const PRIVACY_URL = 'https://darkreader.org/privacy/';
@@ -37,8 +35,4 @@ export function getHelpURL(): string {
     const locale = getUILanguage();
     const matchLocale = helpLocales.find((hl) => hl === locale) || helpLocales.find((hl) => locale.startsWith(hl)) || 'en';
     return `${HELP_URL}/${matchLocale}/`;
-}
-
-export function getBlogPostURL(postId: string): string {
-    return `${BLOG_URL}${postId}/`;
 }
