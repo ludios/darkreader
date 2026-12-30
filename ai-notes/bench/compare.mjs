@@ -32,7 +32,7 @@ function dump() {
     const visit = (root, name) => {
         [...root.querySelectorAll('.darkreader--sync')].forEach((s, i) => dumpRules(`${name} sync ${i}`, s.sheet?.cssRules ?? []));
         [...root.adoptedStyleSheets].forEach((s, i) => s.cssRules[0]?.selectorText?.startsWith('#__darkreader') && dumpRules(`${name} adopted ${i}`, s.cssRules));
-        ['invert', 'root-vars', 'inline', 'override', 'user-agent', 'variables', 'text', 'fallback'].forEach((c) => {
+        ['invert', 'root-vars', 'registered-vars', 'inline', 'override', 'user-agent', 'variables', 'text', 'fallback'].forEach((c) => {
             const s = root.querySelector(`.darkreader--${c}`);
             s && lines.push(`${name} ${c}\t${clean(s.textContent)}`) && dumpRules(`${name} ${c}`, s.sheet?.cssRules ?? []);
         });

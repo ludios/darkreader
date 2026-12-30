@@ -1,9 +1,10 @@
-// Lists the elements whose gradient or shadow is gone with Dark Reader, e.g. as a variable of an override isn't defined.
+// Counts the elements whose whole `background-image` or `box-shadow` is gone with Dark Reader, e.g. as a variable
+// of an override isn't defined. Needs CHROME_BIN.
 //
 //   node lost.mjs CORPUS_DIR darkreader.js [SITE...]
 //   node lost.mjs live darkreader.js URL...
 //
-// Images that are gone can be intended.
+// Images that are gone can be intended, and a live page can also change by itself.
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
@@ -60,6 +61,9 @@ for (const name of pages.keys()) {
         const before = await page.evaluate(dump);
         await page.evaluate(`${code}; DarkReader.setFetchMethod(window.fetch); DarkReader.enable(); 0`);
         await wait(3000);
+        if (!await page.evaluate(() => document.querySelector('.darkreader--user-agent'))) {
+            throw new Error('not themed');
+        }
         const after = await page.evaluate(dump);
         const lost = new Map();
         before.forEach((a, i) => ['backgroundImage', 'boxShadow'].forEach((prop) => {
