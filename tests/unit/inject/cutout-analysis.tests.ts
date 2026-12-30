@@ -77,14 +77,20 @@ test('Ignores a thin line along a side of the image', () => {
     expect(vertical.getOpacity([0, 0], [0, 79], [0, 40], [30, 40], [90, 40])).toEqual([0, 0, 255, 255, 0]);
 });
 
-test('Keeps wider and lighter strips along a side of the image', () => {
-    const image = createImage();
-    image.fill(30, 10, 40, 70, [200, 200, 200]).fill(0, 77, 100, 3, [211, 210, 216]);
-    expect(image.analyze()).toBeNull();
-    // The strip has the color of the background, and there is a floor behind it
-    const room = createImage();
-    room.fill(30, 10, 40, 60, RED).fill(0, 70, 100, 9, [190, 185, 180]);
-    expect(room.getOpacity([10, 40], [0, 79], [99, 79], [50, 40], [10, 75])).toEqual([0, 0, 0, 255, 255]);
+test('Ignores no other strips along a side of the image', () => {
+    const createStrip = (height: number, color: Color) => {
+        return createImage().fill(30, 10, 40, 70, [200, 200, 200]).fill(0, 80 - height, 100, height, color);
+    };
+    expect(createStrip(1, [211, 210, 216]).analyze()).not.toBeNull();
+    expect(createStrip(2, [211, 210, 216]).analyze()).toBeNull();
+    const transparent = createStrip(1, [211, 210, 216]).fill(50, 79, 1, 1, [211, 210, 216, 128]);
+    expect(transparent.analyze()).toBeNull();
+});
+
+test('Keeps the parts of an object that take a whole side', () => {
+    const lamp = createImage();
+    lamp.fill(30, 10, 40, 30, RED).fill(48, 40, 4, 39, RED).fill(0, 79, 100, 1, [40, 40, 40]);
+    expect(lamp.getOpacity([10, 60], [0, 79], [50, 79], [99, 79])).toEqual([0, 255, 255, 255]);
 });
 
 test('Finds an object between corners with noise', () => {

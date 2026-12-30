@@ -16,5 +16,5 @@ test('The version changes together with the analysis', () => {
     });
     // The results are stored for later visits. If an image could get another result now, increase
     // IMAGE_ANALYSIS_VERSION. In any case, update these two values
-    expect([IMAGE_ANALYSIS_VERSION, hash.digest('hex').slice(0, 12)]).toEqual([26, 'd36ab08f2baf']);
+    expect([IMAGE_ANALYSIS_VERSION, hash.digest('hex').slice(0, 12)]).toEqual([27, '150148d597eb']);
 });

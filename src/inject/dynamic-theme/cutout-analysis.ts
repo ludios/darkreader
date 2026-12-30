@@ -226,34 +226,33 @@ function getLightness(data: Uint8ClampedArray, i: number) {
     return 0.3 * data[4 * i] + 0.59 * data[4 * i + 1] + 0.11 * data[4 * i + 2];
 }
 
-// Some photos have a thin darker line of one color along a whole side, with the fill behind it. Returns how many
-// rows or columns have to be left out
+// Returns how many rows or columns to leave out for a thin, even line that is darker than what is behind it
 function getSideLineWidth(data: Uint8ClampedArray, size: number, length: number, getIndex: (distance: number, position: number) => number) {
     const maxWidth = Math.ceil(MAX_SIDE_LINE_WIDTH * size);
-    const ends = [getIndex(maxWidth + 1, 0), getIndex(maxWidth + 1, length - 1)];
-    const fill = getMostCommonColor(data, ends);
-    if (!fill || ends.some((i) => getColorDifference(data, i, fill) > MAX_FILL_DIFFERENCE)) {
+    if (size <= 2 * (maxWidth + 1)) {
         return 0;
     }
+    const [start, end] = [0, length - 1].map((position) => getIndex(maxWidth + 1, position));
+    const fill = getMostCommonColor(data, [start, end]);
+    if (!fill || getColorDifference(data, end, fill) > MAX_FILL_DIFFERENCE) {
+        return 0;
+    }
+    const maxLightness = getLightness(data, start) - MAX_FILL_DIFFERENCE;
     const isLine = (distance: number) => {
-        const start = getIndex(distance, 0);
-        const color = getMostCommonColor(data, [start]);
-        if (!color || getLightness(data, start) > getLightness(data, ends[0])) {
-            return false;
-        }
-        for (let position = 0; position < length; position++) {
+        const color = getMostCommonColor(data, [getIndex(distance, 0)]);
+        for (let position = 0; color && position < length; position++) {
             const i = getIndex(distance, position);
-            if (getColorDifference(data, i, color) > MAX_SIDE_LINE_DIFFERENCE || getColorDifference(data, i, fill) <= MAX_FILL_DIFFERENCE) {
+            if (data[4 * i + 3] < 255 || getLightness(data, i) >= maxLightness || getColorDifference(data, i, color) > MAX_SIDE_LINE_DIFFERENCE) {
                 return false;
             }
         }
-        return true;
+        return color !== null;
     };
     let width = 0;
     while (width <= maxWidth && isLine(width)) {
         width++;
     }
-    // The pixels next to the line can be mixed with it
+    // Scaling mixes the pixels next to the line with it
     return width > 0 && width <= maxWidth ? width + 1 : 0;
 }
 
@@ -1344,16 +1343,9 @@ function applyObjectMask(grid: Grid, opacity: Uint8Array, mask: Uint8Array, kind
     });
 }
 
-/**
- * Finds the object in an image that has a border or corners of one color, e.g. a product on white, by filling the
- * image from there. Returns null if there is no such color, or if the object would be hard to see on a dark
- * background, e.g. a black shape. An object that is as light as the background gets a rough outline, which the mask
- * (0-255 for each pixel) from a model can replace.
- */
-export function analyzeCutout(
-    imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array, canBeLight = true,
+function findObject(
+    imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, bounds: Bounds, objectMask?: Uint8Array, canBeLight = true,
 ): CutoutDetails | null {
-    const bounds = getBoundsWithoutLines(imageData, imageWidth, imageHeight);
     const grid = createGrid(imageData, imageWidth, imageHeight, bounds);
     const {width, height, data, differences} = grid;
     const pixelsCount = width * height;
@@ -1493,7 +1485,7 @@ export function analyzeCutout(
     const hasMask = mask !== null && grid.unfilled.some((i) => mask[i] >= 128);
     // The faint edges were those of a shadow. A mask is better than both ways
     if (isLight && !isWhite && !hasMask && sharpEdgePart >= MAX_LIGHT_OBJECT_SHARP_EDGE_PART_WITHOUT_SHADOWS) {
-        const details = analyzeCutout(imageData, imageWidth, imageHeight, undefined, false);
+        const details = findObject(imageData, imageWidth, imageHeight, bounds, undefined, false);
         if (details) {
             return {...details, isLight};
         }
@@ -1517,4 +1509,22 @@ export function analyzeCutout(
         }
     }
     return {fill, width, height, opacity, labels, isLight};
+}
+
+/**
+ * Finds the object in an image that has a border or corners of one color, e.g. a product on white, by filling the
+ * image from there. Returns null if there is no such color, or if the object would be hard to see on a dark
+ * background, e.g. a black shape. An object that is as light as the background gets a rough outline, which the mask
+ * (0-255 for each pixel) from a model can replace.
+ */
+export function analyzeCutout(imageData: Uint8ClampedArray, imageWidth: number, imageHeight: number, objectMask?: Uint8Array): CutoutDetails | null {
+    const imageBounds = {left: 0, top: 0, right: imageWidth - 1, bottom: imageHeight - 1};
+    const cutout = findObject(imageData, imageWidth, imageHeight, imageBounds, objectMask);
+    if (cutout) {
+        return cutout;
+    }
+    // Some photos have a thin gray line along a whole side, which hides the white in the corners
+    const bounds = getBoundsWithoutLines(imageData, imageWidth, imageHeight);
+    const hasLine = bounds.left > 0 || bounds.top > 0 || bounds.right < imageBounds.right || bounds.bottom < imageBounds.bottom;
+    return hasLine ? findObject(imageData, imageWidth, imageHeight, bounds, objectMask) : null;
 }
