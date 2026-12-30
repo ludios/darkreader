@@ -50,10 +50,21 @@ All need `CHROME_BIN` and a `node_modules` with puppeteer-core that they can res
 
 - Sharing one position observer among the styles of a parent: 25 instead of 38 ms for adding 40 styles to 400 others, but the recorded sites have at most 97 styles, and it takes 80 more lines.
 - Building the whole override as one text instead of inserting rules one by one (dropped early, no measurement kept): it needs a fallback for rules that the browser rejects, and the rules that change later have to be found by their position.
+- Not measuring the size of inline SVGs (`isSVGRootSmall`): `getBoundingClientRect` tops the profile, but only because it's the first to ask for a layout that the browser needs anyway. Without it: 2–3% at most, within the noise.
+- Fewer reads of `cssText`, the slowest function (about 2 µs per rule): each rule is already read only once per page load, and 1.03 times when Dark Reader is turned on late.
+- Minifying the content script (607 to 225 KB), with the MV3 extension installed and 13 frames in the page: compiling takes 3.3 instead of 4.3 ms and running 16 instead of 17 ms, for all frames together.
+- Google's [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance): its `legacy-scan` 1.0.5 (telemetry is on unless `DISABLE_TELEMETRY=1`) reports 8 places in `src`, all cosmetic (`toSorted()`, `TextDecoder`, a filter in the popup's styles). The guides on content scripts, long tasks and dark mode have nothing that replaces a part of Dynamic Mode.
+
+## Plain colors instead of the palette's variables (prototype of 2026-12-30 on 87da345a5c1c, not merged)
+
+Overrides get `#181a1b` instead of `var(--darkreader-background-ffffff, #181a1b)`, and a change of only the theme's colors renders everything again (see "For the user to decide" in the handoff note). That removes `palette.ts`, the shortcut in `createOrUpdateDynamicThemeInternal`, the third parameter of the `modify…Color()` functions and the callbacks of the static style injectors: 263 lines less in `src`. `replaceCSSTemplates()` has to replace the palette's variables in site fixes (21 different ones, 43 uses).
+
+- Page load: 3% less time of the main thread, 7% less for styles. Turning on: 1–3% and 5%. The ranges of the totals touch zero.
+- A change of a slider, until the styles are calculated: 77 instead of 37 ms on average (youtube 141 instead of 34, reddit 164 instead of 30, nytimes 333 instead of 294).
+- Computed colors on the 27 sites are the same after turning on. After a change of the theme's colors, 5 sites have wrong colors now and right ones in the prototype: 256 elements of imdb and a link of bootstrap keep a color of the previous theme, and the other differences are rounding, as the palette stores colors as hex. Fuzz seed 50 (an image of the previous theme) is fixed too.
+- It would show an older bug more often: a second full render gives 33 elements of reddit (`stroke: var(--loader-color, currentColor)` in `faceplate-progress`) and 4 of mdn another color than the first. Already the case when another setting changes. Not analyzed.
 
 ## Ideas not tried
 
-- Without the shortcut for changes of only the colors (see "For the user to decide" in the handoff note), nothing but the site fixes would need the palette's variables, so `areFallbacksOutdated` and the registering of colors could go too.
-- Parsing and compiling the content script takes 5–9 ms in each renderer process (Gemini's measurement); the release build isn't minified, and Dynamic Mode is loaded even where it isn't used.
 - `requestBlobURLCheck()` delays the first download of an image, even if no image needs a blob.
 - After 50 batches of inline style changes, the changes wait for 2 s, so an animated color is only updated in 50 of 179 frames. That is upstream's protection against loops; now that updates are cheap, it could be looser.
