@@ -74,22 +74,6 @@ footer {
     }
 }
 
-.footer-buttons {
-    align-items: stretch;
-    display: flex;
-    flex-direction: row;
-    justify-content: stretch;
-    width: 100%;
-
-    > * {
-        flex: auto;
-    }
-
-    > :not(:first-child) {
-        margin-left: @indent-small;
-    }
-}
-
 .dev-tools-button {
     overflow: visible;
     position: relative;
@@ -119,6 +103,7 @@ footer {
     cursor: pointer;
     display: inline-flex;
     font-weight: bold;
+    height: @size-control-inner;
     justify-content: center;
     margin: 0;
     position: relative;

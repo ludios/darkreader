@@ -110,9 +110,7 @@ function Body(props: BodyProps & {fonts: string[]} & {installation: {date: numbe
             />
 
             <footer>
-                <div class="footer-buttons">
-                    <a class="footer-help-link" href={getHelpURL()} target="_blank" rel="noopener noreferrer">{getLocalMessage('help')}</a>
-                </div>
+                <a class="footer-help-link" href={getHelpURL()} target="_blank" rel="noopener noreferrer">{getLocalMessage('help')}</a>
             </footer>
             <MoreSiteSettings
                 data={props.data}
