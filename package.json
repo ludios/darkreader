@@ -63,10 +63,6 @@
     "eye-care"
   ],
   "homepage": "https://darkreader.org/",
-  "funding": {
-    "type": "opencollective",
-    "url": "https://opencollective.com/darkreader/donate"
-  },
   "allowScripts": {
     "@parcel/watcher": true,
     "fsevents": true,
