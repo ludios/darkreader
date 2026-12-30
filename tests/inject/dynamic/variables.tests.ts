@@ -827,6 +827,28 @@ describe('CSS VARIABLES OVERRIDE', () => {
         expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
     });
 
+    it('should modify variables that have images and colors as values', () => {
+        container.innerHTML = multiline(
+            '<style>',
+            '    :root { --gradient: conic-gradient(white, white); --alias: var(--gradient); --alias-of-alias: var(--alias); --color: white; }',
+            '    h1 { --gradients: var(--alias), var(--gradient); background-image: var(--gradients); }',
+            '    h2 { background-image: var(--alias-of-alias); }',
+            '    h3 { box-shadow: 0 0 1px var(--color); }',
+            '    h4 { --color: linear-gradient(white, white), white; background: var(--color); }',
+            '</style>',
+            '<h1>Aliases</h1>',
+            '<h2>Alias of an alias</h2>',
+            '<h4>Images and colors</h4>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        const gradient = 'conic-gradient(rgb(0, 0, 0), rgb(0, 0, 0))';
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toBe(`${gradient}, ${gradient}`);
+        expect(getComputedStyle(container.querySelector('h2')!).backgroundImage).toBe(gradient);
+        const h4Style = getComputedStyle(container.querySelector('h4')!);
+        expect(h4Style.backgroundImage).toContain('linear-gradient(rgb(0, 0, 0), rgb(0, 0, 0))');
+        expect(h4Style.backgroundColor).toBe('rgb(0, 0, 0)');
+    });
+
     it('should modify each color in the value of a variable', () => {
         container.innerHTML = multiline(
             '<style>',

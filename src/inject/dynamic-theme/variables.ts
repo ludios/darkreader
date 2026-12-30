@@ -30,6 +30,7 @@ const VAR_TYPE_BG_IMG = 1 << 3;
 const shouldSetDefaultColor = !location.hostname.startsWith('www.ebay.') && !location.hostname.includes('.ebay.');
 
 const syntaxWithoutColorRegex = /^\s*(<(angle|integer|length|length-percentage|number|percentage)>[\s|]*)+$/;
+const imageRegex = /url\(|-gradient\(/;
 // An empty value, or a number that can have a unit
 const valueWithoutColorRegex = /^\s*([+\-]?[\d.]+(%|[a-z]+)?)?$/i;
 
@@ -102,6 +103,11 @@ export class VariablesStore {
         );
     }
 
+    private wrapBgVariableName(varName: string) {
+        const isImage = this.isVarType(varName, VAR_TYPE_BG_IMG) && !this.isVarType(varName, VAR_TYPE_BG_COLOR);
+        return isImage ? wrapBgImgVariableName(varName) : wrapBgColorVariableName(varName);
+    }
+
     addRulesForMatching(rules: CSSRuleList | CSSRule[]): void {
         this.rulesQueue.add(rules);
     }
@@ -150,13 +156,13 @@ export class VariablesStore {
             });
 
             this.unknownBgVars.forEach((v) => {
-                const hasColor = this.findVarRef(v, (ref) => {
+                const hasColorOrImage = this.findVarRef(v, (ref) => {
                     return (
                         this.unknownColorVars.has(ref) ||
-                        this.isVarType(ref, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR)
+                        this.isVarType(ref, VAR_TYPE_BG_COLOR | VAR_TYPE_TEXT_COLOR | VAR_TYPE_BORDER_COLOR | VAR_TYPE_BG_IMG)
                     );
                 }) != null;
-                if (hasColor) {
+                if (hasColorOrImage) {
                     this.iterateVarRefs(v, (ref) => {
                         this.resolveVariableType(ref, VAR_TYPE_BG_COLOR);
                     });
@@ -206,30 +212,44 @@ export class VariablesStore {
                     if (!this.isVarType(varName, typeNum)) {
                         return;
                     }
-                    const property = varNameWrapper(varName);
+                    const isBg = (typeNum & (VAR_TYPE_BG_COLOR | VAR_TYPE_BG_IMG)) > 0;
                     const isConstructed = isVarDependant(sourceValue) && isConstructedColorValue(sourceValue);
                     let color: string | null = sourceValue;
                     if (isConstructed || rawColorWithVarsRegex.test(sourceValue)) {
                         color = insertVarValues(sourceValue, rule.selectorText ? this.sheetVarValues : this.unstableVarValues);
                     }
                     if (isConstructed && !color) {
-                        color = typeNum === VAR_TYPE_BG_COLOR ? '#ffffff' : '#000000';
+                        color = isBg ? '#ffffff' : '#000000';
                     }
                     const modifyPart = (part: string) => {
                         if (!isVarDependant(part)) {
-                            return parseColorWithCache(part) ? colorModifier(part, theme) : part;
+                            return !imageRegex.test(part) && parseColorWithCache(part) ? colorModifier(part, theme) : part;
                         }
                         return replaceCSSVariablesNames(
                             part,
-                            (v) => varNameWrapper(v),
+                            (v) => isBg ? this.wrapBgVariableName(v) : varNameWrapper(v),
                             (fallback) => colorModifier(fallback, theme),
                         );
                     };
-                    const modifiedValue = color && (isConstructed || getRGBValues(color)) ?
+                    let modifiedValue: string | Promise<string | null> = color && (isConstructed || getRGBValues(color)) ?
                         colorModifier(color, theme) :
                         replaceValueParts(sourceValue, modifyPart);
+                    // Definitions of the same variable can be colors and images
+                    if (isBg && imageRegex.test(sourceValue)) {
+                        const pushFilter = rule.selectorText ?
+                            (type: FilterType) => this.setVarFilterType(varName, type) :
+                            null;
+                        const bgModifier = getBgImageModifier(
+                            modifiedValue,
+                            rule,
+                            ignoredImgSelectors,
+                            isCancelled,
+                            pushFilter,
+                        );
+                        modifiedValue = typeof bgModifier === 'function' ? bgModifier(theme) : bgModifier!;
+                    }
                     declarations.push({
-                        property,
+                        property: varNameWrapper(varName),
                         value: modifiedValue,
                     });
                 };
@@ -237,32 +257,7 @@ export class VariablesStore {
                 addModifiedValue(VAR_TYPE_BG_COLOR, wrapBgColorVariableName, tryModifyBgColor);
                 addModifiedValue(VAR_TYPE_TEXT_COLOR, wrapTextColorVariableName, tryModifyTextColor);
                 addModifiedValue(VAR_TYPE_BORDER_COLOR, wrapBorderColorVariableName, tryModifyBorderColor);
-                if (this.isVarType(varName, VAR_TYPE_BG_IMG)) {
-                    const property = wrapBgImgVariableName(varName);
-                    let modifiedValue: string | Promise<string | null> = sourceValue;
-                    if (isVarDependant(sourceValue)) {
-                        modifiedValue = replaceCSSVariablesNames(
-                            sourceValue,
-                            (v) => this.isVarType(v, VAR_TYPE_BG_IMG) ? wrapBgImgVariableName(v) : wrapBgColorVariableName(v),
-                            (fallback) => tryModifyBgColor(fallback, theme),
-                        );
-                    }
-                    const pushFilter = rule.selectorText ?
-                        (type: FilterType) => this.setVarFilterType(varName, type) :
-                        null;
-                    const bgModifier = getBgImageModifier(
-                        modifiedValue,
-                        rule,
-                        ignoredImgSelectors,
-                        isCancelled,
-                        pushFilter,
-                    );
-                    modifiedValue = typeof bgModifier === 'function' ? bgModifier(theme) : bgModifier!;
-                    declarations.push({
-                        property,
-                        value: modifiedValue,
-                    });
-                }
+                addModifiedValue(VAR_TYPE_BG_IMG, wrapBgImgVariableName, tryModifyBgColor);
 
                 return declarations;
             };
@@ -350,11 +345,8 @@ export class VariablesStore {
                     const variableReplaced = replaceCSSVariablesNames(
                         sourceValue,
                         (v) => {
-                            if (this.isVarType(v, VAR_TYPE_BG_COLOR)) {
-                                return wrapBgColorVariableName(v);
-                            }
-                            if (this.isVarType(v, VAR_TYPE_BG_IMG)) {
-                                return wrapBgImgVariableName(v);
+                            if (this.isVarType(v, VAR_TYPE_BG_COLOR | VAR_TYPE_BG_IMG)) {
+                                return this.wrapBgVariableName(v);
                             }
                             if (valueWithoutColorRegex.test(this.unstableVarValues.get(v) ?? '-')) {
                                 return v;
@@ -596,11 +588,7 @@ export class VariablesStore {
             this.definedVars.add(varName);
             this.unknownColorVars.add(varName);
             this.varsChanged = true;
-        } else if (
-            valueOrFallback.includes('url(') ||
-            valueOrFallback.includes('linear-gradient(') ||
-            valueOrFallback.includes('radial-gradient(')
-        ) {
+        } else if (imageRegex.test(valueOrFallback)) {
             this.definedVars.add(varName);
             this.resolveVariableType(varName, VAR_TYPE_BG_IMG);
         }
