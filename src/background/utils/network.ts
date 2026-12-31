@@ -234,7 +234,7 @@ export function createFileLoader(): FileLoader {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
-        // Private windows don't share anything with other windows
+        // Private windows have their own requests and failures, and their files aren't kept
         const isPrivate = forceCache === false;
         const key = `${isPrivate ? 'private' : ''} ${origin ?? ''} ${url}`;
         if (cache.has(key)) {
