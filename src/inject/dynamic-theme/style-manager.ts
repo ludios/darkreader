@@ -171,7 +171,7 @@ export function manageStyle(element: StyleElement, {update, loadingStart, loadin
             return false;
         }
         const cssText = element.textContent ?? '';
-        return /@import/i.test(cssText) && removeCSSComments(cssText).match(cssImportRegex);
+        return /@import/i.test(cssText) && removeCSSComments(cssText).match(cssImportRegex)?.some((match) => parseCSSImport(match).url);
     }
 
     // It loops trough the cssRules and check for CSSImportRule and their `href`.
@@ -633,7 +633,9 @@ function parseCSSImport(importDeclaration: string) {
     if (media) {
         parentRules.push(`@media ${media}`);
     }
-    return {url: getCSSURLValue(url), parentRules};
+    const importURL = getCSSURLValue(url);
+    // `#id` is a part of the document, not a style sheet
+    return {url: importURL.startsWith('#') ? '' : importURL, parentRules};
 }
 
 async function loadText(url: string) {
@@ -697,23 +699,24 @@ async function replaceCSSImports(
             importedCSS = '';
         } else {
             const {url, parentRules} = parseCSSImport(match.text);
-            const absoluteURL = getAbsoluteURL(basePath, url);
-            if (!url) {
-                importedCSS = '';
-            } else if (cache.has(absoluteURL)) {
-                importedCSS = cache.get(absoluteURL)!;
-            } else {
+            importedCSS = '';
+            if (url) {
                 try {
-                    importedCSS = await loadText(absoluteURL);
-                    // Stops cyclic imports
-                    cache.set(absoluteURL, '');
-                    importedCSS = await replaceCSSImports(
-                        importedCSS,
-                        getCSSBaseBath(absoluteURL),
-                        cache,
-                        depth + 1
-                    );
-                    cache.set(absoluteURL, importedCSS);
+                    const absoluteURL = getAbsoluteURL(basePath, url);
+                    if (cache.has(absoluteURL)) {
+                        importedCSS = cache.get(absoluteURL)!;
+                    } else {
+                        importedCSS = await loadText(absoluteURL);
+                        // Stops cyclic imports
+                        cache.set(absoluteURL, '');
+                        importedCSS = await replaceCSSImports(
+                            importedCSS,
+                            getCSSBaseBath(absoluteURL),
+                            cache,
+                            depth + 1
+                        );
+                        cache.set(absoluteURL, importedCSS);
+                    }
                 } catch (err) {
                     logWarn(err);
                     importedCSS = '';

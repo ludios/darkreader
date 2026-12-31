@@ -287,14 +287,27 @@ describe('STYLE ELEMENTS', () => {
             '<style>',
             '    @import url(); h1 strong { color: red; }',
             '</style>',
-            '<h1>Style <strong>with empty @import</strong></h1>',
+            '<style>',
+            '    @import url(#id);',
+            '    @import "https://";',
+            `    @import "data:text/css;utf8,${encodeURIComponent('h1 { color: red; }')}";`,
+            '    h1 em { color: red; }',
+            '</style>',
+            '<h1>Style <strong>with</strong> <em>empty @import</em></h1>',
         );
         createOrUpdateDynamicTheme(theme, null, false);
 
         await timeout(50);
         expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
         expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
-        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
+        expect(getComputedStyle(container.querySelector('h1 em')!).color).toBe('rgb(255, 26, 26)');
+        expect(fetchSpy.calls.allArgs().every(([url]) => String(url).startsWith('data:'))).toBe(true);
+
+        // The browser's own rules are used when there is nothing to import
+        container.querySelector('style')!.sheet!.insertRule('h1::after { color: red; }', 1);
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!, '::after').color).toBe('rgb(255, 26, 26)');
     });
 
     it('should not override style with @import that is handled after the theme is removed', async () => {
