@@ -1,14 +1,18 @@
 # What to take from upstream
 
-On 2026-12-31, `origin/main` was read up to 925b2632d602 (the fork sits on 4.9.138, ea142c7a5029).
+On 2026-12-31, `main` of darkreader/darkreader was read up to 925b2632d602 (the fork sits on 4.9.138, ea142c7a5029).
 
-- Taken as they are, with `git cherry-pick -x`: all 30 commits to `src/config`, c709856d3631 (single-label hosts) and bb0873362552 (browser tests). `git cherry` recognizes them, so a rebase drops them.
+- Taken as they are, with `git cherry-pick -x`: all 30 commits to `src/config`, c709856d3631 (single-label hosts) and bb0873362552 (browser tests). `git cherry 925b2632d602 prime` recognizes them, so a rebase drops them.
 - Written anew, so a rebase may stop at them; compare with upstream's version then:
-	- 3cd82cdb0722: a53b53966df0. Upstream's `cssURLRegex` throws "Maximum call stack size exceeded" on a data URL of 20 MB, and takes 10 times as long on one of 1 MB.
-	- c943346e9a1e: 429fe5b581eb.
+	- 3cd82cdb0722: a53b53966df0. Upstream's `cssURLRegex` throws "Maximum call stack size exceeded" on a data URL of 20 MB, and takes 100 ms instead of 10 ms on one of 8 MB (in Node). 4d0553acda1d and e6f752419c6b belong to it, too.
+	- c943346e9a1e: 429fe5b581eb. a0f0b0e9559e is a follow-up.
 	- c4cc464d33fc: the open pull request #16386.
-	- 032ec6bdabe9: the part of 9ef63c786a05 about private windows. 34504c107b44 also splits the cache by the site of the tab.
+	- 032ec6bdabe9: the parts of 9ef63c786a05 and 34504c107b44 about private windows. The latter also splits the cache by the origin of the tab.
 - Nothing to do for 5ed4fc09145b: the fork's `tryConvertDataURLToBlobSync()` reads all data URLs that the download can give.
+
+## The new INVERT rules
+
+Checked with `invert-visit.mjs` and `invert-compare.mjs` (see [Making black lines in images light](<Making black lines in images light.md>)): only the logo of ostdeutscheallgemeine.com had to go (8dbc4995acb5). For csair.com and the vor9.de sites, the analysis gives the same result. On triquetrahealth.com the rule changes the colors of some images, but small dark icons are easier to see with it. No inverted images were found on the pages opened for airchina.us, flightconnections.com, flightsfrom.com, flyscoot.com, goindigo.in, renfe.com and singaporeair.com, and airindia.com didn't load, so their rules weren't checked.
 
 ## Waiting for a release
 
@@ -19,3 +23,7 @@ On 2026-12-31, `origin/main` was read up to 925b2632d602 (the fork sits on 4.9.1
 ## Rebasing
 
 A trial onto fd5fab432c6b stopped at 6 of the first 315 commits, in the nine files that both sides changed, and then at 9f059b20421f, as the line endings of `docs/computer-parts-before.webp` make it look modified. The rest wasn't tried. 55 ids in these notes are of commits that would get new ones.
+
+## Known problems with the text of style sheets
+
+Only for sheets that Dark Reader copies as text (from another server, or with imports); upstream has them, too. `getCSSURLValue()` removes backslashes instead of decoding escapes such as `\31 0.svg`. `url(…)`, `@import` and comments are also found inside of strings; 925b2632d602 fixes that.
