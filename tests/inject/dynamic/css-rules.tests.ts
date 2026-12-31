@@ -1,5 +1,5 @@
 import '../support/polyfills';
-import {replaceCSSRelativeURLsWithAbsolute} from '../../../src/inject/dynamic-theme/css-rules';
+import {cssImportRegex, replaceCSSRelativeURLsWithAbsolute} from '../../../src/inject/dynamic-theme/css-rules';
 
 describe('CSS RULES', () => {
     const replaceURLs = (css: string) => replaceCSSRelativeURLsWithAbsolute(css, 'https://example.com/css/');
@@ -22,6 +22,13 @@ describe('CSS RULES', () => {
         expect(replaceURLs('url( "a(1).png" ) 0')).toBe('url(\'https://example.com/css/a(1).png\') 0');
         expect(replaceURLs('url("data:image/svg+xml,<g transform=\'scale(2)\'>\\\n<g transform=\'scale(3)\'>") 0')).toBe(
             String.raw`url('data:image/svg+xml,<g transform=\'scale(2)\'><g transform=\'scale(3)\'>') 0`);
+    });
+
+    it('should end strings at line breaks', () => {
+        expect(replaceURLs('url("data:image/svg+xml,<g transform=\'scale(2)\'>\\\r\n</g>") 0')).toBe(
+            String.raw`url('data:image/svg+xml,<g transform=\'scale(2)\'></g>') 0`);
+        const cssText = '@import "a.css\nh1 { content: "a"; }\n@import "b.css";';
+        expect(cssText.match(cssImportRegex)).toEqual(['@import "b.css";']);
     });
 
     it('should handle very long URLs', () => {

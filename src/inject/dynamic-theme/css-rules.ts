@@ -261,8 +261,9 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
     }
 }
 
-// Repeating `(?:\\[\s\S]|[^"\\])` instead would exceed the stack size on long data URLs
-const cssStringPattern = String.raw`(?:'[^'\\]*(?:\\[\s\S][^'\\]*)*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*")`;
+// Line breaks end a string, unless they are escaped. Repeating `(?:\\[\s\S]|[^"\\])` instead
+// would exceed the stack size on long data URLs.
+const cssStringPattern = String.raw`(?:'[^'\\\r\n]*(?:\\\r?[\s\S][^'\\\r\n]*)*'|"[^"\\\r\n]*(?:\\\r?[\s\S][^"\\\r\n]*)*")`;
 const cssURLPattern = String.raw`url\(\s*${cssStringPattern}\s*\)|url\([^)\\]*(?:\\[\s\S][^)\\]*)*\)`;
 export const cssURLRegex = new RegExp(cssURLPattern, 'g');
 export const cssImportRegex = new RegExp(String.raw`@import\s*(${cssURLPattern}|${cssStringPattern})([^;{}]*);?`, 'gi');
