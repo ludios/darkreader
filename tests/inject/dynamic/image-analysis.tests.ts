@@ -554,6 +554,24 @@ describe('IMAGE ANALYSIS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toMatch(/^url\(""\), url\(""\), url\("blob:.*"\)$/);
     });
 
+    it('should keep images that can not be converted next to gradients', async () => {
+        const nativeFetch = window.fetch;
+        spyOn(window, 'fetch').and.callFake((url, options) => {
+            return String(url).startsWith('data:') ? Promise.reject(new Error('Not allowed')) : nativeFetch(url, options);
+        });
+        const svg = '<svg xmlns=\\"http://www.w3.org/2000/svg\\" width=\\"8\\" height=\\"8\\"><rect width=\\"8\\" height=\\"8\\" fill=\\"red\\"/></svg>';
+        container.innerHTML = multiline(
+            '<style>',
+            `    h1 { background-image: url("data:image/svg+xml;utf8,${svg}"), linear-gradient(white, white); }`,
+            '</style>',
+            '<h1>Icon <strong>and gradient</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(100);
+        const {backgroundImage} = getComputedStyle(container.querySelector('h1')!);
+        expect(backgroundImage).toMatch(/^url\("data:image\/svg.*"\), linear-gradient\(rgb\(0, 0, 0\), rgb\(0, 0, 0\)\)$/);
+    });
+
     it('should not load the page for references to its elements', async () => {
         const fetchSpy = spyOn(window, 'fetch').and.callThrough();
         container.innerHTML = multiline(

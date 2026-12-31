@@ -614,7 +614,7 @@ export function getBgImageModifier(
                     }
                 }
                 if (url.startsWith('data:')) {
-                    const blobURL = await tryConvertDataURLToBlobURL(url);
+                    const blobURL = await tryConvertDataURLToBlobURL(url).catch(logWarn);
                     if (blobURL) {
                         return `url("${blobURL}")`;
                     }
