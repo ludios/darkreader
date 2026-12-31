@@ -234,14 +234,16 @@ export function createFileLoader(): FileLoader {
         const cache = caches[responseType];
         const load = loaders[responseType];
         const limiter = limiters[responseType];
-        const key = `${origin ?? ''} ${url}`;
+        // Private windows don't share anything with other windows
+        const isPrivate = forceCache === false;
+        const key = `${isPrivate ? 'private' : ''} ${origin ?? ''} ${url}`;
         if (cache.has(key)) {
             const data = cache.get(key)!;
             return {data};
         }
 
         // Many failed images shouldn't block styles
-        const failureKey = `${responseType} ${origin}`;
+        const failureKey = `${isPrivate ? 'private' : ''} ${responseType} ${origin}`;
         if (origin && hasTooManyFailures(failureKey)) {
             return {error: new Error(`Too many failed requests for ${origin}`)};
         }
@@ -252,7 +254,9 @@ export function createFileLoader(): FileLoader {
 
         try {
             const data = await load(url, mimeType, origin, forceCache);
-            cache.set(key, data);
+            if (!isPrivate) {
+                cache.set(key, data);
+            }
             limiter.loaded(key, data);
             return {data};
         } catch (error: any) {
