@@ -546,6 +546,8 @@ export function getBgImageModifier(
                 getCSSBaseBath(parentStyleSheet.href) :
                 ownerNode?.baseURI || document.baseURI;
             url = getAbsoluteURL(baseURL, url);
+            // The original text has the escaped quotes of a data URL
+            const absoluteURLValue = isURLEmpty || url.startsWith('data:') ? urlValue : `url("${url}")`;
 
             async function modifyURL(theme: Theme, onWaitForSelector: (selector: string, resolve: () => void) => void): Promise<string | null> {
                 if (isURLEmpty) {
@@ -618,13 +620,12 @@ export function getBgImageModifier(
                         return `url("${blobURL}")`;
                     }
                 }
-                return `url("${url}")`;;
+                return absoluteURLValue;
             }
 
             return (theme: Theme): string | Promise<string | null> => {
                 if (!theme.correctIconsAndBackdrops) {
-                    // The original text has the escaped quotes of a data URL
-                    return isURLEmpty || url.startsWith('data:') ? urlValue : `url("${url}")`;
+                    return absoluteURLValue;
                 }
                 let waitingSelector: string | null = null;
                 let resolveWaiting: (() => void) | null = null;

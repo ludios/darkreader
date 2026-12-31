@@ -261,7 +261,10 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
     }
 }
 
-export const cssURLRegex = /url\((('.*?')|(".*?")|([^\)]*?))\)/g;
+// Repeating `(?:\\[\s\S]|[^"\\])` instead would exceed the stack size on long data URLs
+const cssStringPattern = String.raw`(?:'[^'\\]*(?:\\[\s\S][^'\\]*)*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*")`;
+const cssURLPattern = String.raw`url\(\s*${cssStringPattern}\s*\)|url\([^)\\]*(?:\\[\s\S][^)\\]*)*\)`;
+export const cssURLRegex = new RegExp(cssURLPattern, 'g');
 export const cssImportRegex = /@import\s*(url\(\s*(?:'.+?'|".+?"|[^\)]*?)\s*\)|'.+?'|".+?")([^;{}]*);?/gi;
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
