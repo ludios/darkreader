@@ -265,7 +265,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
 const cssStringPattern = String.raw`(?:'[^'\\]*(?:\\[\s\S][^'\\]*)*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*")`;
 const cssURLPattern = String.raw`url\(\s*${cssStringPattern}\s*\)|url\([^)\\]*(?:\\[\s\S][^)\\]*)*\)`;
 export const cssURLRegex = new RegExp(cssURLPattern, 'g');
-export const cssImportRegex = /@import\s*(url\(\s*(?:'.+?'|".+?"|[^\)]*?)\s*\)|'.+?'|".+?")([^;{}]*);?/gi;
+export const cssImportRegex = new RegExp(String.raw`@import\s*(${cssURLPattern}|${cssStringPattern})([^;{}]*);?`, 'gi');
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
 // backslashes in the URL. (Chromium don't handle this natively). Remove all newlines
@@ -284,6 +284,10 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
     return $css.replace(cssURLRegex, (match) => {
         try {
             const url = getCSSURLValue(match);
+            // An empty URL isn't the URL of the base path
+            if (!url) {
+                return match;
+            }
             const absoluteURL = getAbsoluteURL(cssBasePath, url);
             const escapedURL = absoluteURL.replaceAll('\'', '\\\'');
             return `url('${escapedURL}')`;

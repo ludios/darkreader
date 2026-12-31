@@ -698,7 +698,9 @@ async function replaceCSSImports(
         } else {
             const {url, parentRules} = parseCSSImport(match.text);
             const absoluteURL = getAbsoluteURL(basePath, url);
-            if (cache.has(absoluteURL)) {
+            if (!url) {
+                importedCSS = '';
+            } else if (cache.has(absoluteURL)) {
                 importedCSS = cache.get(absoluteURL)!;
             } else {
                 try {

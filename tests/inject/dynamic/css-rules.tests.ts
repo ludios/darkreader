@@ -10,6 +10,10 @@ describe('CSS RULES', () => {
         expect(replaceURLs('url("data:image/png;base64,AAAA")')).toBe('url(\'data:image/png;base64,AAAA\')');
     });
 
+    it('should keep empty URLs', () => {
+        expect(replaceURLs('url() url("")')).toBe('url() url("")');
+    });
+
     it('should find the end of URLs with special characters', () => {
         expect(replaceURLs(String.raw`url("a\").png") 0`)).toBe('url(\'https://example.com/css/a%22).png\') 0');
         expect(replaceURLs(String.raw`url('a\').png') 0`)).toBe(String.raw`url('https://example.com/css/a\').png') 0`);

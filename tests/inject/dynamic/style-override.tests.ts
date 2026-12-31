@@ -278,6 +278,25 @@ describe('STYLE ELEMENTS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should override style with empty @import', async () => {
+        const fetchSpy = spyOn(window, 'fetch').and.callThrough();
+        container.innerHTML = multiline(
+            '<style>',
+            '    @import ""; h1 { background: gray; } h1::after { content: "!"; }',
+            '</style>',
+            '<style>',
+            '    @import url(); h1 strong { color: red; }',
+            '</style>',
+            '<h1>Style <strong>with empty @import</strong></h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+
+        await timeout(50);
+        expect(getComputedStyle(container.querySelector('h1')!).backgroundColor).toBe('rgb(102, 102, 102)');
+        expect(getComputedStyle(container.querySelector('h1 strong')!).color).toBe('rgb(255, 26, 26)');
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     it('should not override style with @import that is handled after the theme is removed', async () => {
         container.innerHTML = multiline(
             '<style>',
