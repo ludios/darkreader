@@ -265,7 +265,7 @@ function handleEmptyShorthand(shorthand: string, style: CSSStyleDeclaration, ite
 // would exceed the stack size on long data URLs.
 const cssStringPattern = String.raw`(?:'[^'\\\r\n]*(?:\\\r?[\s\S][^'\\\r\n]*)*'|"[^"\\\r\n]*(?:\\\r?[\s\S][^"\\\r\n]*)*")`;
 const cssURLPattern = String.raw`url\(\s*${cssStringPattern}\s*\)|url\([^)\\]*(?:\\[\s\S][^)\\]*)*\)`;
-export const cssURLRegex = new RegExp(cssURLPattern, 'g');
+export const cssURLRegex = new RegExp(cssURLPattern, 'gi');
 export const cssImportRegex = new RegExp(String.raw`@import\s*(${cssURLPattern}|${cssStringPattern})([^;{}]*);?`, 'gi');
 
 // First try to extract the CSS URL value. Then do some post fixes, like unescaping
@@ -273,7 +273,7 @@ export const cssImportRegex = new RegExp(String.raw`@import\s*(${cssURLPattern}|
 // beforehand, otherwise `.` will fail matching the content within the url, as it
 // doesn't match any linebreaks.
 export function getCSSURLValue(cssURL: string): string {
-    return cssURL.trim().replace(/[\n\r\\]+/g, '').replace(/^url\((.*)\)$/, '$1').trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1').replace(/(?:\\(.))/g, '$1');
+    return cssURL.trim().replace(/[\n\r\\]+/g, '').replace(/^url\((.*)\)$/i, '$1').trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1').replace(/(?:\\(.))/g, '$1');
 }
 
 export function getCSSBaseBath(url: string): string {

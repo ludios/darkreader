@@ -7,6 +7,7 @@ describe('CSS RULES', () => {
     it('should make relative URLs absolute', () => {
         expect(replaceURLs('url(a.png) url("../b.png"), url( \'/c.png\' )')).toBe(
             'url(\'https://example.com/css/a.png\') url(\'https://example.com/b.png\'), url(\'https://example.com/c.png\')');
+        expect(replaceURLs('URL(a.png)')).toBe('url(\'https://example.com/css/a.png\')');
         expect(replaceURLs('url("data:image/png;base64,AAAA")')).toBe('url(\'data:image/png;base64,AAAA\')');
     });
 
