@@ -10,7 +10,8 @@ declare global {
 }
 
 async function getOKResponse(url: string, mimeType: string | undefined, origin: string | undefined, forceCache: boolean | undefined): Promise<Response> {
-    const sameOrigin = origin && url.startsWith(`${origin}/`);
+    const isSameOrigin = (url: string) => origin && url.startsWith(`${origin}/`);
+    const sameOrigin = isSameOrigin(url);
     // The page has loaded its style sheets just before, while a cached image can be outdated
     const sameOriginCache = mimeType === 'text/css' ? 'force-cache' : 'default';
     const cache: RequestCache = forceCache === false || !sameOrigin ? 'no-store' : sameOriginCache;
@@ -49,7 +50,7 @@ async function getOKResponse(url: string, mimeType: string | undefined, origin: 
         throw new Error(`Mime type mismatch when loading ${url}`);
     }
 
-    if (response.redirected && response.url && shouldIgnoreCors(new URL(response.url))) {
+    if (response.redirected && response.url && !isSameOrigin(response.url) && shouldIgnoreCors(new URL(response.url))) {
         throw new Error('Cross-origin limit reached');
     }
 
