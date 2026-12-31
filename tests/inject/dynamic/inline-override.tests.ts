@@ -30,6 +30,17 @@ describe('INLINE STYLES', () => {
         expect(getComputedStyle(document.querySelector('span')!).color).toBe('rgb(255, 26, 26)');
     });
 
+    it('should handle a background attribute with quotes and brackets', async () => {
+        const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect transform="scale(2)" width="4" height="4" fill="white"/></svg>';
+        container.setAttribute('background', `data:image/svg+xml;utf8,${svg}`);
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(100);
+        const {backgroundImage} = getComputedStyle(container);
+        container.removeAttribute('background');
+        expect(backgroundImage).toMatch(/^url\("(blob|data):.*"\)$/);
+        expect(backgroundImage).not.toContain('fill');
+    });
+
     it('should watch for inline style change', async () => {
         container.innerHTML = '<span style="color: red;">Watch inline style</span>';
         createOrUpdateDynamicTheme(theme, null, false);

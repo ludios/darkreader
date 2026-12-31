@@ -696,7 +696,7 @@ export function overrideInlineStyle(element: HTMLElement, theme: Theme, ignoreIn
         element.getAttribute('background') !== ''
     ) {
         const url = getAbsoluteURL(location.href, element.getAttribute('background') ?? '');
-        const value = `url("${url}")`;
+        const value = `url("${url.replace(/["\\]/g, '\\$&')}")`;
         overrideValue('background', '', 'background-image', 'background-image', url, value);
     }
 
