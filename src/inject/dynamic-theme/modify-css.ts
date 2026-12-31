@@ -538,7 +538,10 @@ export function getBgImageModifier(
 
         const getURLModifier = (urlValue: string) => {
             let url = getCSSURLValue(urlValue);
-            const isURLEmpty = url.length === 0;
+            // `#id` is an element of the document, not an image to load
+            if (!url || url.startsWith('#')) {
+                return () => urlValue;
+            }
             const {parentStyleSheet} = rule;
             const ownerNode = parentStyleSheet?.ownerNode;
             const scope = (parentStyleSheet && getSheetScope(parentStyleSheet)) ?? document;
@@ -547,13 +550,9 @@ export function getBgImageModifier(
                 ownerNode?.baseURI || document.baseURI;
             url = getAbsoluteURL(baseURL, url);
             // The original text has the escaped quotes of a data URL
-            const absoluteURLValue = isURLEmpty || url.startsWith('data:') ? urlValue : `url("${url}")`;
+            const absoluteURLValue = url.startsWith('data:') ? urlValue : `url("${url}")`;
 
             async function modifyURL(theme: Theme, onWaitForSelector: (selector: string, resolve: () => void) => void): Promise<string | null> {
-                if (isURLEmpty) {
-                    return "url('')";
-                }
-
                 let selector = rule.selectorText;
                 if (selector) {
                     if (selector.includes('::before')) {

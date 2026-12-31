@@ -554,6 +554,22 @@ describe('IMAGE ANALYSIS', () => {
         expect(getComputedStyle(container.querySelector('h1')!).backgroundImage).toMatch(/^url\(""\), url\(""\), url\("blob:.*"\)$/);
     });
 
+    it('should not load the page for references to its elements', async () => {
+        const fetchSpy = spyOn(window, 'fetch').and.callThrough();
+        container.innerHTML = multiline(
+            '<svg width="0" height="0"><filter id="tint"><feOffset dx="0" /></filter></svg>',
+            '<style>',
+            '    :root { --tint: url(#tint); }',
+            '    h1 { filter: var(--tint); }',
+            '</style>',
+            '<h1>Tinted <strong>heading</strong>!</h1>',
+        );
+        createOrUpdateDynamicTheme(theme, null, false);
+        await timeout(100);
+        expect(getComputedStyle(container.querySelector('h1')!).filter).toBe('url("#tint")');
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
     describe('cross-origin images', () => {
         let darkURL: string;
         let lightURL: string;

@@ -284,8 +284,8 @@ export function replaceCSSRelativeURLsWithAbsolute($css: string, cssBasePath: st
     return $css.replace(cssURLRegex, (match) => {
         try {
             const url = getCSSURLValue(match);
-            // An empty URL isn't the URL of the base path
-            if (!url) {
+            // An empty URL isn't the URL of the base path, and `#id` is an element of the document
+            if (!url || url.startsWith('#')) {
                 return match;
             }
             const absoluteURL = getAbsoluteURL(cssBasePath, url);

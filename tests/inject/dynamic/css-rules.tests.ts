@@ -10,8 +10,9 @@ describe('CSS RULES', () => {
         expect(replaceURLs('url("data:image/png;base64,AAAA")')).toBe('url(\'data:image/png;base64,AAAA\')');
     });
 
-    it('should keep empty URLs', () => {
+    it('should keep empty URLs and references to elements', () => {
         expect(replaceURLs('url() url("")')).toBe('url() url("")');
+        expect(replaceURLs('url(#a) url("#b")')).toBe('url(#a) url("#b")');
     });
 
     it('should find the end of URLs with special characters', () => {
